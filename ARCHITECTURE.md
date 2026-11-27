@@ -7,10 +7,11 @@ Keep it in sync whenever stages, artifacts, scripts, or install layout change.
 
 ```mermaid
 flowchart LR
-    H([Human: requirements]) --> S1
-    S0[0 · Architecture<br/>high model] -->|context/ snapshot + ADRs| S1
-    S1[1 · Spec<br/>high model] -->|map.yaml DAG<br/>features, nfr.md| S2
-    S1 -->|nfr.md| S0
+    H([Human: Plan page intake<br/>RQ-n request.md]) -->|Create tickets button| S1
+    S0[0 · Architecture<br/>high model · manual] -->|context/ snapshot| S1
+    S1[1 · Spec<br/>high model · manual] -->|RQ-n/map.yaml DAG<br/>scenarios, nfr.md| S2
+    S1 -->|open questions: pause| IN[[Inbox]]
+    IN -->|answers: resume| S1
     S2[2 · Plan<br/>high model] -->|plans/TKT-n.md| S3
     S3[3 · Build<br/>light model] -->|code + build report| S4
     S4{4 · Verify<br/>high model}
@@ -38,20 +39,22 @@ flowchart TB
         IDX[INDEX.md · stack · layout · api · data<br/>code-rules · security · performance · testing<br/>glossary · questions]
         ADR[adr/INDEX.md L1<br/>adr/ADR-n.md L2 top · L3 bottom]
     end
-    subgraph WORK["work/&lt;feature&gt;/"]
-        REQ[reqs.md · features/*.feature<br/>nfr.md · questions.md]
-        MAP[map.yaml<br/>ticket definitions + DAG]
+    subgraph WORK["work/"]
+        RQD[requirements/RQ-n/request.md<br/>from intake]
+        REQ[RQ-n/ reqs.md · scenarios/*.feature<br/>nfr.md · questions.md]
+        MAP[RQ-n/map.yaml<br/>ticket definitions + DAG]
         PLAN[plans/TKT-n.md<br/>design · quality · op matrix · FTs<br/>context pack · steps · doc updates]
         REP[reports/TKT-n-build/verify/close]
     end
     CODE[(Target code + tests)]
 
     Arch[Architecture] -->|writes| CTX
-    Spec[Spec] -->|writes| REQ & MAP
-    Spec -->|writes| IDX
+    Spec[Spec] -->|prompt: request.md,<br/>INDEX.md, glossary| RQD
+    Spec -->|writes| REQ & MAP
+    Spec -->|writes glossary| IDX
     Plan[Plan] -->|reads on demand| CTX
     Plan -->|writes| PLAN
-    Plan -->|proposed ADRs| ADR
+    Plan -->|proposed ADRs<br/>incl. pending NFRs| ADR
     Build[Build] -->|reads only context pack| PLAN
     Build -->|writes| CODE & REP
     Verify[Verify] -->|runs tests, reviews diff| CODE
@@ -64,8 +67,8 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-    REQ[REQ-n<br/>reqs.md] --> SC[SC-n<br/>.feature tag] --> TKT[TKT-n<br/>map.yaml] --> OP[OP-n<br/>plan operation] --> FT[FT-ticket.k<br/>plan + test name] --> STEP[STEP-n<br/>plan]
-    NFR[NFR-n<br/>nfr.md] --> ADRn[ADR-n]
+    RQ[RQ-n<br/>request.md] --> REQ[REQ-n<br/>reqs.md] --> SC[SC-n<br/>.feature tag] --> TKT[TKT-n<br/>map.yaml] --> OP[OP-n<br/>plan operation] --> FT[FT-ticket.k<br/>plan + test name] --> STEP[STEP-n<br/>plan]
+    NFR[NFR-n<br/>nfr.md] -->|Plan| ADRn[ADR-n]
     SC -.->|covered by| FT
     OP -.->|op × category cell| FT
 ```
@@ -99,9 +102,10 @@ stateDiagram-v2
 flowchart LR
     subgraph APP["factory repo = the app (clone and run)"]
         AG[agents/&lt;name&gt;/prompt.md<br/>+ refs/ templates]
-        UI[ui/<br/>agent cards · ticket board · runner switch<br/>intake form · prompt editor<br/>inbox: escalations + budgets · cost]
+        UI[ui/<br/>agent cards · one ticket board · runner switch<br/>Plan: intake · RQ list · Create tickets · spec log<br/>Architecture · prompt editor<br/>inbox: escalations · budgets · spec questions · cost]
         subgraph ENG["engine/ (Python)"]
-            RUN[Runner<br/>dispatch by status · stuck guard]
+            RUN[Runner<br/>dispatch by ticket status · stuck guard<br/>never starts spec/architecture]
+            RQS[Requirements<br/>RQ-n status · Create tickets]
             RT[Agent runtime<br/>claude -p per run · or Messages API loop]
             MCP[Per-run MCP endpoint<br/>run token · allowlist]
             TOOLS[Tools per agent<br/>allowlist enforced]
@@ -111,6 +115,8 @@ flowchart LR
         end
     end
     UI <-->|REST + SSE| RUN
+    UI -->|intake · Create tickets · answers| RQS
+    RQS -->|spec run: preloads + scope| RT
     UI -->|edit, versioned| AG
     RUN -->|stage run| RT
     RUN -->|stuck: incident| RT

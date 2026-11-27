@@ -4,8 +4,8 @@ Goal: deterministic, token-efficient pipeline from requirements to shipped code.
 Diagrams: [ARCHITECTURE.md](ARCHITECTURE.md) — update it with any change here.
 
 ## Stages
-0. Architecture — create/maintain the `context/` snapshot + ADRs
-1. Spec — requirements → BDD + glossary + NFRs → ticket map
+0. Architecture — create/maintain the `context/` snapshot (manual, from its own page)
+1. Spec — one requirement document → BDD + glossary + NFRs → tickets (manual: Create tickets)
 2. Plan — per ticket: design → functional tests → steps → context pack → doc updates
 3. Build — light model follows the plan
 4. Verify / Escalate — run tests, classify failures, route back
@@ -16,20 +16,19 @@ Diagrams: [ARCHITECTURE.md](ARCHITECTURE.md) — update it with any change here.
 1. Turn an existing codebase into the snapshot (`context/` + initial ADRs)
 2. Create snapshot for a new project from requirements/NFRs/chosen stack
 3. Scan code and fix gaps/drift in the snapshot
-4. Turn NFRs (from Spec) into ADRs
 
 **1. Spec**
 1. Requirements → BDD scenarios
 2. Build/maintain glossary
 3. Extract NFRs that can't be scenarios → `nfr.md`
-4. Log ambiguities → `questions.md` (never guess)
+4. Log ambiguities → `questions.md` (never guess); any open question stops spec until answered in the inbox
 5. Group scenarios into tickets → `map.yaml` (DAG)
-6. On requirement change, update affected scenarios/tickets only
+6. A change to shipped requirements is a new requirement document
 
 **2. Plan** (per ticket)
 1. Read snapshot on demand, navigate code
 2. Write design: where, contracts, data, decisions
-3. Write proposed ADRs if a new decision is needed
+3. Write proposed ADRs for every new decision, incl. the ticket's `nfr.md` rows still `pending`
 4. Define functional tests (≥1 per scenario)
 5. Write ordered steps, each with a verify command
 6. Write context pack: exact files the builder may read
@@ -88,7 +87,7 @@ Diagrams: [ARCHITECTURE.md](ARCHITECTURE.md) — update it with any change here.
 ## Token budget rules
 1. **Plan navigation:** follow `layout.md` paths; read budget (max files); grep + line ranges over whole files; log files read.
 2. **Escalation limits:** 2 build tries → 1 re-plan → human. Failure reports carry only failing test + error.
-3. **Spec scope:** one run per feature/epic; later runs read only `glossary.md` + `map.yaml`.
+3. **Spec scope:** one run per requirement document. Its prompt carries `request.md`, `context/INDEX.md` and `glossary.md`; everything else is read on demand. Tools refuse reads outside `context/` and its `RQ-n/`, writes outside `RQ-n/` + glossary, and commands other than `fx`.
 4. **Snapshot size:** ~60 lines per file, split beyond; Close edits as diffs; drift scan prunes.
 5. **Plan terseness:** fixed sections, no prose; snippets only for non-obvious code.
 6. **Caching:** `INDEX.md` + `code-rules.md` small and stable, placed first in prompts.
@@ -107,7 +106,7 @@ Diagrams: [ARCHITECTURE.md](ARCHITECTURE.md) — update it with any change here.
 ```
 skills/<stage>/SKILL.md + templates/
 ARCHITECTURE.md    mermaid diagrams of this design
-scripts/fx.py      map-check · trace-check · status · ready · tickets · retitle · set · adr (stdlib only; `scripts/fx` symlink; env FX_DB, FX_SCOPE)
+scripts/fx.py      map-check · trace-check · status · ready · tickets · board · retitle · set · next-ids · adr on `work` (stdlib only; `scripts/fx` symlink; env FX_DB, FX_SCOPE)
 install.sh
 ```
 
@@ -116,17 +115,17 @@ install.sh
 context/
   INDEX.md  stack.md  layout.md  api.md  code-rules.md  security.md  performance.md  data.md  testing.md  glossary.md  questions.md
   adr/INDEX.md  adr/ADR-n.md
-work/<feature>/
-  requirements/  reqs.md  features/*.feature  nfr.md  questions.md  map.yaml
+work/
+  requirements/RQ-n/  request.md  reqs.md  scenarios/*.feature  nfr.md  questions.md  map.yaml
   plans/TKT-n.md
   incidents/TKT-n-<k>.md
   reports/TKT-n-build-r<rev>-<try>.md  TKT-n-verify-r<rev>-<try>.md  TKT-n-close.md  TKT-n-review-<k>.md  TKT-n-resolve-<k>.md
 ```
 
 ## IDs
-`REQ-n` (reqs.md, kind F/N/Q) → `SC-n` (@tag) → `TKT-n` (map.yaml) → `OP-n` (plan operation) → `FT-<ticket>.<k>` (plan + test name) → `STEP-n` (plan).
+`RQ-n` (requirement document) → `REQ-n` (reqs.md, kind F/N/Q) → `SC-n` (@tag) → `TKT-n` (map.yaml) → `OP-n` (plan operation) → `FT-<ticket>.<k>` (plan + test name) → `STEP-n` (plan).
 An FT covers `SC-n` and/or `OP-n:<category>`.
-`NFR-n` → `ADR-n`. `Q-n` in questions.md. IDs are never renumbered or reused.
+`NFR-n` → `ADR-n` (by Plan). `Q-n` in questions.md. IDs are unique per project (`fx next-ids work`), never renumbered or reused.
 
 ## Ticket lifecycle
 `todo → planned → built → verified → review → done` · side exits: `blocked` (human), `abandoned`.
@@ -145,7 +144,7 @@ An FT covers `SC-n` and/or `OP-n:<category>`.
 - **Runner** (engine, no model): dispatches by ticket status (DB), one fresh agent run per stage, model per agent from config, logs token usage per run. Guard: status unchanged after a stage = stuck.
 - **Ticket state in SQLite:** status + tries live in the engine DB, not `map.yaml` (which keeps definitions: id, title, scope, scenarios, deps). `fx` reads/writes the DB (stdlib `sqlite3`).
 - **Scheduler: no Temporal in v1.** Durable state = SQLite (ticket state + runs table (id, ticket, agent, attempt, status, heartbeat)). On start: `running` → `interrupted`, reset workspace to the ticket branch's last commit, retry within limits. Waits (approval, CI, replies) = poll the host every few minutes (webhooks later). One ticket at a time. Behind a `Scheduler` interface so a durable engine can replace it.
-- **Resolver agent** runs only when stuck (blocked, no status change, crash/timeout, limits hit, blocking question). Reads a script-built incident bundle; investigates read-only (repo + `host-query`), returns one allowlisted action as JSON, which the runner validates and applies: `retry <stage>` · `answer Q-n` · `edit-ticket` · `replan` (plan-detail fix: step order, missing path/name/type; no design change; once per ticket) · `escalate`. Prompt: `skills/resolver/`. Incident bundle: `work/<feature>/incidents/TKT-n-<k>.md`.
+- **Resolver agent** runs only when stuck (blocked, no status change, crash/timeout, limits hit, blocking question). Reads a script-built incident bundle; investigates read-only (repo + `host-query`), returns one allowlisted action as JSON, which the runner validates and applies: `retry <stage>` · `answer Q-n` · `edit-ticket` · `replan` (plan-detail fix: step order, missing path/name/type; no design change; once per ticket) · `escalate`. Prompt: `skills/resolver/`. Incident bundle: `work/incidents/TKT-n-<k>.md`.
 - **Confidence:** act only with cited evidence + a known diagnosis category + `high`; else escalate. Never touches code, scenarios, accepted ADRs, retry history. Max 2 resolves per ticket. Report: `reports/TKT-n-resolve-<k>.md`.
 - **Repo host (GitLab/GitHub):** each ticket mirrors to an issue (humans answer there; resolver reads replies) and gets its own MR/PR. The engine DB is the source of truth for status; the issue mirrors it.
 - **Identity (Q-14):** Limo opens merge requests with its own token (bot account / app); a separate human approver approves. Adapter tests use recorded HTTP only (Q-13, ADR-12).
@@ -154,7 +153,8 @@ An FT covers `SC-n` and/or `OP-n:<category>`.
 - **Partial reruns:** a revision whose earlier steps passed sets `run: from-STEP-n`; Build starts there.
 - **Review status:** Close sets `review` (docs ship in the same MR/PR); runner sets `done` on merge. Changes requested → runner writes `reports/TKT-n-review-<k>.md`, ticket → `todo`; Plan decides: **fix pass** if every comment fits context-pack files with no contract/data/matrix change (appends `## Fix <k>`, `run: fix-<k>`, build_tries=0) else **re-plan** (plan_tries +1). Dependents wait; others continue.
 - **Cost:** every agent run logs tokens (input, output, cache read/write) × a configurable price table → $. Totals per agent, per ticket, per agent×ticket, overall. Agent cards show the $ of the current ticket for that agent.
-- **Runner switch:** UI button turns the runner on/off; starts off. Features start from a UI intake form. `work/<feature>/` (requirements, spec output, plans, reports) stays local in the workspace (`.git/info/exclude`), never committed; only code + `context/` ship in merge requests. Turning off lets the active run finish.
+- **Runner switch:** UI button turns the runner on/off; starts off. The runner only moves tickets (plan → build → verify → close → ship); it never starts architecture or spec. Turning off lets the active run finish.
+- **Requirements, not features (2026-11-27):** no feature concept; one board per project. The Plan page's intake takes only a body and saves `work/requirements/RQ-n/request.md` (status `new`; editable/deletable while new). **Create tickets** runs spec on one document. Status: `new → specifying → questions | ticketed | failed (Retry) → done` (all its tickets done/abandoned). Open questions become inbox items; answering the last one resumes spec. The Plan page shows each spec run's preloaded files, on-demand reads, tokens and cost. `work/` stays local in the workspace (`.git/info/exclude`), never committed, and a restart reset never touches it; only code + `context/` ship in merge requests.
 - **Budgets:** every ticket and every agent (per ticket) has a USD budget from configurable defaults. Reaching one stops work on the ticket and lists it in the inbox (no resolver); the user raises it and presses Continue.
 - **Inbox Continue:** on an escalated ticket the user can type a response in Limo; it is posted on the issue and the resolver runs (not counted toward the limit). Issues carry status label `limo:<status>`.
 - **Human only when really needed:** escalation = issue label `factory:needs-human` + diagnosis comment; runner continues other ready tickets.
@@ -164,4 +164,4 @@ An FT covers `SC-n` and/or `OP-n:<category>`.
 2. ✅ Skills, in pipeline order
 3. ✅ Scripts
 4. ✅ Orchestration design (above) + resolver prompt + fix pass
-5. Limo app, built by the factory itself (`work/limo/`) — doubles as the dry run
+5. Limo app, built by the factory itself — doubles as the dry run
