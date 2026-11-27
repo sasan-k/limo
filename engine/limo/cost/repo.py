@@ -65,7 +65,6 @@ class UsageRow:
     run_id: str
     project_id: str
     agent: str
-    feature: str
     ticket: str | None
     seq: int
     model: str
@@ -82,14 +81,13 @@ class UsageRepo:
         conn = connect(self._db_path)
         try:
             conn.execute(
-                "INSERT INTO usage (run_id, project_id, agent, feature, ticket, seq, model, input_tokens,"
+                "INSERT INTO usage (run_id, project_id, agent, ticket, seq, model, input_tokens,"
                 " output_tokens, cache_read_tokens, cache_write_tokens, cost_micros, priced, created_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     row.run_id,
                     row.project_id,
                     row.agent,
-                    row.feature,
                     row.ticket,
                     row.seq,
                     row.model,
@@ -132,25 +130,24 @@ class UsageRepo:
             conn.close()
         return [(row[0], row[1], row[2]) for row in rows]
 
-    def ticket_spent(self, project_id: str, feature: str, ticket: str) -> int:
+    def ticket_spent(self, project_id: str, ticket: str) -> int:
         conn = connect(self._db_path)
         try:
             row = conn.execute(
-                "SELECT COALESCE(SUM(cost_micros), 0) FROM usage"
-                " WHERE project_id = ? AND feature = ? AND ticket = ?",
-                (project_id, feature, ticket),
+                "SELECT COALESCE(SUM(cost_micros), 0) FROM usage WHERE project_id = ? AND ticket = ?",
+                (project_id, ticket),
             ).fetchone()
         finally:
             conn.close()
         return int(row[0])
 
-    def agent_spent(self, project_id: str, feature: str, ticket: str) -> dict[str, int]:
+    def agent_spent(self, project_id: str, ticket: str) -> dict[str, int]:
         conn = connect(self._db_path)
         try:
             rows = conn.execute(
                 "SELECT agent, COALESCE(SUM(cost_micros), 0) FROM usage"
-                " WHERE project_id = ? AND feature = ? AND ticket = ? GROUP BY agent",
-                (project_id, feature, ticket),
+                " WHERE project_id = ? AND ticket = ? GROUP BY agent",
+                (project_id, ticket),
             ).fetchall()
         finally:
             conn.close()

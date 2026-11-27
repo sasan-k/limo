@@ -32,11 +32,11 @@ class BudgetService:
         self._repo.set_defaults(to_micros(data.ticket), to_micros(data.agent))
         return self.get_defaults()
 
-    def status(self, project_name: str, feature: str, ticket: str) -> TicketBudget:
+    def status(self, project_name: str, ticket: str) -> TicketBudget:
         project = self._project(project_name)
-        ticket_limit, agent_limits = self._limits(BudgetKey(project.id, feature, ticket))
-        ticket_spent = self._usage.ticket_spent(project.id, feature, ticket)
-        agent_spent = self._usage.agent_spent(project.id, feature, ticket)
+        ticket_limit, agent_limits = self._limits(BudgetKey(project.id, ticket))
+        ticket_spent = self._usage.ticket_spent(project.id, ticket)
+        agent_spent = self._usage.agent_spent(project.id, ticket)
         return TicketBudget(
             ticket=Line(budget=format_usd(ticket_limit), spent=format_usd(ticket_spent)),
             agents={
@@ -48,21 +48,21 @@ class BudgetService:
             },
         )
 
-    def set_budget(self, project_name: str, feature: str, ticket: str, data: BudgetIn) -> TicketBudget:
+    def set_budget(self, project_name: str, ticket: str, data: BudgetIn) -> TicketBudget:
         project = self._project(project_name)
-        key = BudgetKey(project.id, feature, ticket)
+        key = BudgetKey(project.id, ticket)
         self._repo.set_override(key, data.agent or "", to_micros(data.amount))
-        return self.status(project_name, feature, ticket)
+        return self.status(project_name, ticket)
 
     def exceeded(self, ref: CallRef) -> str | None:
         if ref.ticket is None:
             return None
-        ticket_limit, agent_limits = self._limits(BudgetKey(ref.project_id, ref.feature, ref.ticket))
-        ticket_spent = self._usage.ticket_spent(ref.project_id, ref.feature, ref.ticket)
+        ticket_limit, agent_limits = self._limits(BudgetKey(ref.project_id, ref.ticket))
+        ticket_spent = self._usage.ticket_spent(ref.project_id, ref.ticket)
         if ticket_spent >= ticket_limit:
             return f"ticket budget reached: {_dollars(ticket_spent)} of {_dollars(ticket_limit)}"
         agent_limit = agent_limits[ref.agent]
-        agent_spent = self._usage.agent_spent(ref.project_id, ref.feature, ref.ticket).get(ref.agent, 0)
+        agent_spent = self._usage.agent_spent(ref.project_id, ref.ticket).get(ref.agent, 0)
         if agent_spent >= agent_limit:
             return f"{ref.agent} budget reached: {_dollars(agent_spent)} of {_dollars(agent_limit)}"
         return None
@@ -71,9 +71,9 @@ class BudgetService:
         """Budget left for this agent on this ticket (the lower of ticket and agent), in USD."""
         if ref.ticket is None:
             return None
-        ticket_limit, agent_limits = self._limits(BudgetKey(ref.project_id, ref.feature, ref.ticket))
-        ticket_left = ticket_limit - self._usage.ticket_spent(ref.project_id, ref.feature, ref.ticket)
-        agent_spent = self._usage.agent_spent(ref.project_id, ref.feature, ref.ticket).get(ref.agent, 0)
+        ticket_limit, agent_limits = self._limits(BudgetKey(ref.project_id, ref.ticket))
+        ticket_left = ticket_limit - self._usage.ticket_spent(ref.project_id, ref.ticket)
+        agent_spent = self._usage.agent_spent(ref.project_id, ref.ticket).get(ref.agent, 0)
         agent_left = agent_limits[ref.agent] - agent_spent
         return max(0, min(ticket_left, agent_left)) / 1_000_000
 
@@ -86,7 +86,7 @@ class BudgetService:
     def _limits(self, key: BudgetKey) -> tuple[int, dict[str, int]]:
         stored = self._repo.defaults()
         ticket_default, agent_default = self._fallback if stored is None else stored
-        overrides = self._repo.overrides(key.project_id, key.feature, key.ticket)
+        overrides = self._repo.overrides(key.project_id, key.ticket)
         ticket_limit = overrides.get("", ticket_default)
         agent_limits = {agent: overrides.get(agent, agent_default) for agent in AGENT_NAMES}
         return ticket_limit, agent_limits

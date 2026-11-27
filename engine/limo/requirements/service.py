@@ -1,0 +1,281 @@
+"""Requirement documents (RQ-n): intake, the manual "Create tickets" spec run, its questions, and status."""
+
+import json
+import re
+import shutil
+import threading
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import cast
+
+from limo.agents.models import Run, RunIn
+from limo.agents.service import RunService
+from limo.common.errors import Conflict, NotFound, Unprocessable
+from limo.events.bus import EventBus
+from limo.inbox.models import InboxItem
+from limo.projects.models import Project
+from limo.projects.repo import ProjectRepo
+from limo.requirements.models import (
+    Requirement,
+    RequirementDetail,
+    RequirementFile,
+    RequirementIn,
+    RequirementStatus,
+    SpecRun,
+)
+from limo.requirements.paths import requirements_dir, rq_dir
+from limo.requirements.questions import answer, open_questions
+from limo.requirements.repo import RequirementRepo, RequirementRow
+from limo.runner.tickets import TicketBoard
+
+RQ_ID = re.compile(r"^RQ-\d+$")
+ITEM = re.compile(r"^q\.([a-z0-9][a-z0-9-]*)\.(RQ-\d+)\.(Q-\d+)$")
+FRONT = re.compile(r"\A---\n.*?\n---\n", re.S)
+TITLE = re.compile(r"^#\s+(?:RQ-\d+\s*[—:-]\s*)?(.+)$", re.M)
+FINISHED = ("done", "abandoned")
+EDITABLE = ("new",)
+STARTABLE = ("new", "failed")
+
+
+def _body(request: str) -> str:
+    return FRONT.sub("", request, count=1).lstrip("\n")
+
+
+def _check_body(body: str) -> None:
+    if not body.strip():
+        raise Unprocessable("validation_error", "body must not be blank")
+
+
+def _first_line(text: str) -> str:
+    line = next((line for line in text.splitlines() if line.strip()), "")
+    return line.strip().lstrip("#").strip()[:120] or "(empty)"
+
+
+class RequirementService:
+    def __init__(
+        self,
+        repo: RequirementRepo,
+        projects: ProjectRepo,
+        runs: RunService,
+        board: TicketBoard,
+        events: EventBus,
+    ) -> None:
+        self._repo = repo
+        self._projects = projects
+        self._runs = runs
+        self._board = board
+        self._events = events
+        self._lock = threading.RLock()
+
+    # ---------- intake ----------
+    def create(self, project_name: str, data: RequirementIn) -> Requirement:
+        project = self._project(project_name)
+        _check_body(data.body)
+        with self._lock:
+            requirement = self._next_id(project)
+            created_at = datetime.now(UTC).isoformat()
+            folder = rq_dir(Path(project.workspace), requirement)
+            folder.mkdir(parents=True)
+            self._write_request(folder, requirement, created_at, data.body)
+            self._repo.add(project.id, requirement, created_at)
+        self._changed(project, requirement)
+        return self._summary(project, self._row(project, requirement))
+
+    def update(self, project_name: str, requirement: str, data: RequirementIn) -> Requirement:
+        project = self._project(project_name)
+        _check_body(data.body)
+        with self._lock:
+            row = self._editable(project, requirement)
+            self._write_request(
+                rq_dir(Path(project.workspace), requirement), requirement, row.created_at, data.body
+            )
+        self._changed(project, requirement)
+        return self._summary(project, row)
+
+    def delete(self, project_name: str, requirement: str) -> None:
+        project = self._project(project_name)
+        with self._lock:
+            self._editable(project, requirement)
+            shutil.rmtree(rq_dir(Path(project.workspace), requirement), ignore_errors=True)
+            self._repo.delete(project.id, requirement)
+        self._changed(project, requirement)
+
+    # ---------- reading ----------
+    def summaries(self, project_name: str) -> list[Requirement]:
+        project = self._project(project_name)
+        self.settle(project)
+        return [self._summary(project, row) for row in self._repo.list(project.id)]
+
+    def get(self, project_name: str, requirement: str) -> RequirementDetail:
+        project = self._project(project_name)
+        self.settle(project)
+        row = self._row(project, requirement)
+        folder = rq_dir(Path(project.workspace), requirement)
+        request = folder / "request.md"
+        files = [
+            RequirementFile(path=p.relative_to(folder).as_posix(), content=p.read_text())
+            for p in sorted(folder.rglob("*"))
+            if p.is_file() and p != request
+        ]
+        runs = [
+            SpecRun(run=self._runs.get(run.id), calls=self._runs.tool_calls(run.id))
+            for run in self._runs.runs_for_requirement(project.id, requirement)
+        ]
+        summary = self._summary(project, row)
+        body = _body(request.read_text()) if request.is_file() else ""
+        return RequirementDetail(**summary.model_dump(), body=body, files=files, runs=runs)
+
+    # ---------- the Create tickets button ----------
+    def create_tickets(self, project_name: str, requirement: str) -> Run:
+        project = self._project(project_name)
+        with self._lock:
+            self.settle(project)
+            row = self._row(project, requirement)
+            if row.status not in STARTABLE:
+                raise Conflict("requirement_not_startable", f"{requirement} is {row.status}")
+            return self._start_spec(project, requirement)
+
+    def _start_spec(self, project: Project, requirement: str) -> Run:
+        busy = [r.id for r in self._repo.list(project.id) if r.status == "specifying"]
+        if busy:
+            raise Conflict("spec_running", f"spec is already running on {busy[0]}")
+        self._repo.set_status(project.id, requirement, "specifying")
+        run = self._runs.start(project.name, RunIn(agent="spec", requirement=requirement))
+        self._changed(project, requirement)
+        return run
+
+    # ---------- questions in the inbox ----------
+    def inbox_questions(self) -> list[InboxItem]:
+        items: list[InboxItem] = []
+        for project in self._projects.list_all():
+            for row in self._repo.list(project.id):
+                if row.status != "questions":
+                    continue
+                path = rq_dir(Path(project.workspace), row.id) / "questions.md"
+                items += [
+                    InboxItem(
+                        id=f"q.{project.name}.{row.id}.{q.id}",
+                        project=project.name,
+                        requirement=row.id,
+                        question=q.id,
+                        kind="question",
+                        reason=q.text or q.id,
+                        detail=q.detail or None,
+                        created_at=row.created_at,
+                    )
+                    for q in open_questions(path)
+                ]
+        return items
+
+    def is_question_item(self, item_id: str) -> bool:
+        return ITEM.match(item_id) is not None
+
+    def answer_item(self, item_id: str, text: str) -> Run | None:
+        """Write the answer; when it was the document's last open question, spec resumes on it."""
+        match = ITEM.match(item_id)
+        if match is None:
+            raise NotFound("hold_not_found", f"item {item_id} not found")
+        project_name, requirement, question = match.groups()
+        project = self._project(project_name)
+        with self._lock:
+            row = self._row(project, requirement)
+            path = rq_dir(Path(project.workspace), requirement) / "questions.md"
+            if row.status != "questions" or not answer(path, question, " ".join(text.split()), "inbox"):
+                raise Conflict("hold_cleared", f"{question} of {requirement} is not open")
+            self._changed(project, requirement)
+            if open_questions(path):
+                return None
+            return self._start_spec(project, requirement)
+
+    # ---------- status ----------
+    def settle(self, project: Project) -> None:
+        """Move requirement statuses forward from what the spec runs and the board say."""
+        with self._lock:
+            rows = self._repo.list(project.id)
+            tickets: list[dict[str, object]] | None = None
+            for row in rows:
+                if row.status == "specifying":
+                    self._settle_spec(project, row)
+                elif row.status == "ticketed":
+                    if tickets is None:
+                        tickets = json.loads(self._board.board_json(Path(project.workspace), project.name))
+                    mine = [t for t in tickets if t.get("requirement") == row.id]
+                    if mine and all(t.get("status") in FINISHED for t in mine):
+                        self._set(project, row.id, "done")
+
+    def _settle_spec(self, project: Project, row: RequirementRow) -> None:
+        run = self._runs.latest_for_requirement(project.id, "spec", row.id)
+        if run is None:
+            self._set(project, row.id, "failed", "no spec run found")
+            return
+        if run.status in ("queued", "running"):
+            return
+        if run.status != "succeeded":
+            self._set(project, row.id, "failed", run.error or f"spec run {run.status}")
+            return
+        workspace = Path(project.workspace)
+        folder = rq_dir(workspace, row.id)
+        self._take_title(project, row.id, folder)
+        if open_questions(folder / "questions.md"):
+            self._set(project, row.id, "questions")
+        elif not (folder / "map.yaml").is_file():
+            self._set(project, row.id, "failed", "spec finished without questions or a map.yaml")
+        elif (failure := self._board.map_check(workspace, project.name)) is not None:
+            self._set(project, row.id, "failed", f"map-check: {failure}")
+        else:
+            self._set(project, row.id, "ticketed")
+
+    def _take_title(self, project: Project, requirement: str, folder: Path) -> None:
+        reqs = folder / "reqs.md"
+        match = TITLE.search(reqs.read_text()) if reqs.is_file() else None
+        if match is not None:
+            self._repo.set_title(project.id, requirement, match.group(1).strip()[:120])
+
+    def _set(self, project: Project, requirement: str, status: str, error: str | None = None) -> None:
+        self._repo.set_status(project.id, requirement, status, error)
+        self._changed(project, requirement)
+
+    # ---------- helpers ----------
+    def _project(self, name: str) -> Project:
+        project = self._projects.get_by_name(name)
+        if project is None:
+            raise NotFound("project_not_found", f"project {name} not found")
+        return project
+
+    def _row(self, project: Project, requirement: str) -> RequirementRow:
+        row = self._repo.get(project.id, requirement) if RQ_ID.match(requirement) else None
+        if row is None:
+            raise NotFound("requirement_not_found", f"requirement {requirement} not found")
+        return row
+
+    def _editable(self, project: Project, requirement: str) -> RequirementRow:
+        row = self._row(project, requirement)
+        if row.status not in EDITABLE:
+            raise Conflict("requirement_frozen", f"{requirement} is {row.status}; only new ones change")
+        return row
+
+    def _next_id(self, project: Project) -> str:
+        folders = requirements_dir(Path(project.workspace)).glob("RQ-*")
+        numbers = [int(p.name[3:]) for p in folders if RQ_ID.match(p.name)]
+        numbers += [int(row.id[3:]) for row in self._repo.list(project.id)]
+        return f"RQ-{max(numbers, default=0) + 1}"
+
+    def _write_request(self, folder: Path, requirement: str, created_at: str, body: str) -> None:
+        text = f"---\nid: {requirement}\ncreated: {created_at}\n---\n{body.rstrip()}\n"
+        (folder / "request.md").write_text(text)
+
+    def _summary(self, project: Project, row: RequirementRow) -> Requirement:
+        title = row.title
+        if title is None:
+            request = rq_dir(Path(project.workspace), row.id) / "request.md"
+            title = _first_line(_body(request.read_text())) if request.is_file() else row.id
+        return Requirement(
+            id=row.id,
+            title=title,
+            status=cast(RequirementStatus, row.status),
+            error=row.error,
+            created_at=row.created_at,
+        )
+
+    def _changed(self, project: Project, requirement: str) -> None:
+        self._events.publish("requirement.changed", project.id, {"requirement": requirement})

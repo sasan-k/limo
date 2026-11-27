@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
 """Factory helper: deterministic checks and status flips. Stdlib only.
 
-usage:
-  fx.py map-check   <work/feature>                 validate map.yaml + features, print build order and ready tickets
-  fx.py trace-check <work/feature> [TKT-n] [--repo DIR]
+usage (<work> is the project's work/ dir; requirement documents live in <work>/requirements/RQ-n/):
+  fx.py map-check   <work>                         validate every map.yaml + scenarios, print build order and ready tickets
+  fx.py trace-check <work> [TKT-n] [--repo DIR]
                                                    REQ→SC coverage; with ticket: plan tests cover scenarios + full operation matrix (+ FT ids in code)
-  fx.py status      <work/feature> [TKT-n]         print status + tries per ticket
-  fx.py set         <work/feature> TKT-n key=value…  set status / build_tries / plan_tries (inc: key=+1)
-  fx.py ready       <work/feature>                 list tickets ready to plan (status todo, deps done)
-  fx.py tickets    <work/feature>                 print id<TAB>title per ticket
-  fx.py board      <work/feature>                 print tickets (map + state) as a JSON array
-  fx.py retitle    <work/feature> TKT-n <title>   rewrite that ticket's title in map.yaml
+  fx.py status      <work> [TKT-n]                 print status + tries per ticket
+  fx.py set         <work> TKT-n key=value…        set status / build_tries / plan_tries (inc: key=+1)
+  fx.py ready       <work>                         list tickets ready to plan (status todo, deps done)
+  fx.py tickets     <work>                         print id<TAB>title<TAB>RQ-n per ticket
+  fx.py board       <work>                         print tickets (map + state) as a JSON array
+  fx.py retitle     <work> TKT-n <title>           rewrite that ticket's title in its map.yaml
+  fx.py next-ids    <work>                         print the next free RQ, REQ, SC, TKT, Q and NFR numbers
   fx.py adr         <context dir> ADR-n <status>   flip ADR status in ADR file and adr/INDEX.md
-Ticket definitions live in map.yaml; status + tries live in SQLite at $FX_DB
-(default <project>/.factory/state.db). Tickets missing from the DB start as todo, 0, 0.
+IDs are unique across the whole project. Each RQ-n/ holds request.md, reqs.md, scenarios/*.feature,
+nfr.md, questions.md and map.yaml; plans are <work>/plans/TKT-n.md. Ticket definitions live in the
+map.yaml files; status + tries live in SQLite at $FX_DB (default <project>/.factory/state.db), keyed by
+$FX_SCOPE (the project). Tickets missing from the DB start as todo, 0, 0.
 Exit code 0 = ok, 1 = check failed, 2 = usage/parse error.
 """
 import json, os, re, sqlite3, sys
@@ -43,17 +46,32 @@ def parse_value(key, raw):
     return raw
 
 
+def rq_dirs(work):
+    """Requirement document dirs, in RQ number order."""
+    root = Path(work) / "requirements"
+    dirs = [d for d in root.glob("RQ-*") if d.is_dir() and re.fullmatch(r"RQ-\d+", d.name)] if root.is_dir() else []
+    return sorted(dirs, key=lambda d: int(d.name[3:]))
+
+
 def load_map(work):
-    path = Path(work) / "map.yaml"
-    if not path.exists():
-        die(f"missing {path}")
-    feature, tickets, cur = None, [], None
+    """Every ticket of every RQ-n/map.yaml, each tagged with its requirement."""
+    tickets = []
+    for d in rq_dirs(work):
+        if (d / "map.yaml").exists():
+            for t in load_rq_map(d / "map.yaml"):
+                t["requirement"] = d.name
+                tickets.append(t)
+    return tickets
+
+
+def load_rq_map(path):
+    tickets, cur = [], None
     for n, line in enumerate(path.read_text().splitlines(), 1):
         s = line.split(" #")[0].rstrip() if not line.lstrip().startswith("#") else ""
         if not s.strip():
             continue
-        if s.startswith("feature:"):
-            feature = s.split(":", 1)[1].strip()
+        if s.startswith("requirement:"):
+            continue
         elif s.strip() == "tickets:":
             continue
         elif s.lstrip().startswith("- id:"):
@@ -62,46 +80,50 @@ def load_map(work):
         elif cur is not None and ":" in s:
             k, v = s.strip().split(":", 1)
             if k not in KEYS:
-                die(f"map.yaml:{n}: unknown key '{k}'")
+                die(f"{path}:{n}: unknown key '{k}'")
             cur[k] = parse_value(k, v)
         else:
-            die(f"map.yaml:{n}: cannot parse '{line}'")
+            die(f"{path}:{n}: cannot parse '{line}'")
     for t in tickets:
         for k in KEYS:
             t.setdefault(k, [] if k in LIST_KEYS else "")
-    return feature, tickets
+    return tickets
 
 
 # ---------- ticket state (SQLite) ----------
 def db(work):
-    path = Path(os.environ.get("FX_DB") or Path(work).resolve().parents[1] / ".factory" / "state.db")
+    path = Path(os.environ.get("FX_DB") or Path(work).resolve().parent / ".factory" / "state.db")
     path.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(path)
-    con.execute("""CREATE TABLE IF NOT EXISTS tickets (feature TEXT, id TEXT, status TEXT NOT NULL,
-        build_tries INTEGER NOT NULL, plan_tries INTEGER NOT NULL, PRIMARY KEY (feature, id))""")
+    con.execute("""CREATE TABLE IF NOT EXISTS tickets (scope TEXT, id TEXT, status TEXT NOT NULL,
+        build_tries INTEGER NOT NULL, plan_tries INTEGER NOT NULL, PRIMARY KEY (scope, id))""")
+    if "feature" in [c[1] for c in con.execute("PRAGMA table_info(tickets)")]:
+        con.execute("ALTER TABLE tickets RENAME COLUMN feature TO scope")  # pre-RQ databases
     return con
 
 
 def load_tickets(work):
     """map.yaml definitions merged with DB state."""
-    feature, tickets = load_map(work)
-    scope = os.environ.get("FX_SCOPE")
-    if scope:
-        feature = f"{scope}/{feature}"
+    tickets = load_map(work)
+    scope = os.environ.get("FX_SCOPE", "")
     with db(work) as con:
         for t in tickets:
-            con.execute("INSERT OR IGNORE INTO tickets VALUES (?, ?, 'todo', 0, 0)", (feature, t["id"]))
-            row = con.execute("SELECT status, build_tries, plan_tries FROM tickets WHERE feature=? AND id=?",
-                              (feature, t["id"])).fetchone()
+            con.execute("INSERT OR IGNORE INTO tickets VALUES (?, ?, 'todo', 0, 0)", (scope, t["id"]))
+            row = con.execute("SELECT status, build_tries, plan_tries FROM tickets WHERE scope=? AND id=?",
+                              (scope, t["id"])).fetchone()
             t.update(zip(STATE_KEYS, row))
-    return feature, tickets
+    return scope, tickets
 
 
-# ---------- features / reqs ----------
+# ---------- scenarios / reqs ----------
+def scenario_files(work):
+    return [f for d in rq_dirs(work) for f in sorted((d / "scenarios").glob("*.feature"))]
+
+
 def load_scenarios(work):
-    """Return {SC-id: {"reqs": [...], "file": str}}; errors list."""
+    """Return {SC-id: {"reqs": [...], "file": str, "requirement": RQ-n}}; errors list."""
     scs, errs = {}, []
-    for f in sorted((Path(work) / "features").glob("*.feature")):
+    for f in scenario_files(work):
         tags = []
         for n, line in enumerate(f.read_text().splitlines(), 1):
             s = line.strip()
@@ -110,7 +132,7 @@ def load_scenarios(work):
             elif re.match(r"Scenario( Outline)?:", s):
                 sc = [t[1:] for t in tags if re.fullmatch(r"@SC-\d+", t)]
                 rq = [t[1:] for t in tags if re.fullmatch(r"@REQ-\d+", t)]
-                where = f"{f.name}:{n}"
+                where = f"{f.parent.parent.name}/{f.name}:{n}"
                 if len(sc) != 1:
                     errs.append(f"{where}: scenario needs exactly one @SC tag")
                 elif sc[0] in scs:
@@ -118,7 +140,7 @@ def load_scenarios(work):
                 else:
                     if not rq:
                         errs.append(f"{where}: {sc[0]} has no @REQ tag")
-                    scs[sc[0]] = {"reqs": rq, "file": where}
+                    scs[sc[0]] = {"reqs": rq, "file": where, "requirement": f.parent.parent.name}
                 tags = []
             elif s and not s.startswith("#"):
                 tags = []
@@ -126,10 +148,16 @@ def load_scenarios(work):
 
 
 def load_reqs(work):
-    p = Path(work) / "reqs.md"
-    if not p.exists():
-        die(f"missing {p}")
-    return dict(re.findall(r"^- (REQ-\d+) \[([FNQ]|removed)\]", p.read_text(), re.M))
+    reqs = {}
+    for d in rq_dirs(work):
+        p = d / "reqs.md"
+        if p.exists():
+            reqs.update(re.findall(r"^- (REQ-\d+) \[([FNQ]|removed)\]", p.read_text(), re.M))
+    return reqs
+
+
+def read_all(work, name):
+    return "\n".join((d / name).read_text() for d in rq_dirs(work) if (d / name).exists())
 
 
 def topo(tickets):
@@ -181,8 +209,9 @@ def cmd_map_check(work):
                 errs.append(f"{sc}: in both {owner[sc]} and {t['id']}")
             else:
                 owner[sc] = t["id"]
+    mapped = {d.name for d in rq_dirs(work) if (d / "map.yaml").exists()}
     for sc in sorted(scs, key=lambda x: int(x[3:])):
-        if sc not in owner:
+        if sc not in owner and scs[sc]["requirement"] in mapped:
             errs.append(f"{sc} ({scs[sc]['file']}): not in any ticket")
     order, cyc = topo(tickets)
     if cyc:
@@ -204,25 +233,25 @@ def cmd_ready(work):
 
 
 def cmd_tickets(work):
-    _, tickets = load_map(work)
-    for t in tickets:
-        print(f"{t['id']}\t{t['title']}")
+    for t in load_map(work):
+        print(f"{t['id']}\t{t['title']}\t{t['requirement']}")
 
 
 def cmd_board(work):
     _, tickets = load_tickets(work)
-    keys = ["id", "title", "status", "depends_on", "build_tries", "plan_tries"]
+    keys = ["id", "title", "requirement", "status", "depends_on", "build_tries", "plan_tries"]
     print(json.dumps([{k: t.get(k, [] if k == "depends_on" else "") for k in keys} for t in tickets]))
 
 
 def cmd_retitle(work, ticket, title):
     if not 1 <= len(title) <= 120 or "\n" in title:
         die("bad title")
-    path = Path(work) / "map.yaml"
-    lines = path.read_text().splitlines(keepends=True)
-    start = next((i for i, l in enumerate(lines) if l.strip() == f"- id: {ticket}"), None)
-    if start is None:
+    t = next((t for t in load_map(work) if t["id"] == ticket), None)
+    if t is None:
         die(f"unknown ticket {ticket}")
+    path = Path(work) / "requirements" / t["requirement"] / "map.yaml"
+    lines = path.read_text().splitlines(keepends=True)
+    start = next(i for i, l in enumerate(lines) if l.strip() == f"- id: {ticket}")
     idx = next((j for j in range(start + 1, len(lines)) if lines[j].startswith("    title:")), None)
     if idx is None:
         die(f"map.yaml: no title for {ticket}")
@@ -234,8 +263,8 @@ def cmd_trace_check(work, ticket=None, repo=None):
     reqs = load_reqs(work)
     scs, errs = load_scenarios(work)
     covered = {r for s in scs.values() for r in s["reqs"]}
-    nfr = (Path(work) / "nfr.md").read_text() if (Path(work) / "nfr.md").exists() else ""
-    qs = (Path(work) / "questions.md").read_text() if (Path(work) / "questions.md").exists() else ""
+    nfr = read_all(work, "nfr.md")
+    qs = read_all(work, "questions.md")
     for sc, s in scs.items():
         for r in s["reqs"]:
             if r not in reqs:
@@ -248,8 +277,7 @@ def cmd_trace_check(work, ticket=None, repo=None):
         if kind == "Q" and not re.search(rf"\b{r}\b", qs):
             errs.append(f"{r} [Q]: not in questions.md")
     if ticket:
-        _, tickets = load_map(work)
-        t = next((t for t in tickets if t["id"] == ticket), None)
+        t = next((t for t in load_map(work) if t["id"] == ticket), None)
         if not t:
             die(f"unknown ticket {ticket}")
         plan = Path(work) / "plans" / f"{ticket}.md"
@@ -265,7 +293,7 @@ def cmd_trace_check(work, ticket=None, repo=None):
 
 
 def load_categories(work):
-    f = Path(work).resolve().parents[1] / "context" / "testing.md"
+    f = Path(work).resolve().parent / "context" / "testing.md"
     m = re.search(r"^categories:\s*(.+)$", f.read_text(), re.M) if f.exists() else None
     return [c.strip() for c in m.group(1).split(",")] if m else None
 
@@ -351,7 +379,7 @@ def cmd_status(work, ticket=None):
 
 
 def cmd_set(work, ticket, pairs):
-    feature, tickets = load_tickets(work)
+    scope, tickets = load_tickets(work)
     t = next((t for t in tickets if t["id"] == ticket), None)
     if not t:
         die(f"unknown ticket {ticket}")
@@ -366,9 +394,21 @@ def cmd_set(work, ticket, pairs):
         else:
             die(f"cannot set {k}")
     with db(work) as con:
-        con.execute("UPDATE tickets SET status=?, build_tries=?, plan_tries=? WHERE feature=? AND id=?",
-                    (t["status"], t["build_tries"], t["plan_tries"], feature, ticket))
+        con.execute("UPDATE tickets SET status=?, build_tries=?, plan_tries=? WHERE scope=? AND id=?",
+                    (t["status"], t["build_tries"], t["plan_tries"], scope, ticket))
     print(f"{ticket}: " + " ".join(f"{k}={t[k]}" for k in STATE_KEYS))
+
+
+def cmd_next_ids(work):
+    """Next free number per ID kind, scanning every requirement document (IDs are never reused)."""
+    text = "\n".join(
+        f.read_text(errors="ignore") for d in rq_dirs(work) for f in d.rglob("*") if f.is_file()
+    )
+    out = [f"RQ-{max([int(d.name[3:]) for d in rq_dirs(work)], default=0) + 1}"]
+    for kind in ("REQ", "SC", "TKT", "Q", "NFR"):
+        nums = [int(n) for n in re.findall(rf"\b{kind}-(\d+)\b", text)]
+        out.append(f"{kind}-{max(nums, default=0) + 1}")
+    print(" ".join(out))
 
 
 def cmd_adr(ctx, adr, status):
@@ -401,6 +441,8 @@ def main(a):
         cmd_tickets(rest[0])
     elif c == "board":
         cmd_board(rest[0])
+    elif c == "next-ids":
+        cmd_next_ids(rest[0])
     elif c == "trace-check":
         repo = rest[rest.index("--repo") + 1] if "--repo" in rest else None
         pos = [x for i, x in enumerate(rest) if x != "--repo" and (i == 0 or rest[i - 1] != "--repo")]

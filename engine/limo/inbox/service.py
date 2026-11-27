@@ -26,5 +26,5 @@ class InboxService:
         self._repo.clear(hold_id)
         return hold
 
-    def held_tickets(self, project_id: str, feature: str) -> set[str]:
-        return self._repo.open_tickets(project_id, feature)
+    def held_tickets(self, project_id: str) -> set[str]:
+        return self._repo.open_tickets(project_id)

@@ -43,7 +43,7 @@ def test_ft_12_1_card_shows_model_state_ticket_cost_last_run(
     assert build["model"] == "claude-haiku-5-5"
     assert build["state"] == "idle"
     assert build["project"] == "shop"
-    assert build["feature"] == "cart"
+    assert build["requirement"] is None
     assert build["ticket"] == "TKT-1"
     assert build["cost"] == "0.400000"
     last = build["last_run"]
@@ -95,9 +95,7 @@ def test_ft_12_3_run_start_turns_card_active_live(
         assert r.headers["content-type"].startswith("text/event-stream")
 
         t0 = monotonic()
-        post = client.post(
-            "/api/projects/shop/runs", json={"agent": "build", "feature": "cart", "ticket": "TKT-1"}
-        )
+        post = client.post("/api/projects/shop/runs", json={"agent": "build", "ticket": "TKT-1"})
         assert post.status_code == 202
         run_id = post.json()["id"]
 
@@ -131,7 +129,7 @@ def test_ft_12_4_open_incident_turns_card_stuck_live(
         lines = r.iter_lines()
         assert next(lines) == ": connected"
 
-        step = client.post("/api/projects/shop/features/cart/step")
+        step = client.post("/api/projects/shop/step")
         assert step.status_code == 200
         assert step.json()["reason"] == "resolving"
 

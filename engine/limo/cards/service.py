@@ -26,7 +26,7 @@ def _card(agent: str, model: str, row: CardRow | None) -> AgentCard:
             model=model,
             state="idle",
             project=None,
-            feature=None,
+            requirement=None,
             ticket=None,
             cost=format_usd(0),
             last_run=None,
@@ -36,7 +36,7 @@ def _card(agent: str, model: str, row: CardRow | None) -> AgentCard:
         model=model,
         state=_state(row),
         project=row.project,
-        feature=row.feature,
+        requirement=row.requirement,
         ticket=row.ticket,
         cost=format_usd(row.cost_micros),
         last_run=LastRun(

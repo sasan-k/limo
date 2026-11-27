@@ -45,12 +45,16 @@ class GitOps:
             raise GitError(checkout.stderr)
 
     def reset_workspace(self, workspace: Path) -> None:
-        reset = self._git(workspace, "reset", "--hard", "HEAD")
-        if reset.code != 0:
-            raise GitError(reset.stderr)
-        cleaned = self._git(workspace, "clean", "-fd", "-e", "work")
-        if cleaned.code != 0:
-            raise GitError(cleaned.stderr)
+        """Drop an interrupted run's code changes. Never touches work/ (requirements, plans, reports),
+        even where the repo tracks files under it."""
+        for args in (
+            ("reset", "-q"),
+            ("checkout", "--", ".", ":(exclude)work"),
+            ("clean", "-fd", "-e", "work", "--", ".", ":(exclude)work"),
+        ):
+            result = self._git(workspace, *args)
+            if result.code != 0:
+                raise GitError(result.stderr)
 
     def commit_and_push(self, workspace: Path, branch: str, message: str) -> None:
         added = self._git(workspace, "add", "-A")

@@ -22,7 +22,7 @@ class AgentCard(BaseModel):
     model: str
     state: AgentState
     project: str | None
-    feature: str | None
+    requirement: str | None
     ticket: str | None
     cost: str
     last_run: LastRun | None

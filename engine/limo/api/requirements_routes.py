@@ -1,0 +1,42 @@
+from typing import Annotated
+
+from fastapi import APIRouter, Path, Response
+
+from limo.agents.models import Run
+from limo.requirements.models import Requirement, RequirementDetail, RequirementIn
+from limo.requirements.service import RequirementService
+
+RQ = r"^RQ-\d+$"
+
+
+def requirements_router(service: RequirementService) -> APIRouter:
+    router = APIRouter(prefix="/api/projects/{name}/requirements")
+
+    @router.post("", status_code=201, response_model=Requirement)
+    def create_requirement(name: str, body: RequirementIn) -> Requirement:
+        return service.create(name, body)
+
+    @router.get("", response_model=list[Requirement])
+    def list_requirements(name: str) -> list[Requirement]:
+        return service.summaries(name)
+
+    @router.get("/{rq}", response_model=RequirementDetail)
+    def get_requirement(name: str, rq: Annotated[str, Path(pattern=RQ)]) -> RequirementDetail:
+        return service.get(name, rq)
+
+    @router.put("/{rq}", response_model=Requirement)
+    def update_requirement(
+        name: str, rq: Annotated[str, Path(pattern=RQ)], body: RequirementIn
+    ) -> Requirement:
+        return service.update(name, rq, body)
+
+    @router.delete("/{rq}", status_code=204)
+    def delete_requirement(name: str, rq: Annotated[str, Path(pattern=RQ)]) -> Response:
+        service.delete(name, rq)
+        return Response(status_code=204)
+
+    @router.post("/{rq}/spec", status_code=202, response_model=Run)
+    def create_tickets(name: str, rq: Annotated[str, Path(pattern=RQ)]) -> Run:
+        return service.create_tickets(name, rq)
+
+    return router

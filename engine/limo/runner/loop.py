@@ -3,10 +3,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
 
-from limo.features.repo import FeatureRepo
-from limo.projects.models import Project
 from limo.projects.repo import ProjectRepo
 from limo.runner.service import RunnerService
 
@@ -20,15 +17,12 @@ class LoopConfig:
 
 
 class RunnerLoop:
-    """Runner switch (REQ-46): while on, steps every feature of every project each tick. Starts off;
+    """Runner switch (REQ-46): while on, steps the board of every project each tick. Starts off;
     turning off stops new steps and lets the active run finish."""
 
-    def __init__(
-        self, runner: RunnerService, projects: ProjectRepo, features: FeatureRepo, config: LoopConfig
-    ) -> None:
+    def __init__(self, runner: RunnerService, projects: ProjectRepo, config: LoopConfig) -> None:
         self._runner = runner
         self._projects = projects
-        self._features = features
         self._config = config
         self._enabled = False
         self._wake = threading.Event()
@@ -65,16 +59,14 @@ class RunnerLoop:
 
     def _tick(self) -> None:
         for project in self._projects.list_all():
-            for feature in self._feature_names(project):
-                if not self._enabled or self._stopping.is_set():
-                    return
-                self._advance(project.name, feature)
+            if not self._enabled or self._stopping.is_set():
+                return
+            self._advance(project.name)
 
-    def _advance(self, project: str, feature: str) -> None:
-        name = f"{project}/{feature}"
-        if self._poll_due(name):
-            _guarded(lambda: self._runner.poll(project, feature), f"poll {name}")
-        _guarded(lambda: self._runner.step(project, feature), f"step {name}")
+    def _advance(self, project: str) -> None:
+        if self._poll_due(project):
+            _guarded(lambda: self._runner.poll(project), f"poll {project}")
+        _guarded(lambda: self._runner.step(project), f"step {project}")
 
     def _poll_due(self, name: str) -> bool:
         now = time.monotonic()
@@ -84,14 +76,9 @@ class RunnerLoop:
         self._last_poll[name] = now
         return True
 
-    def _feature_names(self, project: Project) -> list[str]:
-        mapped = {p.parent.name for p in (Path(project.workspace) / "work").glob("*/map.yaml")}
-        intake = {f.name for f in self._features.list(project.id)}
-        return sorted(mapped | intake)
-
 
 def _guarded(action: Callable[[], object], what: str) -> None:
-    """Runner top-level guard: one feature's failure must not stop the loop."""
+    """Runner top-level guard: one project's failure must not stop the loop."""
     try:
         action()
     except Exception:

@@ -2,18 +2,20 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from limo.common.errors import Conflict, NotFound
+from limo.common.errors import Conflict
 from limo.executor.ports import Executor, ExecutorError
 
 STATUS_LINE = re.compile(r"^(TKT-\d+): status=(\S+) build_tries=(\d+) plan_tries=(\d+)", re.M)
 READY_LINE = re.compile(r"^ready: (.*)$", re.M)
 
 
+WORK = "work"
+
+
 @dataclass(frozen=True)
 class TicketRef:
     workspace: Path
     project: str
-    feature: str
     ticket: str
 
 
@@ -36,11 +38,12 @@ class TicketBoard:
         self._fx_db = fx_db
         self._timeout_s = timeout_s
 
-    def read(self, workspace: Path, project: str, feature: str) -> tuple[list[TicketState], list[str]]:
-        if not (workspace / "work" / feature / "map.yaml").is_file():
-            raise NotFound("feature_not_found", f"feature {feature} not found")
+    def read(self, workspace: Path, project: str) -> tuple[list[TicketState], list[str]]:
+        """Every ticket of the project (all requirement documents) and the ones ready to plan."""
+        if not has_tickets(workspace):
+            return [], []
         env = {"FX_DB": str(self._fx_db), "FX_SCOPE": project}
-        target = f"work/{feature}"
+        target = WORK
         try:
             status = self._executor.run(["fx", "status", target], workspace, self._timeout_s, env=env)
             ready = self._executor.run(["fx", "ready", target], workspace, self._timeout_s, env=env)
@@ -67,33 +70,43 @@ class TicketBoard:
             raise Conflict("map_invalid", _first_line(result.stderr))
         return result.stdout
 
-    def board_json(self, workspace: Path, project: str, feature: str) -> str:
-        return self._output(workspace, project, ["board", f"work/{feature}"])
+    def board_json(self, workspace: Path, project: str) -> str:
+        if not has_tickets(workspace):
+            return "[]"
+        return self._output(workspace, project, ["board", WORK])
 
-    def titles(self, workspace: Path, project: str, feature: str) -> dict[str, str]:
-        stdout = self._output(workspace, project, ["tickets", f"work/{feature}"])
+    def titles(self, workspace: Path, project: str) -> dict[str, str]:
+        if not has_tickets(workspace):
+            return {}
+        stdout = self._output(workspace, project, ["tickets", WORK])
         titles: dict[str, str] = {}
         for line in stdout.splitlines():
-            ticket_id, sep, title = line.partition("\t")
+            ticket_id, sep, rest = line.partition("\t")
             if sep:
-                titles[ticket_id] = title
+                titles[ticket_id] = rest.split("\t", 1)[0]
         return titles
 
     def _fx(self, ref: TicketRef, args: list[str]) -> None:
         self._output(ref.workspace, ref.project, args)
 
     def set_status(self, ref: TicketRef, status: str) -> None:
-        self._fx(ref, ["set", f"work/{ref.feature}", ref.ticket, f"status={status}"])
+        self._fx(ref, ["set", WORK, ref.ticket, f"status={status}"])
 
     def retitle(self, ref: TicketRef, title: str) -> None:
-        self._fx(ref, ["retitle", f"work/{ref.feature}", ref.ticket, title])
+        self._fx(ref, ["retitle", WORK, ref.ticket, title])
 
-    def map_check(self, workspace: Path, project: str, feature: str) -> bool:
+    def map_check(self, workspace: Path, project: str) -> str | None:
+        """None when every map.yaml and scenario checks out, else the first failure line."""
         env = {"FX_DB": str(self._fx_db), "FX_SCOPE": project}
         try:
-            result = self._executor.run(
-                ["fx", "map-check", f"work/{feature}"], workspace, self._timeout_s, env=env
-            )
-        except ExecutorError:
-            return False
-        return result.code == 0
+            result = self._executor.run(["fx", "map-check", WORK], workspace, self._timeout_s, env=env)
+        except ExecutorError as e:
+            return _first_line(str(e))
+        if result.code == 0:
+            return None
+        failures = [line for line in result.stdout.splitlines() if line.startswith("FAIL ")]
+        return failures[0] if failures else _first_line(result.stderr)
+
+
+def has_tickets(workspace: Path) -> bool:
+    return any((workspace / WORK / "requirements").glob("RQ-*/map.yaml"))

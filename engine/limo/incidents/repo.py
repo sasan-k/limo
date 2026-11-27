@@ -13,7 +13,6 @@ from limo.store.db import connect
 class Escalation:
     row: IncidentRow
     project: str
-    feature: str
     created_at: str
 
 
@@ -21,18 +20,17 @@ class IncidentRepo:
     def __init__(self, db_path: Path) -> None:
         self._db_path = db_path
 
-    def add(self, project_id: str, feature: str, row: IncidentRow) -> None:
+    def add(self, project_id: str, row: IncidentRow) -> None:
         conn = connect(self._db_path)
         try:
             conn.execute(
                 "INSERT INTO incidents"
-                " (id, project_id, feature, ticket, k, trigger, status, run_id, resolver_run_id, action,"
+                " (id, project_id, ticket, k, trigger, status, run_id, resolver_run_id, action,"
                 " human_input, created_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     row.id,
                     project_id,
-                    feature,
                     row.ticket,
                     row.k,
                     row.trigger,
@@ -48,14 +46,14 @@ class IncidentRepo:
         finally:
             conn.close()
 
-    def list(self, project_id: str, feature: str) -> list[IncidentRow]:
+    def list(self, project_id: str) -> list[IncidentRow]:
         conn = connect(self._db_path)
         try:
             rows = conn.execute(
                 "SELECT id, ticket, k, trigger, status, run_id, resolver_run_id, action, note_pending,"
                 " ask, reply, human_input, last_comment_id"
-                " FROM incidents WHERE project_id = ? AND feature = ? ORDER BY rowid",
-                (project_id, feature),
+                " FROM incidents WHERE project_id = ? ORDER BY rowid",
+                (project_id,),
             ).fetchall()
         finally:
             conn.close()
@@ -73,20 +71,14 @@ class IncidentRepo:
             conn.close()
         return None if row is None else _row(row)
 
-    def open_for(self, project_id: str, feature: str) -> builtins.list[IncidentRow]:
-        return [row for row in self.list(project_id, feature) if row.status == "open"]
+    def open_for(self, project_id: str) -> builtins.list[IncidentRow]:
+        return [row for row in self.list(project_id) if row.status == "open"]
 
-    def awaiting_reply(self, project_id: str, feature: str) -> builtins.list[IncidentRow]:
-        return [
-            row for row in self.list(project_id, feature) if row.status == "needs_human" and row.reply is None
-        ]
+    def awaiting_reply(self, project_id: str) -> builtins.list[IncidentRow]:
+        return [row for row in self.list(project_id) if row.status == "needs_human" and row.reply is None]
 
-    def replied(self, project_id: str, feature: str) -> builtins.list[IncidentRow]:
-        return [
-            row
-            for row in self.list(project_id, feature)
-            if row.status == "needs_human" and row.reply is not None
-        ]
+    def replied(self, project_id: str) -> builtins.list[IncidentRow]:
+        return [row for row in self.list(project_id) if row.status == "needs_human" and row.reply is not None]
 
     def escalations(self) -> builtins.list[Escalation]:
         conn = connect(self._db_path)
@@ -94,7 +86,7 @@ class IncidentRepo:
             rows = conn.execute(
                 "SELECT i.id, i.ticket, i.k, i.trigger, i.status, i.run_id, i.resolver_run_id, i.action,"
                 " i.note_pending, i.ask, i.reply, i.human_input, i.last_comment_id,"
-                " p.name AS project, i.feature, i.created_at"
+                " p.name AS project, i.created_at"
                 " FROM incidents i JOIN projects p ON p.id = i.project_id"
                 " WHERE i.status = 'needs_human' AND i.reply IS NULL ORDER BY i.rowid"
             ).fetchall()
@@ -103,24 +95,24 @@ class IncidentRepo:
         result = []
         for r in rows:
             data = dict(r)
-            project, feature, created_at = data.pop("project"), data.pop("feature"), data.pop("created_at")
-            result.append(Escalation(_row(data), str(project), str(feature), str(created_at)))
+            project, created_at = data.pop("project"), data.pop("created_at")
+            result.append(Escalation(_row(data), str(project), str(created_at)))
         return result
 
-    def blocking_tickets(self, project_id: str, feature: str) -> set[str]:
+    def blocking_tickets(self, project_id: str) -> set[str]:
         return {
             row.ticket
-            for row in self.list(project_id, feature)
+            for row in self.list(project_id)
             if row.status == "open" or (row.status == "needs_human" and row.reply is None)
         }
 
-    def resolver_count(self, project_id: str, feature: str, ticket: str) -> int:
+    def resolver_count(self, project_id: str, ticket: str) -> int:
         conn = connect(self._db_path)
         try:
             row = conn.execute(
-                "SELECT COUNT(*) FROM incidents WHERE project_id = ? AND feature = ? AND ticket = ?"
+                "SELECT COUNT(*) FROM incidents WHERE project_id = ? AND ticket = ?"
                 " AND resolver_run_id IS NOT NULL AND human_input = 0",
-                (project_id, feature, ticket),
+                (project_id, ticket),
             ).fetchone()
         finally:
             conn.close()
@@ -145,12 +137,12 @@ class IncidentRepo:
         finally:
             conn.close()
 
-    def count_for(self, project_id: str, feature: str, ticket: str) -> int:
+    def count_for(self, project_id: str, ticket: str) -> int:
         conn = connect(self._db_path)
         try:
             row = conn.execute(
-                "SELECT COUNT(*) FROM incidents WHERE project_id = ? AND feature = ? AND ticket = ?",
-                (project_id, feature, ticket),
+                "SELECT COUNT(*) FROM incidents WHERE project_id = ? AND ticket = ?",
+                (project_id, ticket),
             ).fetchone()
         finally:
             conn.close()
@@ -188,13 +180,13 @@ class IncidentRepo:
         finally:
             conn.close()
 
-    def actions_for(self, project_id: str, feature: str, ticket: str) -> builtins.list[str]:
+    def actions_for(self, project_id: str, ticket: str) -> builtins.list[str]:
         conn = connect(self._db_path)
         try:
             rows = conn.execute(
-                "SELECT action FROM incidents WHERE project_id = ? AND feature = ? AND ticket = ?"
+                "SELECT action FROM incidents WHERE project_id = ? AND ticket = ?"
                 " AND action IS NOT NULL ORDER BY rowid",
-                (project_id, feature, ticket),
+                (project_id, ticket),
             ).fetchall()
         finally:
             conn.close()
@@ -210,13 +202,13 @@ class IncidentRepo:
         finally:
             conn.close()
 
-    def pending_note(self, project_id: str, feature: str, ticket: str) -> tuple[str, str] | None:
+    def pending_note(self, project_id: str, ticket: str) -> tuple[str, str] | None:
         conn = connect(self._db_path)
         try:
             row = conn.execute(
-                "SELECT id, action FROM incidents WHERE project_id = ? AND feature = ? AND ticket = ?"
+                "SELECT id, action FROM incidents WHERE project_id = ? AND ticket = ?"
                 " AND note_pending = 1 ORDER BY rowid DESC LIMIT 1",
-                (project_id, feature, ticket),
+                (project_id, ticket),
             ).fetchone()
         finally:
             conn.close()

@@ -66,7 +66,7 @@ def test_cli_run_is_an_isolated_claude_session(
     assert llm.requests == []
     seen = cli.seen[0]
     assert seen.request.model == "claude-opus-5-5"
-    assert seen.request.task == "feature=cart ticket=TKT-1"
+    assert seen.request.task == "ticket=TKT-1"
     assert seen.system_prompt == (settings.skills_dir / "plan" / "SKILL.md").read_text()
     assert seen.request.cwd == settings.agent_cwd
     assert seen.request.max_budget_usd == 5.0
@@ -87,7 +87,7 @@ def test_mcp_endpoint_serves_only_the_allowlist_and_records_calls(
     and the allowlist, records every call, and rejects bad or expired tokens."""
     add_cart_project(client, tmp_path)
     cli.hold = True
-    r = client.post("/api/projects/shop/runs", json={"agent": "build", "feature": "cart", "ticket": "TKT-1"})
+    r = client.post("/api/projects/shop/runs", json={"agent": "build", "ticket": "TKT-1"})
     assert cli.started.wait(5)
     seen = cli.seen[0]
     init = _rpc(client, seen, "initialize", {"protocolVersion": "2025-11-25", "capabilities": {}})

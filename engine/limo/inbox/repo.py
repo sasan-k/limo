@@ -10,7 +10,6 @@ from limo.store.db import connect
 @dataclass(frozen=True)
 class NewHold:
     project_id: str
-    feature: str
     ticket: str
     kind: str
     reason: str
@@ -24,12 +23,11 @@ class HoldRepo:
         conn = connect(self._db_path)
         try:
             conn.execute(
-                "INSERT INTO holds (id, project_id, feature, ticket, kind, reason, created_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO holds (id, project_id, ticket, kind, reason, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
                 (
                     uuid4().hex,
                     hold.project_id,
-                    hold.feature,
                     hold.ticket,
                     hold.kind,
                     hold.reason,
@@ -44,7 +42,7 @@ class HoldRepo:
         conn = connect(self._db_path)
         try:
             rows = conn.execute(
-                "SELECT h.id, p.name AS project, h.feature, h.ticket, h.kind, h.reason, h.created_at"
+                "SELECT h.id, p.name AS project, h.ticket, h.kind, h.reason, h.created_at"
                 " FROM holds h JOIN projects p ON p.id = h.project_id"
                 " WHERE h.cleared_at IS NULL ORDER BY h.created_at, h.id"
             ).fetchall()
@@ -56,7 +54,7 @@ class HoldRepo:
         conn = connect(self._db_path)
         try:
             row = conn.execute(
-                "SELECT h.id, p.name AS project, h.feature, h.ticket, h.kind, h.reason, h.created_at,"
+                "SELECT h.id, p.name AS project, h.ticket, h.kind, h.reason, h.created_at,"
                 " h.cleared_at FROM holds h JOIN projects p ON p.id = h.project_id WHERE h.id = ?",
                 (hold_id,),
             ).fetchone()
@@ -79,13 +77,12 @@ class HoldRepo:
         finally:
             conn.close()
 
-    def open_tickets(self, project_id: str, feature: str) -> set[str]:
+    def open_tickets(self, project_id: str) -> set[str]:
         conn = connect(self._db_path)
         try:
             rows = conn.execute(
-                "SELECT DISTINCT ticket FROM holds"
-                " WHERE project_id = ? AND feature = ? AND cleared_at IS NULL",
-                (project_id, feature),
+                "SELECT DISTINCT ticket FROM holds WHERE project_id = ? AND cleared_at IS NULL",
+                (project_id,),
             ).fetchall()
         finally:
             conn.close()

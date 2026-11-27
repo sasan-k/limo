@@ -10,8 +10,8 @@ from tests.builders import add_cart_project, get_status, set_status, write_works
 from tests.fakes.llm import FakeLlm, stage_responder
 
 
-def post_step(client: TestClient, project: str = "shop", feature: str = "cart") -> Any:
-    return client.post(f"/api/projects/{project}/features/{feature}/step")
+def post_step(client: TestClient, project: str = "shop") -> Any:
+    return client.post(f"/api/projects/{project}/step")
 
 
 def wait_for_run(client: TestClient, run_id: str) -> dict[str, Any]:
@@ -118,30 +118,31 @@ def test_ft_5_5_build_run_starts_with_only_the_task_message(
     assert len(first.messages) == 1
 
 
-def test_ft_5_6_invalid_feature_name_is_rejected(client: TestClient, tmp_path: Path) -> None:
-    """FT-5.6 feature `Bad!` gives 422 validation_error."""
-    add_cart_project(client, tmp_path)
-    r = post_step(client, feature="Bad!")
-    assert r.status_code == 422
-    assert r.json()["error"]["code"] == "validation_error"
-
-
-def test_ft_5_7_unknown_project_or_feature_is_not_found(client: TestClient, tmp_path: Path) -> None:
-    """FT-5.7 project `nope` gives 404 project_not_found; feature `posts` gives 404 feature_not_found."""
+def test_ft_5_7_unknown_project_is_not_found(client: TestClient, tmp_path: Path) -> None:
+    """FT-5.7 project `nope` gives 404 project_not_found."""
     add_cart_project(client, tmp_path)
     r = post_step(client, project="nope")
     assert r.status_code == 404
     assert r.json()["error"]["code"] == "project_not_found"
-    r = post_step(client, feature="posts")
-    assert r.status_code == 404
-    assert r.json()["error"]["code"] == "feature_not_found"
+
+
+def test_ft_5_7b_no_tickets_yet_starts_nothing(
+    client: TestClient, settings: Settings, tmp_path: Path
+) -> None:
+    """FT-5.7b a project with no map.yaml starts nothing; the runner never starts spec by itself."""
+    add_cart_project(client, tmp_path)
+    (settings.workspaces_dir / "shop" / "work" / "requirements" / "RQ-1" / "map.yaml").unlink()
+    write_workspace_file(settings, "shop", "work/requirements/RQ-2/request.md", "Posts can be listed.")
+    r = post_step(client)
+    assert r.status_code == 200
+    assert r.json() == {"run": None, "reason": "no_ready_ticket"}
 
 
 def test_ft_5_8_broken_map_is_a_conflict(client: TestClient, settings: Settings, tmp_path: Path) -> None:
     """FT-5.8 a map.yaml with an unknown key gives 409 map_invalid."""
     add_cart_project(client, tmp_path)
     write_workspace_file(
-        settings, "shop", "work/cart/map.yaml", "feature: cart\ntickets:\n  - id: TKT-1\n    bogus: x\n"
+        settings, "shop", "work/requirements/RQ-1/map.yaml", "tickets:\n  - id: TKT-1\n    bogus: x\n"
     )
     r = post_step(client)
     assert r.status_code == 409
@@ -160,7 +161,7 @@ def test_ft_5_9_all_tickets_done_starts_nothing(
     assert r.json()["reason"] == "no_ready_ticket"
 
 
-def test_ft_5_10_same_feature_in_two_projects_keeps_state_apart(
+def test_ft_5_10_same_ticket_in_two_projects_keeps_state_apart(
     client: TestClient, settings: Settings, tmp_path: Path
 ) -> None:
     """FT-5.10 TKT-1 review in shop leaves TKT-1 todo in blog; a step on blog plans TKT-1 there."""

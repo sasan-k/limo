@@ -4,9 +4,14 @@ from limo.common.errors import ExternalError
 from limo.hosts.ports import HostError, HostProject, RepoHost, ReviewComment
 from limo.hosts.repo import MergeRequestRepo, NewMr
 from limo.projects.models import Project
+from limo.requirements.paths import reports_dir
 from limo.runner.models import PollResult
 from limo.runner.tickets import TicketBoard, TicketRef
 from limo.vcs.git import GitError, GitOps
+
+
+def ticket_branch(ticket: str) -> str:
+    return f"limo/{ticket}"
 
 
 def _new_since(comments: list[ReviewComment], last_review_id: str) -> list[ReviewComment]:
@@ -18,8 +23,8 @@ def _new_since(comments: list[ReviewComment], last_review_id: str) -> list[Revie
     return comments[ids.index(last_review_id) + 1 :]
 
 
-def _write_review(workspace: Path, feature: str, ticket: str, comments: list[ReviewComment]) -> None:
-    reports = workspace / "work" / feature / "reports"
+def _write_review(workspace: Path, ticket: str, comments: list[ReviewComment]) -> None:
+    reports = reports_dir(workspace)
     reports.mkdir(parents=True, exist_ok=True)
     k = len(list(reports.glob(f"{ticket}-review-*.md"))) + 1
     (reports / f"{ticket}-review-{k}.md").write_text("".join(f"- {c.body}\n" for c in comments))
@@ -32,42 +37,42 @@ class ShippingService:
         self._mrs = mrs
         self._board = board
 
-    def needs_ship(self, project_id: str, feature: str, ticket: str) -> bool:
-        mr = self._mrs.open_for_ticket(project_id, feature, ticket)
+    def needs_ship(self, project_id: str, ticket: str) -> bool:
+        mr = self._mrs.open_for_ticket(project_id, ticket)
         return mr is None or mr.needs_push
 
-    def ship(self, project: Project, feature: str, ticket: str) -> None:
-        branch = f"limo/{feature}/{ticket}"
+    def ship(self, project: Project, ticket: str) -> None:
+        branch = ticket_branch(ticket)
+        title = self._board.titles(Path(project.workspace), project.name).get(ticket, "")
+        subject = f"{ticket}: {title}" if title else ticket
         try:
             self._git.start_ticket(Path(project.workspace), branch, project.default_branch)
-            self._git.commit_and_push(Path(project.workspace), branch, f"{ticket}: {feature}")
+            self._git.commit_and_push(Path(project.workspace), branch, subject)
         except GitError as e:
             raise ExternalError("git_failed", "git command failed") from e
-        mr = self._mrs.open_for_ticket(project.id, feature, ticket)
+        mr = self._mrs.open_for_ticket(project.id, ticket)
         if mr is not None:
             self._mrs.set_needs_push(mr.id, False)
             return
         host_project = HostProject(project.name, project.git_url, project.host)
         try:
-            ref = self._host.open_merge_request(
-                host_project, branch, project.default_branch, f"{ticket} ({feature})"
-            )
+            ref = self._host.open_merge_request(host_project, branch, project.default_branch, subject)
             self._host.enable_auto_merge(host_project, ref.number)
         except HostError as e:
             raise ExternalError("host_error", "repo host call failed") from e
-        self._mrs.add(NewMr(project.id, feature, ticket, branch), ref)
+        self._mrs.add(NewMr(project.id, ticket, branch), ref)
 
-    def poll(self, project: Project, feature: str) -> PollResult:
+    def poll(self, project: Project) -> PollResult:
         workspace = Path(project.workspace)
         host_project = HostProject(project.name, project.git_url, project.host)
         merged: list[str] = []
         changes_requested: list[str] = []
-        for mr in self._mrs.open_for(project.id, feature):
+        for mr in self._mrs.open_for(project.id):
             try:
                 status = self._host.merge_request_status(host_project, mr.number)
             except HostError as e:
                 raise ExternalError("host_error", "repo host call failed") from e
-            ref = TicketRef(workspace, project.name, feature, mr.ticket)
+            ref = TicketRef(workspace, project.name, mr.ticket)
             if status.state == "merged":
                 self._mrs.set_state(mr.id, "merged")
                 self._board.set_status(ref, "done")
@@ -76,7 +81,7 @@ class ShippingService:
             new = _new_since(status.change_requests, mr.last_review_id)
             if not new:
                 continue
-            _write_review(workspace, feature, mr.ticket, new)
+            _write_review(workspace, mr.ticket, new)
             self._board.set_status(ref, "todo")
             self._mrs.set_review(mr.id, new[-1].id, True)
             changes_requested.append(mr.ticket)

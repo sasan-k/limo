@@ -10,28 +10,27 @@ from limo.agents.context_pack import parse_context_pack
 from limo.agents.models import Run, RunIn, ToolCall
 from limo.agents.repo import RunRepo
 from limo.agents.settings_repo import AgentSettingsRepo
-from limo.agents.tools import ToolBox, ToolContext, ToolOutcome
+from limo.agents.spec_context import spec_preloads, spec_scope, spec_task
+from limo.agents.tools import AccessScope, ToolBox, ToolContext, ToolOutcome
 from limo.budget.service import BudgetService
-from limo.common.errors import NotFound
+from limo.common.errors import NotFound, Unprocessable
 from limo.cost.service import CallRef, CostService
 from limo.events.bus import EventBus
 from limo.inbox.repo import NewHold
 from limo.inbox.service import InboxService
 from limo.llm.ports import LlmClient, LlmError, LlmRequest
 from limo.projects.repo import ProjectRepo
+from limo.requirements.paths import plan_rel
 
 
 def _payload(run: Run) -> dict[str, object]:
-    return {"run_id": run.id, "agent": run.agent, "feature": run.feature, "ticket": run.ticket}
+    return {"run_id": run.id, "agent": run.agent, "requirement": run.requirement, "ticket": run.ticket}
 
 
 def _task(run: Run) -> str:
-    """The run's task message: feature, ticket, args and the replan note."""
-    task = f"feature={run.feature}"
-    if run.ticket:
-        task += f" ticket={run.ticket}"
-    if run.args:
-        task += f" {run.args}"
+    """The run's task message: ticket, args and the replan note."""
+    words = [w for w in (f"ticket={run.ticket}" if run.ticket else "", run.args or "") if w]
+    task = " ".join(words) or f"agent={run.agent}"
     if run.note:
         task += f"\nnote: {run.note}"
     return task
@@ -83,13 +82,16 @@ class RunService:
         project = self._stores.projects.get_by_name(project_name)
         if project is None:
             raise NotFound("project_not_found", f"project {project_name} not found")
+        if data.agent == "spec" and data.requirement is None:
+            raise Unprocessable("requirement_required", "a spec run needs a requirement (RQ-n)")
         model = self._stores.agent_settings.get(data.agent) or self._config.models[data.agent]
-        attempt = self._stores.runs.count_attempts(project.id, data.feature, data.ticket, data.agent) + 1
+        attempts = self._stores.runs.count_attempts(project.id, data.requirement, data.ticket, data.agent)
+        attempt = attempts + 1
         run = Run(
             id=uuid4().hex,
             project=project_name,
             agent=data.agent,
-            feature=data.feature,
+            requirement=data.requirement,
             ticket=data.ticket,
             status="queued",
             model=model,
@@ -107,11 +109,14 @@ class RunService:
         self._pool.submit(self._execute, run, project.id)
         return run
 
-    def latest(self, project_id: str, feature: str, agent: str, args: str | None) -> Run | None:
-        return self._stores.runs.latest(project_id, feature, agent, args)
+    def latest_for_requirement(self, project_id: str, agent: str, requirement: str) -> Run | None:
+        return self._stores.runs.latest_for_requirement(project_id, agent, requirement)
 
-    def latest_for_ticket(self, project_id: str, feature: str, ticket: str) -> Run | None:
-        return self._stores.runs.latest_for_ticket(project_id, feature, ticket)
+    def runs_for_requirement(self, project_id: str, requirement: str) -> list[Run]:
+        return self._stores.runs.for_requirement(project_id, requirement)
+
+    def latest_for_ticket(self, project_id: str, ticket: str) -> Run | None:
+        return self._stores.runs.latest_for_ticket(project_id, ticket)
 
     def fail_timed_out(self, project_id: str, cutoff_iso: str) -> int:
         run_ids = self._stores.runs.active_older_than(project_id, cutoff_iso)
@@ -151,25 +156,41 @@ class RunService:
         if project is None:
             self._stores.runs.finish(run.id, "failed", None, f"project not found: {run.project}")
             return
-        ref = CallRef(run.id, project.id, run.agent, run.feature, run.ticket)
+        ref = CallRef(run.id, project.id, run.agent, run.ticket)
         workspace = Path(project.workspace)
         readable: dict[str, tuple[int, int] | None] | None = None
-        if run.agent == "build":
-            plan_rel = f"work/{run.feature}/plans/{run.ticket}.md"
-            plan_path = workspace / plan_rel
-            if not plan_path.is_file():
-                self._stores.runs.finish(run.id, "failed", None, f"plan not found: {plan_rel}")
+        scope: AccessScope | None = None
+        task = _task(run)
+        if run.agent == "build" and run.ticket is not None:
+            plan = plan_rel(run.ticket)
+            if not (workspace / plan).is_file():
+                self._stores.runs.finish(run.id, "failed", None, f"plan not found: {plan}")
                 return
-            pack = parse_context_pack(plan_path.read_text())
-            readable = {**pack, plan_rel: None, "context/INDEX.md": None}
+            pack = parse_context_pack((workspace / plan).read_text())
+            readable = {**pack, plan: None, "context/INDEX.md": None}
+        if run.agent == "spec" and run.requirement is not None:
+            scope = spec_scope(run.requirement)
+            preloads = spec_preloads(workspace, run.requirement)
+            for preload in preloads:
+                lines = len(preload.text.splitlines())
+                call = ToolCall(
+                    seq=0,
+                    name="preload",
+                    target=preload.path,
+                    status="ok",
+                    summary=f"{lines} lines, {len(preload.text)} chars",
+                )
+                self._stores.runs.add_tool_call(run.id, call)
+            task = spec_task(run.requirement, preloads)
         env = {"FX_DB": str(self._config.fx_db), "FX_SCOPE": project.name}
-        ctx = ToolContext(run.agent, workspace, self._config.skills_dir / run.agent, readable, env=env)
+        agent_dir = self._config.skills_dir / run.agent
+        ctx = ToolContext(run.agent, workspace, agent_dir, readable, env=env, scope=scope)
         if self._config.backend == "claude-cli" and self._cli is not None:
-            self._cli_session(run, ctx, ref, self._cli)
+            self._cli_session(run, ctx, ref, self._cli, task)
         else:
-            self._loop(run, ctx, ref)
+            self._loop(run, ctx, ref, task)
 
-    def _cli_session(self, run: Run, ctx: ToolContext, ref: CallRef, cli: CliRunner) -> None:
+    def _cli_session(self, run: Run, ctx: ToolContext, ref: CallRef, cli: CliRunner, task: str) -> None:
         budget = self._stores.budget.remaining_usd(ref)
         if budget is not None and budget <= 0:
             self._stop_for_budget(run, ref, self._stores.budget.exceeded(ref) or "budget reached")
@@ -179,7 +200,7 @@ class RunService:
             if event.get("type") == "assistant":
                 self._events.publish("run.updated", ref.project_id, _payload(run))
 
-        result = cli.run(run, ctx, _task(run), budget, on_event)
+        result = cli.run(run, ctx, task, budget, on_event)
         self._stores.cost.record_billed(ref, 1, run.model, result.usage, result.cost_micros)
         self._events.publish("cost.updated", ref.project_id, {"run_id": run.id})
         if result.ok:
@@ -187,9 +208,9 @@ class RunService:
         else:
             self._stores.runs.finish(run.id, "failed", result.text, result.error)
 
-    def _loop(self, run: Run, ctx: ToolContext, ref: CallRef) -> None:
+    def _loop(self, run: Run, ctx: ToolContext, ref: CallRef, task: str) -> None:
         system = (self._config.skills_dir / run.agent / "SKILL.md").read_text()
-        messages: list[dict[str, Any]] = [{"role": "user", "content": _task(run)}]
+        messages: list[dict[str, Any]] = [{"role": "user", "content": task}]
         seq = 0
         call_no = 0
         for _ in range(self._config.max_turns):
@@ -219,7 +240,7 @@ class RunService:
 
     def _stop_for_budget(self, run: Run, ref: CallRef, reason: str) -> None:
         if ref.ticket is not None:
-            self._stores.inbox.hold(NewHold(ref.project_id, ref.feature, ref.ticket, "budget", reason))
+            self._stores.inbox.hold(NewHold(ref.project_id, ref.ticket, "budget", reason))
         self._stores.runs.finish(run.id, "failed", None, f"budget: {reason}")
 
     def _tool_result(self, run: Run, ctx: ToolContext, use: dict[str, Any], seq: int) -> dict[str, Any]:

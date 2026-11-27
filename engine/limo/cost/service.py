@@ -13,7 +13,6 @@ class CallRef:
     run_id: str
     project_id: str
     agent: str
-    feature: str
     ticket: str | None
 
 
@@ -53,7 +52,6 @@ class CostService:
                 run_id=ref.run_id,
                 project_id=ref.project_id,
                 agent=ref.agent,
-                feature=ref.feature,
                 ticket=ref.ticket,
                 seq=seq,
                 model=model,

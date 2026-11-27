@@ -19,12 +19,12 @@ from limo.api.cards_routes import cards_router
 from limo.api.cost_routes import cost_router
 from limo.api.errors import install_error_handlers
 from limo.api.events import events_router
-from limo.api.features_routes import features_router
 from limo.api.inbox_routes import inbox_router
 from limo.api.incidents_routes import incidents_router
 from limo.api.mcp_routes import mcp_router
 from limo.api.projects_routes import projects_router
 from limo.api.prompts_routes import prompts_router
+from limo.api.requirements_routes import requirements_router
 from limo.api.runner_routes import runner_router
 from limo.api.runs_routes import runs_router
 from limo.api.switch_routes import switch_router
@@ -41,9 +41,6 @@ from limo.cost.service import CostService
 from limo.events.bus import EventBus
 from limo.executor.local import LocalExecutor
 from limo.executor.ports import Executor
-from limo.features.phases import PhaseService
-from limo.features.repo import FeatureRepo
-from limo.features.service import FeatureService
 from limo.hosts.github import GitHubHost
 from limo.hosts.gitlab import GitLabHost
 from limo.hosts.issue_repo import IssueRepo
@@ -63,6 +60,8 @@ from limo.projects.repo import ProjectRepo
 from limo.projects.service import ProjectService
 from limo.prompts.repo import PromptSaveRepo
 from limo.prompts.service import PromptService
+from limo.requirements.repo import RequirementRepo
+from limo.requirements.service import RequirementService
 from limo.runner.loop import LoopConfig, RunnerLoop
 from limo.runner.recovery import RecoveryService
 from limo.runner.service import RunnerDeps, RunnerService
@@ -110,8 +109,6 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
         (to_micros(settings.default_ticket_budget), to_micros(settings.default_agent_budget)),
     )
     inbox = InboxService(HoldRepo(settings.db_path))
-    feature_repo = FeatureRepo(settings.db_path)
-    features = FeatureService(feature_repo, ProjectRepo(settings.db_path))
     models = {agent: settings.model_for(agent) for agent in AGENT_NAMES}
     tools = ToolBox(deps.executor, settings.command_timeout_s)
     gateway = McpGateway(tools, RunRepo(settings.db_path))
@@ -144,6 +141,9 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     git = GitOps(deps.executor, settings.command_timeout_s)
     shipping = ShippingService(git, host, MergeRequestRepo(settings.db_path), board)
     incident_repo = IncidentRepo(settings.db_path)
+    requirements = RequirementService(
+        RequirementRepo(settings.db_path), ProjectRepo(settings.db_path), runs, board, events
+    )
     applier = ActionApplier(board, host, IssueRepo(settings.db_path), incident_repo)
     runner = RunnerService(
         RunnerDeps(
@@ -153,7 +153,6 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             inbox,
             shipping,
             git,
-            PhaseService(feature_repo, runs, board),
             IssueService(host, IssueRepo(settings.db_path), board),
             IncidentService(
                 IncidentDeps(
@@ -169,14 +168,12 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
                 settings.run_timeout_s,
             ),
             issue_repo=IssueRepo(settings.db_path),
+            requirements=requirements,
         ),
         settings.max_concurrent_tickets,
     )
     loop = RunnerLoop(
-        runner,
-        ProjectRepo(settings.db_path),
-        feature_repo,
-        LoopConfig(settings.runner_tick_s, settings.host_poll_s),
+        runner, ProjectRepo(settings.db_path), LoopConfig(settings.runner_tick_s, settings.host_poll_s)
     )
 
     @asynccontextmanager
@@ -208,7 +205,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     app.include_router(incidents_router(runner))
     app.include_router(budget_router(budget))
     app.include_router(inbox_router(runner))
-    app.include_router(features_router(features))
+    app.include_router(requirements_router(requirements))
     return app
 
 

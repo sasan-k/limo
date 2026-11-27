@@ -20,7 +20,7 @@ def test_ft_2_1_run_gets_only_prompt_task_and_tools(client: TestClient, llm: Fak
     request = llm.requests[0]
     expected_system = (Settings(_env_file=None).skills_dir / "plan" / "SKILL.md").read_text()
     assert request.system == expected_system
-    assert request.messages[0] == {"role": "user", "content": "feature=cart ticket=TKT-1"}
+    assert request.messages[0] == {"role": "user", "content": "ticket=TKT-1"}
     names = [t["name"] for t in request.tools]
     assert names == ["read_file", "list_files", "grep", "read_ref", "write_file", "run_command"]
     dumped = json.dumps(dataclasses.asdict(request))
@@ -41,9 +41,9 @@ def test_ft_2_6_invalid_run_bodies_are_rejected(client: TestClient, llm: FakeLlm
     """FT-2.6 unknown agent, malformed ticket and extra field each give 422 validation_error."""
     add_cart_project(client, tmp_path)
     bodies = [
-        {"agent": "deploy", "feature": "cart", "ticket": None},
-        {"agent": "plan", "feature": "cart", "ticket": "T1"},
-        {"agent": "plan", "feature": "cart", "ticket": None, "model": "x"},
+        {"agent": "deploy", "ticket": None},
+        {"agent": "plan", "ticket": "T1"},
+        {"agent": "plan", "ticket": None, "model": "x"},
     ]
     for body in bodies:
         r = client.post("/api/projects/shop/runs", json=body)
@@ -53,7 +53,7 @@ def test_ft_2_6_invalid_run_bodies_are_rejected(client: TestClient, llm: FakeLlm
 
 def test_ft_2_7_run_on_unknown_project_is_not_found(client: TestClient, llm: FakeLlm) -> None:
     """FT-2.7 POST run on project `nope` gives 404 project_not_found."""
-    r = client.post("/api/projects/nope/runs", json={"agent": "plan", "feature": "cart", "ticket": None})
+    r = client.post("/api/projects/nope/runs", json={"agent": "plan", "ticket": None})
     assert r.status_code == 404
     assert "project_not_found" in r.text
 

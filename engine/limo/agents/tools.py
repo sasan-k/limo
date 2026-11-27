@@ -54,12 +54,37 @@ TOOL_SPECS: dict[str, dict[str, Any]] = {
 
 
 @dataclass(frozen=True)
+class AccessScope:
+    """Paths (workspace-relative; a trailing `/` means the whole directory) an agent may read and write,
+    and the commands it may run. Enforced by the tools, not just asked for in the prompt."""
+
+    read: tuple[str, ...]
+    write: tuple[str, ...]
+    commands: tuple[str, ...]
+
+    def can_read(self, rel: str) -> bool:
+        return _under(rel, self.read)
+
+    def can_write(self, rel: str) -> bool:
+        return _under(rel, self.write)
+
+    def can_list(self, rel: str) -> bool:
+        """A readable dir, or a parent of one (so the agent can find its way down)."""
+        return self.can_read(rel) or any(p.startswith(f"{rel.rstrip('/')}/") for p in self.read if rel != ".")
+
+
+def _under(rel: str, prefixes: tuple[str, ...]) -> bool:
+    return any(rel == p.rstrip("/") or (p.endswith("/") and rel.startswith(p)) for p in prefixes)
+
+
+@dataclass(frozen=True)
 class ToolContext:
     agent: str
     workspace: Path
     agent_dir: Path
     readable: dict[str, tuple[int, int] | None] | None
     env: dict[str, str]
+    scope: AccessScope | None = None
 
 
 @dataclass(frozen=True)
@@ -104,6 +129,16 @@ def _outside(rel: str, label: str) -> ToolOutcome:
     return ToolOutcome(f"path {label}: {rel}", "rejected", rel)
 
 
+def _rel(ctx: ToolContext, path: Path) -> str:
+    rel = path.relative_to(ctx.workspace.resolve()).as_posix()
+    return rel or "."
+
+
+def _out_of_scope(scope: AccessScope, rel: str, what: str) -> ToolOutcome:
+    allowed = scope.write if what == "write" else scope.read
+    return ToolOutcome(f"{what} not allowed: {rel} (allowed: {', '.join(allowed)})", "rejected", rel)
+
+
 def _grep_lines(file: Path, base: Path, regex: re.Pattern[str]) -> list[str]:
     try:
         lines = file.read_text().splitlines()
@@ -146,6 +181,8 @@ class ToolBox:
             return _outside(rel, "outside workspace")
         if ctx.readable is not None and rel not in ctx.readable:
             return ToolOutcome(f"not in context pack: {rel}", "rejected", rel)
+        if ctx.scope is not None and not ctx.scope.can_read(_rel(ctx, path)):
+            return _out_of_scope(ctx.scope, rel, "read")
         if not path.is_file():
             return ToolOutcome(f"file not found: {rel}", "error", rel)
         lines = path.read_text().splitlines(keepends=True)
@@ -161,6 +198,8 @@ class ToolBox:
         path = _confine(ctx.workspace, rel)
         if path is None:
             return _outside(rel, "outside workspace")
+        if ctx.scope is not None and not ctx.scope.can_list(_rel(ctx, path)):
+            return _out_of_scope(ctx.scope, rel, "list")
         if not path.is_dir():
             return ToolOutcome(f"not a directory: {rel}", "error", rel)
         names = sorted(p.name + ("/" if p.is_dir() else "") for p in path.iterdir())
@@ -172,6 +211,8 @@ class ToolBox:
         root = _confine(ctx.workspace, rel)
         if root is None:
             return _outside(rel, "outside workspace")
+        if ctx.scope is not None and not ctx.scope.can_read(_rel(ctx, root)):
+            return _out_of_scope(ctx.scope, rel, "grep")
         try:
             regex = re.compile(pattern)
         except re.error as e:
@@ -202,6 +243,8 @@ class ToolBox:
         path = _confine(ctx.workspace, rel)
         if path is None:
             return _outside(rel, "outside workspace")
+        if ctx.scope is not None and not ctx.scope.can_write(_rel(ctx, path)):
+            return _out_of_scope(ctx.scope, rel, "write")
         if len(content) > MAX_WRITE:
             return ToolOutcome(f"content too large: {rel}", "error", rel)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -213,6 +256,9 @@ class ToolBox:
         if not isinstance(argv, list) or not all(isinstance(a, str) for a in argv):
             raise _InvalidInput("argv required")
         target = " ".join(argv)
+        if ctx.scope is not None and (not argv or argv[0] not in ctx.scope.commands):
+            allowed = ", ".join(ctx.scope.commands)
+            return ToolOutcome(f"command not allowed: {target} (allowed: {allowed})", "rejected", target)
         try:
             result = self._executor.run(argv, ctx.workspace, self._timeout_s, env=ctx.env)
         except ExecutorError as e:

@@ -114,16 +114,17 @@ def test_ft_16_5_invalid_switch_bodies_are_rejected(client: TestClient) -> None:
     assert client.get(RUNNER).json() == {"enabled": False}
 
 
-def test_ft_16_6_a_broken_feature_does_not_stop_the_runner(
+def test_ft_16_6_a_broken_project_does_not_stop_the_runner(
     client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
 ) -> None:
-    """FT-16.6 a feature whose map is invalid is skipped; the cart feature still gets its plan run."""
+    """FT-16.6 a project whose map is invalid is skipped; project shop still gets its plan run."""
+    add_cart_project(client, tmp_path, name="aaa")
     add_cart_project(client, tmp_path)
     write_workspace_file(
-        settings, "shop", "work/aaa/map.yaml", "feature: aaa\ntickets:\n  - id: TKT-1\n    bogus: x\n"
+        settings, "aaa", "work/requirements/RQ-1/map.yaml", "tickets:\n  - id: TKT-1\n    bogus: x\n"
     )
     llm.responder = _slow
     client.put(RUNNER, json={"enabled": True})
     _until(lambda: _card(client, "plan")["last_run"] is not None)
-    assert _card(client, "plan")["feature"] == "cart"
+    assert _card(client, "plan")["project"] == "shop"
     client.put(RUNNER, json={"enabled": False})

@@ -22,8 +22,8 @@ from tests.builders import (
 from tests.fakes.host import FakeHost
 from tests.fakes.llm import FakeLlm, final, resolver_responder
 
-STEP = "/api/projects/shop/features/cart/step"
-INCIDENTS = "/api/projects/shop/features/cart/incidents"
+STEP = "/api/projects/shop/step"
+INCIDENTS = "/api/projects/shop/incidents"
 RETRY_BUILD = '```json\n{"type": "retry", "stage": "build"}\n```'
 
 
@@ -73,7 +73,10 @@ def test_ft_9_1_stuck_ticket_opens_incident(trigger: str, tmp_path: Path, llm: F
             set_status(settings, "shop", "TKT-1", "blocked")
         elif trigger == "question":
             write_workspace_file(
-                settings, "shop", "work/cart/questions.md", "## Q-3 [open] Which currency?\n- blocks: TKT-1\n"
+                settings,
+                "shop",
+                "work/requirements/RQ-1/questions.md",
+                "## Q-3 [open] Which currency?\n- blocks: TKT-1\n",
             )
         elif trigger == "no-transition":
             wait_run(client, _step(client)["run"]["id"])
@@ -94,7 +97,7 @@ def test_ft_9_1_stuck_ticket_opens_incident(trigger: str, tmp_path: Path, llm: F
     assert incidents[0]["ticket"] == "TKT-1"
     assert incidents[0]["trigger"] == trigger
     assert incidents[0]["status"] == "open"
-    bundle = (settings.workspaces_dir / "shop" / "work/cart/incidents/TKT-1-1.md").read_text()
+    bundle = (settings.workspaces_dir / "shop" / "work/incidents/TKT-1-1.md").read_text()
     assert f"- trigger: {trigger}" in bundle
 
 
@@ -174,7 +177,7 @@ def test_ft_9_7_resolver_run_failure_needs_human(tmp_path: Path, llm: FakeLlm) -
 def test_ft_9_8_unknown_project_is_not_found(tmp_path: Path, llm: FakeLlm) -> None:
     """FT-9.8 listing incidents of an unknown project is a 404."""
     with _shop(tmp_path, llm) as (client, _settings):
-        r = client.get("/api/projects/nope/features/cart/incidents")
+        r = client.get("/api/projects/nope/incidents")
     assert r.status_code == 404
     assert "project_not_found" in r.text
 

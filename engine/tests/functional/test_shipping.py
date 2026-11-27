@@ -8,8 +8,8 @@ from limo.config import Settings
 from tests.builders import add_cart_project, drive_to_review, get_status, write_workspace_file
 from tests.fakes.llm import FakeLlm
 
-S = "/api/projects/shop/features/cart/step"
-P = "/api/projects/shop/features/cart/poll"
+S = "/api/projects/shop/step"
+P = "/api/projects/shop/poll"
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -40,15 +40,15 @@ def test_ft_7_1_ship_pushes_ticket_branch_without_work(client, llm, settings, ho
     add_cart_project(client, tmp_path)
     drive_to_review(client, llm, settings)
     write_workspace_file(settings, "shop", "src/cart.py", "def total() -> int:\n    return 1\n")
-    write_workspace_file(settings, "shop", "work/cart/reports/x.md", "local")
+    write_workspace_file(settings, "shop", "work/reports/x.md", "local")
     r = client.post(S)
     assert r.status_code == 200
     assert r.json()["reason"] == "shipped"
     bare = tmp_path / "shop.git"
-    assert "return 1" in _git(bare, "show", "limo/cart/TKT-1:src/cart.py")
-    assert "work/cart/reports/x.md" not in _git(bare, "ls-tree", "-r", "--name-only", "limo/cart/TKT-1")
+    assert "return 1" in _git(bare, "show", "limo/TKT-1:src/cart.py")
+    assert "work/reports/x.md" not in _git(bare, "ls-tree", "-r", "--name-only", "limo/TKT-1")
     mr = host.mrs[1]
-    assert (mr.branch, mr.base, mr.state) == ("limo/cart/TKT-1", "main", "open")
+    assert (mr.branch, mr.base, mr.state) == ("limo/TKT-1", "main", "open")
     assert get_status(settings, "shop", "TKT-1") == "review"
 
 
@@ -94,7 +94,7 @@ def test_ft_7_5_next_ticket_branches_from_merged_base(client, llm, settings, hos
     assert (run["agent"], run["ticket"]) == ("plan", "TKT-2")
     _wait_run(client, run)
     ws = _workspace(settings)
-    assert _git(ws, "rev-parse", "--abbrev-ref", "HEAD").strip() == "limo/cart/TKT-2"
+    assert _git(ws, "rev-parse", "--abbrev-ref", "HEAD").strip() == "limo/TKT-2"
     main_sha = _git(tmp_path / "shop.git", "rev-parse", "main").strip()
     check = subprocess.run(["git", "-C", str(ws), "merge-base", "--is-ancestor", main_sha, "HEAD"])
     assert check.returncode == 0
@@ -107,14 +107,14 @@ def test_ft_7_6_requested_changes_return_ticket_to_todo(client, llm, settings, h
     host.request_changes(1, "rename total() to cart_total()")
     r = client.post(P)
     assert r.json()["changes_requested"] == ["TKT-1"]
-    report = _workspace(settings) / "work/cart/reports/TKT-1-review-1.md"
+    report = _workspace(settings) / "work/reports/TKT-1-review-1.md"
     assert "rename total() to cart_total()" in report.read_text()
     assert get_status(settings, "shop", "TKT-1") == "todo"
     r = client.post(S)
     run = r.json()["run"]
     assert (run["agent"], run["ticket"]) == ("plan", "TKT-1")
     _wait_run(client, run)
-    assert _git(_workspace(settings), "rev-parse", "--abbrev-ref", "HEAD").strip() == "limo/cart/TKT-1"
+    assert _git(_workspace(settings), "rev-parse", "--abbrev-ref", "HEAD").strip() == "limo/TKT-1"
 
 
 def test_ft_7_7_reship_updates_existing_mr(client, llm, settings, host, tmp_path):
@@ -130,7 +130,7 @@ def test_ft_7_7_reship_updates_existing_mr(client, llm, settings, host, tmp_path
     r = client.post(S)
     assert r.json()["reason"] == "shipped"
     assert len(host.mrs) == 1
-    assert "return 2" in _git(tmp_path / "shop.git", "show", "limo/cart/TKT-1:src/cart.py")
+    assert "return 2" in _git(tmp_path / "shop.git", "show", "limo/TKT-1:src/cart.py")
 
 
 def test_ft_7_8_ship_is_idempotent(client, llm, settings, host, tmp_path):
@@ -158,18 +158,10 @@ def test_ft_7_9_host_failure_is_retried_by_next_step(client, llm, settings, host
     assert len(host.mrs) == 1
 
 
-def test_ft_7_10_poll_rejects_invalid_feature(client, llm, settings, host, tmp_path):
-    """FT-7.10 OP-2:validation"""
-    add_cart_project(client, tmp_path)
-    r = client.post("/api/projects/shop/features/Bad!/poll")
-    assert r.status_code == 422
-    assert r.json()["error"]["code"] == "validation_error"
-
-
 def test_ft_7_11_poll_unknown_project(client, llm, settings, host, tmp_path):
     """FT-7.11 OP-2:not-found"""
     add_cart_project(client, tmp_path)
-    r = client.post("/api/projects/nope/features/cart/poll")
+    r = client.post("/api/projects/nope/poll")
     assert r.status_code == 404
     assert r.json()["error"]["code"] == "project_not_found"
 

@@ -86,12 +86,12 @@ def test_ft_18_1_github_opens_mr_and_enables_auto_merge(respx_mock):
     host = make_host("github")
     project = project_for("github")
 
-    ref = host.open_merge_request(project, "limo/cart/TKT-1", "main", "TKT-1 (cart)")
+    ref = host.open_merge_request(project, "limo/TKT-1", "main", "TKT-1 (cart)")
     host.enable_auto_merge(project, 7)
 
     assert ref == MergeRequestRef(7, pull["html_url"])
     assert pulls.calls.last.request.headers["Authorization"] == "Bearer limo-gh-token"
-    assert body_of(pulls)["head"] == "limo/cart/TKT-1"
+    assert body_of(pulls)["head"] == "limo/TKT-1"
     assert body_of(pulls)["base"] == "main"
     gql = body_of(graphql)
     assert gql["variables"]["id"] == "PR_1"
@@ -108,12 +108,12 @@ def test_ft_18_2_gitlab_opens_mr_and_merges_when_pipeline_succeeds(respx_mock):
     host = make_host("gitlab")
     project = project_for("gitlab")
 
-    ref = host.open_merge_request(project, "limo/cart/TKT-1", "main", "TKT-1 (cart)")
+    ref = host.open_merge_request(project, "limo/TKT-1", "main", "TKT-1 (cart)")
     host.enable_auto_merge(project, 7)
 
     assert ref == MergeRequestRef(7, mr["web_url"])
     assert create.calls.last.request.headers["PRIVATE-TOKEN"] == "limo-gl-token"
-    assert body_of(create)["source_branch"] == "limo/cart/TKT-1"
+    assert body_of(create)["source_branch"] == "limo/TKT-1"
     assert body_of(create)["target_branch"] == "main"
     assert body_of(merge)["merge_when_pipeline_succeeds"] is True
 
@@ -257,7 +257,7 @@ def test_ft_18_7_external_failures_raise_host_error_without_token(respx_mock, ho
         respx_mock.get(f"{GL_PROJECT}/issues/3/notes?sort=asc").mock(side_effect=httpx.ConnectError("boom"))
         respx_mock.get(f"{GL}/user").mock(return_value=httpx.Response(200, json=fx("gitlab", "user")))
     calls = [
-        lambda: host.open_merge_request(project, "limo/cart/TKT-1", "main", "TKT-1 (cart)"),
+        lambda: host.open_merge_request(project, "limo/TKT-1", "main", "TKT-1 (cart)"),
         lambda: host.merge_request_status(project, 7),
         lambda: host.create_issue(project, "TKT-1: Cart shows a total"),
         lambda: host.comment_issue(project, 3, "hi"),
@@ -278,7 +278,7 @@ def test_ft_18_8_missing_token_fails_before_any_http_call(respx_mock, host_kind)
     host = make_host(host_kind, token=False)
 
     with pytest.raises(HostError, match="token not configured"):
-        host.open_merge_request(project_for(host_kind), "limo/cart/TKT-1", "main", "TKT-1 (cart)")
+        host.open_merge_request(project_for(host_kind), "limo/TKT-1", "main", "TKT-1 (cart)")
 
     assert not route.called
 
@@ -298,7 +298,7 @@ def test_ft_18_9_file_url_is_rejected(respx_mock, host_kind):
 
     with pytest.raises(HostError, match="unsupported git url"):
         host.open_merge_request(
-            project_for(host_kind, "file:///tmp/shop.git"), "limo/cart/TKT-1", "main", "TKT-1 (cart)"
+            project_for(host_kind, "file:///tmp/shop.git"), "limo/TKT-1", "main", "TKT-1 (cart)"
         )
 
     assert not route.called

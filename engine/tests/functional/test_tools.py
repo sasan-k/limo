@@ -124,7 +124,7 @@ def test_context_pack_line_ranges_inside_or_after_backticks(
     """Build may read files whose pack entry has a range inside or after the backticks; several ranges
     read as one span from the first start to the last end."""
     add_cart_project(client, tmp_path)
-    write_workspace_file(settings, "shop", "work/cart/plans/TKT-1.md", RANGE_PLAN)
+    write_workspace_file(settings, "shop", "work/plans/TKT-1.md", RANGE_PLAN)
     write_workspace_file(settings, "shop", "notes.txt", "".join(f"line {n}\n" for n in range(1, 9)))
     llm.script = [
         tool_use("read_file", {"path": "src/cart.py"}, "tu_1"),
