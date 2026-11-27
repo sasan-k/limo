@@ -20,7 +20,7 @@ class Question:
 def _blocks(lines: list[str]) -> list[tuple[int, int, re.Match[str]]]:
     """(start, end, head match) per question block."""
     heads = [(i, m) for i, line in enumerate(lines) if (m := HEAD.match(line.rstrip("\n")))]
-    ends = [i for i, _ in heads[1:]] + [len(lines)]
+    ends = [i for i, _ in heads[1:]] + ([len(lines)] if heads else [])
     return [(start, end, m) for (start, m), end in zip(heads, ends, strict=True)]
 
 

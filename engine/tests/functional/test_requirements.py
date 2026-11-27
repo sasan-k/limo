@@ -27,6 +27,7 @@ def _write(path: str, content: str, tool_id: str = "tu_1") -> LlmResponse:
 def _ticket_outputs() -> list[LlmResponse]:
     folder = "work/requirements/RQ-2"
     return [
+        _write(f"{folder}/questions.md", "# Open Questions — RQ-2\n<!-- none -->\n", "tu_0"),
         _write(f"{folder}/reqs.md", TAX_REQS, "tu_1"),
         _write(f"{folder}/scenarios/tax.feature", TAX_FEATURE, "tu_2"),
         _write(f"{folder}/map.yaml", TAX_MAP, "tu_3"),
@@ -117,7 +118,7 @@ def test_create_tickets_runs_spec_with_the_agreed_preloads(
     calls = detail["runs"][0]["calls"]
     preloads = [c["target"] for c in calls if c["name"] == "preload"]
     assert preloads == ["work/requirements/RQ-2/request.md", "context/INDEX.md", "context/glossary.md"]
-    assert [c["name"] for c in calls if c["name"] != "preload"] == ["write_file"] * 3
+    assert [c["name"] for c in calls if c["name"] != "preload"] == ["write_file"] * 4
 
 
 def test_spec_with_tickets_is_ticketed_titled_and_on_the_one_board(
@@ -130,7 +131,12 @@ def test_spec_with_tickets_is_ticketed_titled_and_on_the_one_board(
     detail = client.get(f"{REQS}/RQ-2").json()
     assert detail["status"] == "ticketed"
     assert detail["title"] == "Tax on the cart"
-    assert [f["path"] for f in detail["files"]] == ["map.yaml", "reqs.md", "scenarios/tax.feature"]
+    assert [f["path"] for f in detail["files"]] == [
+        "map.yaml",
+        "questions.md",
+        "reqs.md",
+        "scenarios/tax.feature",
+    ]
     board = client.get("/api/projects/shop/board").json()
     assert [(t["id"], t["requirement"]) for t in board["tickets"]][-1] == ("TKT-4", "RQ-2")
     r = client.put(f"{REQS}/RQ-2", json={"body": "changed"})
@@ -193,7 +199,7 @@ def test_questions_pause_spec_until_answered_in_the_inbox(
     assert r.status_code == 200
     assert r.json()["reason"] == "answered"
     wait_run(client, r.json()["run"]["id"])
-    resume_task = llm.requests[-4].messages[0]["content"]
+    resume_task = llm.requests[-5].messages[0]["content"]
     assert "## Q-1 [answered] Which currency?" in resume_task
     assert "- answer: EUR (source: inbox)" in resume_task
     assert _status(client) == "ticketed"
