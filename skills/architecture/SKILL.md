@@ -1,7 +1,7 @@
 ---
 name: factory-architecture
-description: Factory stage 0. Create or refresh the context/ snapshot and ADRs of a project. Modes - init-existing, init-new, refresh, nfr <feature>.
-argument-hint: init-existing | init-new | refresh | nfr <feature>
+description: Factory stage 0. Create or refresh the context/ snapshot and ADRs of a project. Modes - init-existing, init-new, refresh. Runs only when a human starts it.
+argument-hint: init-existing | init-new | refresh
 ---
 # Architecture (stage 0)
 
@@ -29,10 +29,6 @@ Templates: `templates/` in this skill dir. Read a template only when writing tha
 1. For each context file, check its claims against the code (paths exist, refs valid, versions match).
 2. Fix wrong lines, add missing modules, delete stale lines. Edit as diffs, never rewrite whole files.
 3. Report: `fixed: <file>: <change>` lines only.
-
-**nfr <feature>** — `work/<feature>/nfr.md` rows with ADR `pending`
-1. One ADR per decision needed (may cover several NFRs). Status `accepted` if forced by constraint, else `proposed` + question in `work/<feature>/questions.md`.
-2. Set the ADR id in the nfr.md row. Add the L1 line to `adr/INDEX.md`.
 
 ## Rules
 - Evidence only. Unknown → `<unknown>` + a question in `context/questions.md`, never invent.

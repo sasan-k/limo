@@ -1,6 +1,6 @@
 ---
 ticket: TKT-<n>
-feature: <feature>
+requirement: RQ-<n>
 scenarios: [SC-<n>, …]
 scope: [<tags>]
 revision: <0 = first plan; n = after nth escalation>

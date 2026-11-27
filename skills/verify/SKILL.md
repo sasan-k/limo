@@ -1,14 +1,14 @@
 ---
 name: factory-verify
 description: Factory stage 4. Run a ticket's functional tests, full suite, quality gates and trace check, review the diff against code rules, classify failures as build/plan/spec, and route the ticket within retry limits.
-argument-hint: <feature> TKT-n
+argument-hint: TKT-n
 ---
 # Verify / Escalate (stage 4)
 
 ## Input
-- `work/<feature>/map.yaml` (ticket) · `fx status work/<feature> TKT-n` (tries) · `context/INDEX.md` Commands
-- `work/<feature>/plans/TKT-n.md` — Design, Quality, Functional tests, Steps
-- Latest `work/<feature>/reports/TKT-n-build-*.md` (result, Files changed)
+- `work/requirements/RQ-n/map.yaml` (ticket; `fx tickets work` names its RQ-n) · `fx status work TKT-n` (tries) · `context/INDEX.md` Commands
+- `work/plans/TKT-n.md` — Design, Quality, Functional tests, Steps
+- Latest `work/reports/TKT-n-build-*.md` (result, Files changed)
 - Review only: `context/code-rules.md`, `context/security.md`; diff of Files changed (`git diff -- <files>` or read them)
 - Tools: issue independent reads, lists and searches together in one turn; read line ranges when you
   know where to look. Every tool result stays in your context for every later turn.
@@ -17,7 +17,7 @@ argument-hint: <feature> TKT-n
 1. Build report `stopped` → skip to 6 with it as the failure.
 2. **Tests:** ticket's functional tests (test-one per FT file), then full suite.
 3. **Gates:** every command in code-rules.md › Quality gates, scoped to Files changed where supported.
-4. **Trace:** `fx trace-check work/<feature> TKT-n --repo .`
+4. **Trace:** `fx trace-check work TKT-n --repo .`
 5. **Review** (only if 2–4 pass) — the diff against this checklist, one finding per violation:
    - [ ] code-rules.md rules (structure, reuse, size, naming, errors, logging)
    - [ ] duplicates an existing helper instead of reusing it
@@ -38,9 +38,9 @@ argument-hint: <feature> TKT-n
    | plan | plan_tries < 1 | `set … status=todo build_tries=0` (Plan revises) |
    | plan | plan_tries ≥ 1 | `set … status=blocked` → resolver (runner opens an incident), human only if it escalates |
    | spec | any | add question to `questions.md`, `set … status=blocked` |
-8. Write `work/<feature>/reports/TKT-n-verify-r<rev>-<try>.md` (same `<rev>-<try>` as build report) from `templates/verify-report.md` (this skill dir).
+8. Write `work/reports/TKT-n-verify-r<rev>-<try>.md` (same `<rev>-<try>` as build report) from `templates/verify-report.md` (this skill dir).
 
-`set …` = `fx set work/<feature> TKT-n …`
+`set …` = `fx set work TKT-n …`
 
 ## Rules
 - Do not fix code or tests. Diagnose only.

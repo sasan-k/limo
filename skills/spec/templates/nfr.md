@@ -1,5 +1,5 @@
-# Non-Functional Requirements — <feature>
-<!-- Requirements that can't be a scenario. Architecture turns these into ADRs. -->
+# Non-Functional Requirements — RQ-<n>
+<!-- Requirements that can't be a scenario. Plan writes the ADR when a ticket touches the row. -->
 <!-- Target must be measurable; if it isn't, log a question instead. -->
 
 | ID | From | Category | Statement | Target | ADR |

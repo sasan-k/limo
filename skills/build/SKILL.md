@@ -1,14 +1,14 @@
 ---
 name: factory-build
 description: Factory stage 3. Implement one ticket by following its plan step by step, reading only the plan's context pack. Stops and reports instead of improvising.
-argument-hint: <feature> TKT-n
+argument-hint: TKT-n
 ---
 # Build (stage 3)
 
 Follow the plan exactly. You do not design, explore, or improve.
 
 ## Input
-- `work/<feature>/plans/TKT-n.md`
+- `work/plans/TKT-n.md`
 - Only the files listed in its **Context pack**:
   - file a step edits → read the whole file
   - file only imitated (`like:`) → read only its line range; no range given → read the whole file
@@ -20,8 +20,8 @@ Follow the plan exactly. You do not design, explore, or improve.
 
 ## Output
 - Code and tests changed as the steps say. No commit.
-- `work/<feature>/reports/TKT-n-build-r<rev>-<try>.md` from `templates/build-report.md` (this skill dir)
-  `<rev>` = plan `revision`; `<try>` = `build_tries` from `fx status work/<feature> TKT-n` + 1
+- `work/reports/TKT-n-build-r<rev>-<try>.md` from `templates/build-report.md` (this skill dir)
+  `<rev>` = plan `revision`; `<try>` = `build_tries` from `fx status work TKT-n` + 1
 
 ## Steps
 Run the steps the plan's `run:` names — `all`: every STEP under Steps; `from-STEP-<n>`: STEP-n and the ones after it
@@ -57,5 +57,5 @@ On stop, leave the code as it is (no rollback). The report names the last step t
 - Report facts only; error excerpts ≤ 10 lines.
 
 ## Finish
-- Done: `fx set work/<feature> TKT-n status=built build_tries=+1`
-- Stopped: `fx set work/<feature> TKT-n build_tries=+1`
+- Done: `fx set work TKT-n status=built build_tries=+1`
+- Stopped: `fx set work TKT-n build_tries=+1`
