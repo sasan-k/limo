@@ -6,35 +6,24 @@ import type { Board } from "@/api/types";
 import { Select } from "@/components/Select";
 import { TicketCard } from "@/components/TicketCard";
 
-function FeatureBoard({ board }: { board: Board }) {
+function StatusColumns({ board }: { board: Board }) {
   return (
-    <>
-      {board.features.map((feature) => (
-        <section key={feature.name} aria-label={`feature ${feature.name}`} className="flex flex-col gap-3">
-          <h2 className="font-semibold">{feature.name}</h2>
-          <div className="grid auto-cols-[minmax(12rem,1fr)] grid-flow-col gap-3 overflow-x-auto">
-            {board.statuses.map((status) => (
-              <section
-                key={status}
-                aria-label={`${feature.name} ${status}`}
-                className="flex flex-col gap-2 rounded-lg bg-muted p-2"
-              >
-                <h3 className="text-muted-foreground text-xs font-medium uppercase">{status}</h3>
-                {feature.tickets
-                  .filter((t) => t.status === status)
-                  .map((ticket) => (
-                    <TicketCard key={ticket.id} ticket={ticket} />
-                  ))}
-              </section>
+    <div className="grid auto-cols-[minmax(12rem,1fr)] grid-flow-col gap-3 overflow-x-auto">
+      {board.statuses.map((status) => (
+        <section key={status} aria-label={status} className="flex flex-col gap-2 rounded-lg bg-muted p-2">
+          <h3 className="text-muted-foreground text-xs font-medium uppercase">{status}</h3>
+          {board.tickets
+            .filter((t) => t.status === status)
+            .map((ticket) => (
+              <TicketCard key={ticket.id} ticket={ticket} />
             ))}
-          </div>
         </section>
       ))}
-    </>
+    </div>
   );
 }
 
-/** Tickets of every feature of one project, in one column per ticket status (REQ-40). */
+/** Every ticket of one project, from all its requirement documents, in one column per status (REQ-40). */
 export function BoardPage() {
   const { projects, names, project, setProject } = useChosenProject();
   const board = useQuery({
@@ -49,7 +38,7 @@ export function BoardPage() {
     <div className="flex flex-col gap-4">
       <Select label="Project" value={project} options={names} onChange={setProject} />
       {board.isError && <p className="text-destructive">{board.error.message}</p>}
-      {board.data && <FeatureBoard board={board.data} />}
+      {board.data && <StatusColumns board={board.data} />}
     </div>
   );
 }

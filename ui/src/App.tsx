@@ -5,13 +5,17 @@ import { RunnerSwitch } from "@/components/RunnerSwitch";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Button } from "@/components/ui/button";
 import { AgentsPage } from "@/pages/AgentsPage";
+import { ArchitecturePage } from "@/pages/ArchitecturePage";
 import { BoardPage } from "@/pages/BoardPage";
 import { CostPage } from "@/pages/CostPage";
 import { InboxPage } from "@/pages/InboxPage";
+import { PlanPage } from "@/pages/PlanPage";
 import { PromptsPage } from "@/pages/PromptsPage";
 
 const PAGES = {
   Agents: AgentsPage,
+  Plan: PlanPage,
+  Architecture: ArchitecturePage,
   Board: BoardPage,
   Inbox: InboxPage,
   Prompts: PromptsPage,

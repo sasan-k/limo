@@ -11,27 +11,24 @@ function board(tkt1Status: string): Board {
   return {
     project: "shop",
     statuses: STATUSES,
-    features: [
+    tickets: [
       {
-        name: "cart",
-        tickets: [
-          {
-            id: "TKT-1",
-            title: "Cart shows a total",
-            status: tkt1Status,
-            depends_on: [],
-            build_tries: 0,
-            plan_tries: 0,
-          },
-          {
-            id: "TKT-2",
-            title: "Cart total includes tax",
-            status: "todo",
-            depends_on: ["TKT-1"],
-            build_tries: 0,
-            plan_tries: 0,
-          },
-        ],
+        id: "TKT-1",
+        title: "Cart shows a total",
+        requirement: "RQ-1",
+        status: tkt1Status,
+        depends_on: [],
+        build_tries: 0,
+        plan_tries: 0,
+      },
+      {
+        id: "TKT-2",
+        title: "Cart total includes tax",
+        requirement: "RQ-2",
+        status: "todo",
+        depends_on: ["TKT-1"],
+        build_tries: 0,
+        plan_tries: 0,
       },
     ],
   };
@@ -40,7 +37,6 @@ function board(tkt1Status: string): Board {
 const ESCALATION: InboxItem = {
   id: "inc-1",
   project: "shop",
-  feature: "cart",
   ticket: "TKT-1",
   kind: "escalation",
   reason: "Should totals include tax?",
@@ -53,8 +49,8 @@ beforeEach(() => {
   window.matchMedia = vi.fn().mockReturnValue({ matches: false });
 });
 
-function column(feature: string, status: string) {
-  return within(screen.getByRole("region", { name: `${feature} ${status}` }));
+function column(status: string) {
+  return within(screen.getByRole("region", { name: status }));
 }
 
 async function open(page: string): Promise<void> {
@@ -62,12 +58,13 @@ async function open(page: string): Promise<void> {
   fireEvent.click(screen.getByRole("button", { name: page }));
 }
 
-test("FT-13.5 board puts tickets in their status column and shows dependencies", async () => {
+test("FT-13.5 one board puts tickets of every requirement in their status column", async () => {
   serveApi({ current: { "/api/projects": [{ name: "shop" }], "/api/projects/shop/board": board("review") } });
   await open("Board");
-  await screen.findByRole("region", { name: "cart review" });
-  expect(column("cart", "review").getByText("TKT-1")).toBeInTheDocument();
-  expect(column("cart", "todo").getByText("TKT-2")).toBeInTheDocument();
+  await screen.findByRole("region", { name: "review" });
+  expect(column("review").getByText("TKT-1")).toBeInTheDocument();
+  expect(column("todo").getByText("TKT-2")).toBeInTheDocument();
+  expect(within(screen.getByTestId("ticket-TKT-2")).getByText("RQ-2")).toBeInTheDocument();
   expect(within(screen.getByTestId("ticket-TKT-2")).getByText("depends on TKT-1")).toBeInTheDocument();
   expect(within(screen.getByTestId("ticket-TKT-1")).queryByText(/depends on/)).toBeNull();
 });
@@ -130,11 +127,11 @@ test("FT-13.9 run.finished event refetches the board without reload", async () =
   };
   serveApi(routes);
   await open("Board");
-  await screen.findByRole("region", { name: "cart todo" });
-  await vi.waitFor(() => expect(column("cart", "todo").getByText("TKT-1")).toBeInTheDocument());
+  await screen.findByRole("region", { name: "todo" });
+  await vi.waitFor(() => expect(column("todo").getByText("TKT-1")).toBeInTheDocument());
   routes.current["/api/projects/shop/board"] = board("planned");
   act(() => FakeEventSource.last?.emit("run.finished"));
-  await vi.waitFor(() => expect(column("cart", "planned").getByText("TKT-1")).toBeInTheDocument());
+  await vi.waitFor(() => expect(column("planned").getByText("TKT-1")).toBeInTheDocument());
 });
 
 test("FT-13.10 board without projects says so", async () => {

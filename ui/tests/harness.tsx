@@ -75,7 +75,7 @@ export function card(overrides: Partial<AgentCard> = {}): AgentCard {
     model: "claude-haiku-5-5",
     state: "idle",
     project: "shop",
-    feature: "cart",
+    requirement: null,
     ticket: "TKT-1",
     cost: "0.400000",
     last_run: {

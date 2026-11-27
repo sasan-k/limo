@@ -30,7 +30,7 @@ export function AgentCard({ card }: { card: AgentCardData }) {
       </CardHeader>
       <CardContent>
         <dl className="flex flex-col gap-1">
-          <Field label="ticket" value={card.ticket ?? "—"} />
+          <Field label="ticket" value={card.ticket ?? card.requirement ?? "—"} />
           <Field label="cost" value={formatUsd(card.cost)} />
           <Field label="last run" value={run ? formatTokens(run.tokens) : "—"} />
           <Field label="duration" value={run ? formatDuration(run.duration_s) : "—"} />
