@@ -153,7 +153,8 @@ class RunService:
         if run is None:
             raise NotFound("run_not_found", f"run {run_id} not found")
         tokens, cost = self._stores.cost.run_summary(run_id)
-        return run.model_copy(update={"tokens": tokens, "cost": cost})
+        calls = self._stores.runs.tool_call_count(run_id)
+        return run.model_copy(update={"tokens": tokens, "cost": cost, "tool_calls": calls})
 
     def tool_calls(self, run_id: str) -> list[ToolCall]:
         self.get(run_id)

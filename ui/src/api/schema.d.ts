@@ -1126,6 +1126,8 @@ export interface components {
              * @default 1
              */
             attempt: number;
+            /** Tool Calls */
+            tool_calls?: number | null;
         };
         /** RunIn */
         RunIn: {

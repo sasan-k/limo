@@ -225,6 +225,14 @@ class RunRepo:
             conn.close()
         return [ToolCall(**dict(row)) for row in rows]
 
+    def tool_call_count(self, run_id: str) -> int:
+        conn = connect(self._db_path)
+        try:
+            row = conn.execute("SELECT COUNT(*) FROM tool_calls WHERE run_id = ?", (run_id,)).fetchone()
+            return int(row[0])
+        finally:
+            conn.close()
+
     def active_count(self) -> int:
         conn = connect(self._db_path)
         try:

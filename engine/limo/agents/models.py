@@ -49,6 +49,7 @@ class Run(BaseModel):
     ticket_status: str | None = None
     note: str | None = None
     attempt: int = 1
+    tool_calls: int | None = None  # tools the agent called in this run
 
 
 class ToolCall(BaseModel):

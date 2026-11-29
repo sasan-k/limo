@@ -25,6 +25,7 @@ def test_ft_2_2_disallowed_tool_is_rejected_and_recorded(
     assert result["content"] == "tool not allowed: write_file"
     calls = client.get(f"/api/runs/{run['id']}/tool-calls").json()
     assert [(c["seq"], c["name"], c["status"]) for c in calls] == [(1, "write_file", "rejected")]
+    assert client.get(f"/api/runs/{run['id']}").json()["tool_calls"] == 1
 
 
 def test_ft_2_3_build_reads_file_in_context_pack(client: TestClient, llm: FakeLlm, tmp_path: Path) -> None:

@@ -1,4 +1,4 @@
-import { Coins, Cpu } from "lucide-react";
+import { Coins, Cpu, Wrench } from "lucide-react";
 
 import type { Run } from "@/api/types";
 import { formatTokens, formatTokensShort, formatUsd, totalTokens } from "@/lib/format";
@@ -6,16 +6,17 @@ import { agentHue, HUE_SOFT, HUE_SOLID, PAGE_HUE, type Hue } from "@/lib/hues";
 import { AgentIcon } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 
-type AgentSpend = { agent: string; runs: number; micros: number; tokens: number };
+type AgentSpend = { agent: string; runs: number; micros: number; tokens: number; tools: number };
 
 /** Spend per agent on this ticket, from its runs, in the order each agent first ran. */
 export function agentSpend(runs: Run[]): AgentSpend[] {
   const byAgent = new Map<string, AgentSpend>();
   for (const run of [...runs].reverse()) {
-    const row = byAgent.get(run.agent) ?? { agent: run.agent, runs: 0, micros: 0, tokens: 0 };
+    const row = byAgent.get(run.agent) ?? { agent: run.agent, runs: 0, micros: 0, tokens: 0, tools: 0 };
     row.runs += 1;
     row.micros += Math.round(Number(run.cost ?? 0) * 1e6);
     row.tokens += totalTokens(run);
+    row.tools += run.tool_calls ?? 0;
     byAgent.set(run.agent, row);
   }
   return [...byAgent.values()];
@@ -105,6 +106,9 @@ function AgentRow({ row, maxMicros }: { row: AgentSpend; maxMicros: number }) {
         >
           {formatTokensShort(row.tokens)} tok
         </span>
+        <span className="text-muted-foreground w-16 text-right font-mono text-xs tabular-nums">
+          {row.tools} calls
+        </span>
         <span className="w-14 text-right font-mono text-xs font-semibold tabular-nums">
           {usd(row.micros)}
         </span>
@@ -119,34 +123,52 @@ function AgentRow({ row, maxMicros }: { row: AgentSpend; maxMicros: number }) {
   );
 }
 
-/** What the ticket has cost so far: total dollars and tokens, tokens by kind, and per agent (runs, tokens, $). */
+const sum = (rows: AgentSpend[], key: "micros" | "tokens" | "tools") => rows.reduce((t, r) => t + r[key], 0);
+
+function Totals({ rows, runs }: { rows: AgentSpend[]; runs: number }) {
+  const tools = sum(rows, "tools");
+  const tokens = sum(rows, "tokens");
+  return (
+    <div className="grid grid-cols-3 gap-2">
+      <Tile
+        testId="cost-total"
+        label="Cost"
+        value={usd(sum(rows, "micros"))}
+        note={`${runs} ${runs === 1 ? "run" : "runs"}`}
+        hue={PAGE_HUE.Cost!}
+        icon={Coins}
+      />
+      <Tile
+        testId="tokens-total"
+        label="Tokens"
+        value={formatTokensShort(tokens)}
+        note={formatTokens(tokens)}
+        hue={PAGE_HUE.Board!}
+        icon={Cpu}
+      />
+      <Tile
+        testId="tools-total"
+        label="Tool calls"
+        value={String(tools)}
+        note={`${Math.round(tools / Math.max(runs, 1))} per run`}
+        hue={PAGE_HUE.Architecture!}
+        icon={Wrench}
+      />
+    </div>
+  );
+}
+
+/** What the ticket has cost so far: total dollars, tokens and tool calls, tokens by kind, and per agent
+ * (runs, tokens, tool calls, $). */
 export function TicketSpend({ runs }: { runs: Run[] }) {
   const rows = agentSpend(runs);
   if (rows.length === 0) return null;
-  const micros = rows.reduce((sum, r) => sum + r.micros, 0);
-  const tokens = rows.reduce((sum, r) => sum + r.tokens, 0);
+  const tokens = sum(rows, "tokens");
   const maxMicros = Math.max(...rows.map((r) => r.micros));
   return (
     <section aria-label="cost by agent" className="flex flex-col gap-3">
-      <h3 className="text-hue-4-fg text-sm font-semibold">Cost and tokens</h3>
-      <div className="grid grid-cols-2 gap-2">
-        <Tile
-          testId="cost-total"
-          label="Cost"
-          value={usd(micros)}
-          note={`${runs.length} ${runs.length === 1 ? "run" : "runs"}`}
-          hue={PAGE_HUE.Cost!}
-          icon={Coins}
-        />
-        <Tile
-          testId="tokens-total"
-          label="Tokens"
-          value={formatTokensShort(tokens)}
-          note={formatTokens(tokens)}
-          hue={PAGE_HUE.Board!}
-          icon={Cpu}
-        />
-      </div>
+      <h3 className="text-hue-4-fg text-sm font-semibold">Cost, tokens and tool calls</h3>
+      <Totals rows={rows} runs={runs.length} />
       {tokens > 0 && <TokenBar runs={runs} total={tokens} />}
       <ul className="flex flex-col gap-2.5">
         {rows.map((r) => (
