@@ -106,6 +106,25 @@ test("FT-13.19 a ticket says what is happening to it now: agent working, agent s
   expect(await within(screen.getByTestId("ticket-TKT-2")).findByText("waiting for you")).toBeInTheDocument();
 });
 
+test("a ticket shows what agents have spent on it so far; an unspent ticket shows no cost", async () => {
+  serveApi({
+    current: {
+      "/api/projects": [{ name: "shop" }],
+      "/api/projects/shop/board": board("built"),
+      "/api/projects/shop/costs": {
+        per_agent: {},
+        per_ticket: { "TKT-1": "1.850000" },
+        per_agent_ticket: [],
+        per_requirement: [],
+        overall: "1.850000",
+      },
+    },
+  });
+  await open("Board");
+  expect(await within(await screen.findByTestId("ticket-TKT-1")).findByText("$1.85")).toBeInTheDocument();
+  expect(within(screen.getByTestId("ticket-TKT-2")).queryByText(/\$/)).toBeNull();
+});
+
 test("a ticket whose agent is stuck says so and does not glow", async () => {
   serveApi({
     current: {

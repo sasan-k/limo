@@ -3,7 +3,7 @@ import { useCallback, useState, type DragEvent } from "react";
 
 import { TICKET_DRAG, useQueue } from "@/api/board";
 import { getJson } from "@/api/client";
-import type { AgentCard, Board, BoardTicket, InboxItem } from "@/api/types";
+import type { AgentCard, Board, BoardTicket, CostTotals, InboxItem } from "@/api/types";
 import { ErrorNote, Loading } from "@/components/Notice";
 import { PageHeader } from "@/components/PageHeader";
 import { ProjectGate } from "@/components/ProjectGate";
@@ -58,6 +58,7 @@ function Column(props: {
   selected: string | null;
   activity: ReadonlyMap<string, Activity>;
   queued: ReadonlySet<string>;
+  costs: Readonly<Record<string, string>>;
   onOpen: (id: string) => void;
   onDrop?: (id: string) => void;
 }) {
@@ -80,6 +81,7 @@ function Column(props: {
           selected={ticket.id === props.selected}
           activity={props.activity.get(ticket.id)}
           queued={props.queued.has(ticket.id)}
+          cost={props.costs[ticket.id]}
           onOpen={() => props.onOpen(ticket.id)}
         />
       ))}
@@ -144,6 +146,10 @@ function Columns(props: {
 }) {
   const activity = useTicketActivity(props.project);
   const queue = useQueue(props.project);
+  const costs = useQuery({
+    queryKey: ["costs", props.project],
+    queryFn: () => getJson<CostTotals>(`/api/projects/${encodeURIComponent(props.project)}/costs`),
+  });
   const { statuses, tickets } = props.board;
   const queued = new Set(props.board.queued);
   return (
@@ -158,6 +164,7 @@ function Columns(props: {
             selected={props.selected}
             activity={activity}
             queued={queued}
+            costs={costs.data?.per_ticket ?? {}}
             onOpen={props.onOpen}
             onDrop={dropFor(status, queued, (id, q) => queue.mutate({ id, queued: q }))}
           />

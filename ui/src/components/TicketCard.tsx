@@ -5,6 +5,7 @@ import { TICKET_DRAG } from "@/api/board";
 import type { BoardTicket } from "@/api/types";
 import { HUE_SOFT, requirementHue } from "@/lib/hues";
 import { statusLook, TONE_SURFACE, TONE_TEXT } from "@/lib/status";
+import { formatUsd } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 /** Status icon + id on the left, the requirement chip in its hue on the right. */
@@ -30,11 +31,31 @@ function IdLine({ ticket }: { ticket: BoardTicket }) {
 }
 
 function DependsOn({ ids }: { ids: string[] }) {
-  if (ids.length === 0) return null;
+  if (ids.length === 0) return <span />;
   return (
     <span className="text-muted-foreground flex items-center gap-1 text-xs">
       <Link2 aria-hidden className="size-3.5" />
       <span>depends on {ids.join(", ")}</span>
+    </span>
+  );
+}
+
+/** Dependencies on the left, what agents have spent on the ticket so far on the right (none before any spend). */
+function FootLine({ ids, cost }: { ids: string[]; cost?: string }) {
+  const spent = cost !== undefined && Number(cost) > 0;
+  if (ids.length === 0 && !spent) return null;
+  return (
+    <span className="flex items-center justify-between gap-2">
+      <DependsOn ids={ids} />
+      {spent && (
+        <span
+          data-field="cost"
+          title="spent on this ticket"
+          className="font-mono text-xs font-medium tabular-nums"
+        >
+          {formatUsd(cost)}
+        </span>
+      )}
     </span>
   );
 }
@@ -70,13 +91,14 @@ function ActivityLine({ activity }: { activity: Activity }) {
 }
 
 /** One ticket on the board: status icon, id, its requirement document (in that document's hue),
- * title and the tickets it depends on (REQ-40). It says what is happening to it now and glows while an agent works on it. Clicking opens its details.
+ * title, the tickets it depends on (REQ-40) and what it has cost so far. It says what is happening to it now and glows while an agent works on it. Clicking opens its details.
  * A todo ticket can be dragged onto Planned to queue it for planning. */
 export function TicketCard(props: {
   ticket: BoardTicket;
   selected: boolean;
   activity?: Activity;
   queued?: boolean;
+  cost?: string;
   onOpen: () => void;
 }) {
   const { ticket } = props;
@@ -107,7 +129,7 @@ export function TicketCard(props: {
       <IdLine ticket={ticket} />
       {props.activity ? <ActivityLine activity={props.activity} /> : props.queued && <QueuedBadge />}
       <span className="line-clamp-2 text-sm font-medium">{ticket.title}</span>
-      <DependsOn ids={ticket.depends_on} />
+      <FootLine ids={ticket.depends_on} cost={props.cost} />
     </button>
   );
 }
