@@ -117,7 +117,8 @@ class ActionApplier:
 
     def _replan(self, ctx: ApplyContext, action: dict[str, Any]) -> bool:
         fix = action.get("fix")
-        if not _lines(fix, 500, 3) or self._has_replan(ctx):
+        # once per ticket on the resolver's own judgment; a replan a human asked for is always allowed
+        if not _lines(fix, 500, 3) or (self._has_replan(ctx) and not ctx.incident.human_input):
             return False
         report = (
             reports_dir(Path(ctx.project.workspace)) / f"{ctx.incident.ticket}-replan-{ctx.incident.k}.md"

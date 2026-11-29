@@ -125,6 +125,24 @@ def test_ft_19_4_replan_note_reaches_next_plan(
     assert LABEL in _tkt1_issue(host).labels
 
 
+def test_replan_a_human_asks_for_is_allowed_after_the_limit(
+    client: TestClient, tmp_path: Path, settings: Settings, llm: FakeLlm
+) -> None:
+    """The once-per-ticket replan limit covers the resolver's own judgment, not a replan a human asked for
+    through inbox Continue."""
+    replan = {"type": "replan", "fix": "verify STEP-9 with types only", "source": "x"}
+    _block_with(client, tmp_path, settings, llm, replan)
+    assert _flow(client)["reason"] == "resolved"
+    set_status(settings, "shop", "TKT-1", "blocked")
+    assert _flow(client)["reason"] == "needs_human"
+    item = next(i for i in client.get("/api/inbox").json() if i["kind"] == "escalation")
+    started = client.post(f"/api/inbox/{item['id']}/continue", json={"response": "Replan with run: all"})
+    assert started.json()["reason"] == "resolving"
+    wait_run(client, started.json()["run"]["id"])
+    assert client.post(STEP).json()["reason"] == "resolved"
+    assert get_status(settings, "shop", "TKT-1") == "todo"
+
+
 @pytest.mark.parametrize(
     "action",
     [
