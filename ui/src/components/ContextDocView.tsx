@@ -6,6 +6,7 @@ import { architectureUrl } from "@/api/architecture";
 import { getJson } from "@/api/client";
 import type { ContextDiff, ContextDoc, ContextVersion } from "@/api/types";
 import { ErrorNote, Loading } from "@/components/Notice";
+import { RichText } from "@/components/RichText";
 import { Button } from "@/components/ui/button";
 import { formatTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -25,7 +26,7 @@ function Document({ project, path }: { project: string; path: string }) {
   });
   if (doc.isPending) return <Loading label={`Loading ${path}`} />;
   if (doc.isError) return <ErrorNote message={doc.error.message} onRetry={() => void doc.refetch()} />;
-  return <pre className={cn(PRE, "font-sans text-sm")}>{doc.data.content}</pre>;
+  return <RichText text={doc.data.content} className={cn(PRE, "font-sans text-sm")} />;
 }
 
 function Diff(props: { project: string; path: string; version: string }) {

@@ -69,7 +69,7 @@ test("Architecture lists context files by group and shows the first one", async 
   expect(within(files.getByRole("region", { name: "Rules" })).getByText("code-rules.md")).toBeInTheDocument();
   const decisions = within(files.getByRole("region", { name: "Decisions" }));
   expect(decisions.getByText("proposed")).toHaveAttribute("data-tone", "info");
-  expect(await screen.findByText("# Shop index")).toBeInTheDocument();
+  expect(await screen.findByText("Shop index")).toHaveAttribute("data-kind", "heading");
 });
 
 test("History lists every version of a file and shows what one changed", async () => {
@@ -77,7 +77,7 @@ test("History lists every version of a file and shows what one changed", async (
   await openArchitecture();
   fireEvent.click(screen.getByRole("button", { name: /ADR-1\.md/ }));
   const doc = within(await screen.findByRole("article", { name: ADR }));
-  expect(await doc.findByText("# ADR-1: FastAPI")).toBeInTheDocument();
+  expect(await doc.findByText(": FastAPI")).toHaveAttribute("data-kind", "heading");
   fireEvent.click(doc.getByRole("button", { name: "History" }));
   expect(await doc.findByText("TKT-4: Tax is shown")).toBeInTheDocument();
   fireEvent.click(doc.getByText("architecture: refresh"));

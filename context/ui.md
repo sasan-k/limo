@@ -35,6 +35,7 @@
 | adr | proposed info `CircleDashed` · accepted success `CircleCheck` · rejected danger `CircleX` · superseded neutral `Archive` |
 | call | ok success · error danger · rejected warning `Ban` |
 - counts (nav, column headers): small solid pill; Inbox count uses `warning` solid
+- text highlighting (`lib/richText.ts` + `RichText`): scenarios, plans, run output, requirement docs/files, spec reports and context docs; Gherkin: tags bold violet, keyword bold indigo + title semibold, step words bold teal, quoted values amber; Markdown: headings bold indigo, list markers cyan, IDs (TKT-n, REQ-n …) grass, `code` plum chip, **bold** semibold, front-matter keys cyan, comments muted; section titles (h3) in ticket/requirement panels indigo
 - identity hues (`lib/hues.ts`, `--hue-<1..8>-{bg,fg,border,solid}`): one per agent and per RQ-n (cycles by number); Radix violet, teal, amber, indigo, grass, plum, pink, cyan (steps 3 · 11→12 · 6 · 9), never blue or tomato, which carry status; identity only, never status
 
 ## Shell

@@ -100,9 +100,11 @@ test("FT-13.12 clicking a ticket opens its scenarios, plan and runs; Close dismi
   fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
   const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
   expect(await panel.findByRole("heading", { name: "Cart shows a total" })).toBeInTheDocument();
-  expect(panel.getByText("TKT-1")).toBeInTheDocument();
-  expect(panel.getByText(/Scenario: Cart shows a total/)).toBeInTheDocument();
-  expect(panel.getByText(/1\. add total\(\)/)).toBeInTheDocument();
+  expect(panel.getAllByText("TKT-1")[0]).toBeInTheDocument();
+  const scenarios = panel.getByRole("region", { name: "scenarios" });
+  expect(scenarios).toHaveTextContent("Scenario: Cart shows a total");
+  expect(within(scenarios).getByText("Scenario:")).toHaveAttribute("data-kind", "keyword");
+  expect(panel.getByRole("region", { name: "plan" })).toHaveTextContent("1. add total()");
   expect(within(panel.getByRole("region", { name: "runs" })).getByText("plan")).toBeInTheDocument();
   expect(within(panel.getByRole("region", { name: "runs" })).getByText("$0.40")).toBeInTheDocument();
   fireEvent.click(panel.getByRole("button", { name: "Close" }));

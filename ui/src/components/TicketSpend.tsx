@@ -128,7 +128,7 @@ export function TicketSpend({ runs }: { runs: Run[] }) {
   const maxMicros = Math.max(...rows.map((r) => r.micros));
   return (
     <section aria-label="cost by agent" className="flex flex-col gap-3">
-      <h3 className="text-sm font-semibold">Cost and tokens</h3>
+      <h3 className="text-hue-4-fg text-sm font-semibold">Cost and tokens</h3>
       <div className="grid grid-cols-2 gap-2">
         <Tile
           testId="cost-total"

@@ -1,5 +1,6 @@
 import type { SpecRun, ToolCall } from "@/api/types";
 import { ErrorNote } from "@/components/Notice";
+import { RichText } from "@/components/RichText";
 import { RunMeta } from "@/components/RunMeta";
 import { StatusBadge } from "@/components/StatusBadge";
 
@@ -57,9 +58,7 @@ function Report({ text }: { text: string }) {
   return (
     <div className="flex flex-col gap-1">
       <h4 className="text-sm font-medium">Report</h4>
-      <pre className="bg-muted max-h-64 overflow-auto rounded-md px-3 py-2 text-xs whitespace-pre-wrap">
-        {text}
-      </pre>
+      <RichText text={text} className="bg-muted max-h-64 overflow-auto rounded-md px-3 py-2 text-xs" />
     </div>
   );
 }

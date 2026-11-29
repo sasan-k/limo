@@ -5,6 +5,7 @@ import { useState } from "react";
 import { deleteResource, getJson, postJson, putJson } from "@/api/client";
 import type { RequirementDetail } from "@/api/types";
 import { ErrorNote, Loading, Notice } from "@/components/Notice";
+import { RichText } from "@/components/RichText";
 import { SpecRunLog } from "@/components/SpecRunLog";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
@@ -97,9 +98,10 @@ function RequestBody(props: { detail: RequirementDetail; base: string; onDeleted
   }
   return (
     <div className="flex flex-col gap-3">
-      <pre className="bg-muted max-h-96 overflow-auto rounded-md p-4 font-sans text-sm leading-relaxed whitespace-pre-wrap">
-        {props.detail.body}
-      </pre>
+      <RichText
+        text={props.detail.body}
+        className="bg-muted max-h-96 overflow-auto rounded-md p-4 font-sans text-sm leading-relaxed"
+      />
       <ActionBar detail={props.detail} actions={actions} onEdit={() => setDraft(props.detail.body)} />
     </div>
   );
@@ -109,16 +111,17 @@ function SpecFiles({ detail }: { detail: RequirementDetail }) {
   if (detail.files.length === 0) return null;
   return (
     <section aria-label="spec files" className="flex flex-col gap-2">
-      <h3 className="text-sm font-semibold">Files</h3>
+      <h3 className="text-hue-4-fg text-sm font-semibold">Files</h3>
       {detail.files.map((f) => (
         <details key={f.path} className="group rounded-md border border-border">
           <summary className="hover:bg-muted flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm">
             <FileText aria-hidden className="text-muted-foreground size-4" />
             <span className="font-mono text-xs">{f.path}</span>
           </summary>
-          <pre className="max-h-96 overflow-auto border-t border-border px-3 py-2 text-xs whitespace-pre-wrap">
-            {f.content}
-          </pre>
+          <RichText
+            text={f.content}
+            className="max-h-96 overflow-auto border-t border-border px-3 py-2 text-xs"
+          />
         </details>
       ))}
     </section>
@@ -129,7 +132,7 @@ function SpecRuns({ detail }: { detail: RequirementDetail }) {
   if (detail.runs.length === 0) return null;
   return (
     <section aria-label="spec runs" className="flex flex-col gap-2">
-      <h3 className="text-sm font-semibold">Spec runs</h3>
+      <h3 className="text-hue-4-fg text-sm font-semibold">Spec runs</h3>
       {detail.runs.map((spec) => (
         <SpecRunLog key={spec.run.id} spec={spec} />
       ))}

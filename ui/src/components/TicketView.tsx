@@ -6,6 +6,7 @@ import { getJson } from "@/api/client";
 import type { Run, TicketDetail } from "@/api/types";
 import { ErrorNote, Loading } from "@/components/Notice";
 import { QueueButton } from "@/components/QueueButton";
+import { RichText } from "@/components/RichText";
 import { RunMeta } from "@/components/RunMeta";
 import { StatusBadge } from "@/components/StatusBadge";
 import { TicketSpend } from "@/components/TicketSpend";
@@ -68,7 +69,7 @@ function RunRow({ run }: { run: Run }) {
           <summary className="text-muted-foreground hover:text-foreground cursor-pointer text-xs">
             Output
           </summary>
-          <pre className="mt-1 max-h-64 overflow-auto text-xs whitespace-pre-wrap">{run.output}</pre>
+          <RichText text={run.output} className="mt-1 max-h-64 overflow-auto text-xs" />
         </details>
       )}
     </li>
@@ -81,26 +82,25 @@ function Body({ detail }: { detail: TicketDetail }) {
       <Facts ticket={detail.ticket} />
       <TicketSpend runs={detail.runs} />
       <section aria-label="scenarios" className="flex flex-col gap-2">
-        <h3 className="text-sm font-semibold">Scenarios</h3>
+        <h3 className="text-hue-4-fg text-sm font-semibold">Scenarios</h3>
         {detail.scenarios.length === 0 && <p className="text-muted-foreground text-sm">None found.</p>}
         {detail.scenarios.map((sc) => (
-          <pre key={sc.id} className="bg-muted overflow-auto rounded-md p-3 text-xs whitespace-pre-wrap">
-            {sc.text}
-          </pre>
+          <RichText key={sc.id} text={sc.text} className="bg-muted overflow-auto rounded-md p-3 text-xs" />
         ))}
       </section>
       <section aria-label="plan" className="flex flex-col gap-2">
-        <h3 className="text-sm font-semibold">Plan</h3>
+        <h3 className="text-hue-4-fg text-sm font-semibold">Plan</h3>
         {detail.plan === null ? (
           <p className="text-muted-foreground text-sm">Not planned yet.</p>
         ) : (
-          <pre className="bg-muted max-h-[32rem] overflow-auto rounded-md p-3 text-xs whitespace-pre-wrap">
-            {detail.plan}
-          </pre>
+          <RichText
+            text={detail.plan}
+            className="bg-muted max-h-[32rem] overflow-auto rounded-md p-3 text-xs"
+          />
         )}
       </section>
       <section aria-label="runs" className="flex flex-col gap-2">
-        <h3 className="text-sm font-semibold">Runs</h3>
+        <h3 className="text-hue-4-fg text-sm font-semibold">Runs</h3>
         {detail.runs.length === 0 ? (
           <p className="text-muted-foreground text-sm">No runs yet.</p>
         ) : (
