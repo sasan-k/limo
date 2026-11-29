@@ -211,7 +211,14 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     )
     app.include_router(cards_router(AgentCardService(CardRepo(settings.db_path), agent_settings, models)))
     app.include_router(
-        board_router(BoardService(ProjectRepo(settings.db_path), board, runs, QueueRepo(settings.db_path)))
+        board_router(
+            BoardService(
+                ProjectRepo(settings.db_path),
+                board,
+                runs,
+                (QueueRepo(settings.db_path), MergeRequestRepo(settings.db_path)),
+            )
+        )
     )
     app.include_router(
         prompts_router(PromptService(settings.skills_dir, git, PromptSaveRepo(settings.db_path), events))

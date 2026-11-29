@@ -4,9 +4,10 @@ import textwrap
 from pathlib import Path
 
 from limo.agents.service import RunService
-from limo.board.models import Board, BoardTicket, ScenarioText, TicketDetail
+from limo.board.models import Board, BoardTicket, ScenarioText, TicketDetail, TicketMr
 from limo.common.constants import TICKET_STATUSES
 from limo.common.errors import Conflict, NotFound
+from limo.hosts.repo import MergeRequestRepo, MrRecord
 from limo.projects.models import Project
 from limo.projects.repo import ProjectRepo
 from limo.requirements.paths import plan_rel, rq_dir
@@ -42,12 +43,17 @@ def scenario_blocks(feature: str) -> dict[str, str]:
 
 class BoardService:
     def __init__(
-        self, projects: ProjectRepo, tickets: TicketBoard, runs: RunService, queue: QueueRepo
+        self,
+        projects: ProjectRepo,
+        tickets: TicketBoard,
+        runs: RunService,
+        queues: tuple[QueueRepo, MergeRequestRepo],
     ) -> None:
         self._projects = projects
+        self._mrs = queues[1]
         self._tickets = tickets
         self._runs = runs
-        self._queue = queue
+        self._queue = queues[0]
 
     def board(self, project_name: str) -> Board:
         project = self._project(project_name)
@@ -103,4 +109,12 @@ class BoardService:
 
     def _board(self, project: Project) -> list[BoardTicket]:
         rows = json.loads(self._tickets.board_json(Path(project.workspace), project.name))
-        return [BoardTicket(**row) for row in rows]
+        mrs = self._mrs.latest_by_ticket(project.id)
+        kind = "MR" if project.host == "gitlab" else "PR"
+        return [BoardTicket(**row, mr=_mr(mrs.get(row["id"]), kind)) for row in rows]
+
+
+def _mr(record: MrRecord | None, kind: str) -> TicketMr | None:
+    if record is None:
+        return None
+    return TicketMr(number=record.number, url=record.url, state=record.state, kind=kind)

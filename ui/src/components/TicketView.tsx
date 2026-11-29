@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { X } from "lucide-react";
+import { ExternalLink, GitPullRequest, X } from "lucide-react";
 import { useEffect } from "react";
 
 import { getJson } from "@/api/client";
@@ -46,6 +46,23 @@ function Facts({ ticket }: { ticket: TicketDetail["ticket"] }) {
         <Chip className={retried(ticket.build_tries)}>{`build ${ticket.build_tries}`}</Chip>
       </dd>
     </dl>
+  );
+}
+
+/** The ticket's PR/MR on the repo host, opened in a new tab. */
+function MrLink({ mr }: { mr: NonNullable<TicketDetail["ticket"]["mr"]> }) {
+  return (
+    <a
+      href={mr.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      data-field="mr"
+      className="text-tone-progress-fg flex items-center gap-1 text-xs font-medium hover:underline"
+    >
+      <GitPullRequest aria-hidden className="size-3.5" />
+      {mr.kind} #{mr.number} · {mr.state}
+      <ExternalLink aria-hidden className="size-3" />
+    </a>
   );
 }
 
@@ -147,6 +164,7 @@ export function TicketView(props: { project: string; id: string; queued: boolean
           <div className="flex items-center gap-2">
             <span className="text-muted-foreground font-mono text-xs">{id}</span>
             {d && <StatusBadge kind="ticket" status={d.ticket.status} field="status" />}
+            {d?.ticket.mr && <MrLink mr={d.ticket.mr} />}
           </div>
           {d && <h2 className="text-lg font-semibold">{d.ticket.title}</h2>}
         </div>

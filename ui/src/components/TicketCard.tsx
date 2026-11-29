@@ -1,4 +1,4 @@
-import { CircleAlert, Coins, Hand, Link2, ListStart, LoaderCircle } from "lucide-react";
+import { CircleAlert, Coins, GitPullRequest, Hand, Link2, ListStart, LoaderCircle } from "lucide-react";
 
 import type { DragEvent } from "react";
 
@@ -42,23 +42,30 @@ function DependsOn({ ids }: { ids: string[] }) {
   );
 }
 
-/** Dependencies on the left, what agents have spent on the ticket so far on the right (none before any spend). */
-function FootLine({ ids, cost }: { ids: string[]; cost?: string }) {
+function CostChip({ cost }: { cost: string }) {
+  return (
+    <span
+      data-field="cost"
+      title="spent on this ticket"
+      className="bg-background/70 flex items-center gap-1 rounded-md px-1.5 font-mono text-xs leading-5 font-medium tabular-nums"
+    >
+      <Coins aria-hidden className={cn("size-3", HUE_TEXT[PAGE_HUE.Cost!])} />
+      {formatUsd(cost)}
+    </span>
+  );
+}
+
+/** Dependencies on the left; its PR/MR and spend so far on the right (each only when there is one). */
+function FootLine({ ids, cost, mr }: { ids: string[]; cost?: string; mr?: Mr | null }) {
   const spent = cost !== undefined && Number(cost) > 0;
-  if (ids.length === 0 && !spent) return null;
+  if (ids.length === 0 && !spent && !mr) return null;
   return (
     <span className="flex items-center justify-between gap-2">
       <DependsOn ids={ids} />
-      {spent && (
-        <span
-          data-field="cost"
-          title="spent on this ticket"
-          className="bg-background/70 flex items-center gap-1 rounded-md px-1.5 font-mono text-xs leading-5 font-medium tabular-nums"
-        >
-          <Coins aria-hidden className={cn("size-3", HUE_TEXT[PAGE_HUE.Cost!])} />
-          {formatUsd(cost)}
-        </span>
-      )}
+      <span className="flex items-center gap-1.5">
+        {mr && <MrChip mr={mr} />}
+        {spent && <CostChip cost={cost} />}
+      </span>
     </span>
   );
 }
@@ -69,6 +76,39 @@ function QueuedBadge() {
     <span className="text-tone-progress-fg flex items-center gap-1 text-xs font-semibold">
       <ListStart aria-hidden className="size-3.5" />
       queued to plan
+    </span>
+  );
+}
+
+type Mr = NonNullable<BoardTicket["mr"]>;
+
+const MR_LOOK: Record<string, string> = {
+  open: "bg-tone-progress-bg text-tone-progress-fg",
+  merged: "bg-hue-1-bg text-hue-1-fg",
+  closed: "bg-muted text-muted-foreground",
+};
+
+/** The ticket's PR/MR as a chip; clicking it opens the PR in a new tab, not the ticket details. (The card is a
+ * button, which cannot hold a real link; the details panel has the full link.) */
+function MrChip({ mr }: { mr: Mr }) {
+  const open = (e: { stopPropagation: () => void }) => {
+    e.stopPropagation();
+    window.open(mr.url, "_blank", "noopener,noreferrer");
+  };
+  return (
+    <span
+      role="link"
+      data-field="mr"
+      title={`Open ${mr.kind} #${mr.number} (${mr.state})`}
+      onClick={open}
+      onKeyDown={(e) => e.key === "Enter" && open(e)}
+      className={cn(
+        "flex items-center gap-1 rounded-md px-1.5 font-mono text-xs leading-5 font-medium hover:underline",
+        MR_LOOK[mr.state] ?? MR_LOOK.closed,
+      )}
+    >
+      <GitPullRequest aria-hidden className="size-3" />
+      {mr.kind} #{mr.number}
     </span>
   );
 }
@@ -134,7 +174,7 @@ export function TicketCard(props: {
       <IdLine ticket={ticket} />
       {props.activity ? <ActivityLine activity={props.activity} /> : props.queued && <QueuedBadge />}
       <span className="line-clamp-2 text-sm font-medium">{ticket.title}</span>
-      <FootLine ids={ticket.depends_on} cost={props.cost} />
+      <FootLine ids={ticket.depends_on} cost={props.cost} mr={ticket.mr} />
     </button>
   );
 }

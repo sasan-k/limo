@@ -735,6 +735,7 @@ export interface components {
             build_tries: number;
             /** Plan Tries */
             plan_tries: number;
+            mr?: components["schemas"]["TicketMr"] | null;
         };
         /** BudgetIn */
         BudgetIn: {
@@ -1202,6 +1203,20 @@ export interface components {
             plan: string | null;
             /** Runs */
             runs: components["schemas"]["Run"][];
+        };
+        /**
+         * TicketMr
+         * @description The ticket's newest merge request / pull request on the repo host.
+         */
+        TicketMr: {
+            /** Number */
+            number: number;
+            /** Url */
+            url: string;
+            /** State */
+            state: string;
+            /** Kind */
+            kind: string;
         };
         /** TokenCounts */
         TokenCounts: {

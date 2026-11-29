@@ -70,6 +70,19 @@ class MergeRequestRepo:
             conn.close()
         return [_record(row) for row in rows]
 
+    def latest_by_ticket(self, project_id: str) -> dict[str, MrRecord]:
+        """Each ticket's newest MR/PR, in any state."""
+        conn = connect(self._db_path)
+        try:
+            rows = conn.execute(
+                "SELECT id, project_id, ticket, number, url, branch, state,"
+                " last_review_id, needs_push FROM merge_requests WHERE project_id = ? ORDER BY id",
+                (project_id,),
+            ).fetchall()
+        finally:
+            conn.close()
+        return {row["ticket"]: _record(row) for row in rows}
+
     def open_for_ticket(self, project_id: str, ticket: str) -> MrRecord | None:
         for record in self.open_for(project_id):
             if record.ticket == ticket:

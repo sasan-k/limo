@@ -3,6 +3,15 @@ from pydantic import BaseModel
 from limo.agents.models import Run
 
 
+class TicketMr(BaseModel):
+    """The ticket's newest merge request / pull request on the repo host."""
+
+    number: int
+    url: str
+    state: str  # open | merged | closed
+    kind: str  # "PR" on GitHub, "MR" on GitLab
+
+
 class BoardTicket(BaseModel):
     id: str
     title: str
@@ -13,6 +22,7 @@ class BoardTicket(BaseModel):
     depends_on: list[str]
     build_tries: int
     plan_tries: int
+    mr: TicketMr | None = None
 
 
 class Board(BaseModel):

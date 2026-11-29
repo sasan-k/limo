@@ -1,0 +1,52 @@
+import { fireEvent, screen, within } from "@testing-library/react";
+import { beforeEach, expect, test, vi } from "vitest";
+
+import type { Board } from "@/api/types";
+
+import { board, detail } from "./boardFixtures";
+import { renderApp, serveApi } from "./harness";
+
+const MR = { number: 51, url: "https://github.com/acme/shop/pull/51", state: "open", kind: "PR" };
+
+function withMr(): Board {
+  const b = board("review");
+  b.tickets[0] = { ...b.tickets[0]!, mr: MR };
+  return b;
+}
+
+beforeEach(() => {
+  vi.unstubAllGlobals();
+  window.matchMedia = vi.fn().mockReturnValue({ matches: false });
+});
+
+async function openBoard(): Promise<void> {
+  serveApi({
+    current: {
+      "/api/projects": [{ name: "shop" }],
+      "/api/projects/shop/board": withMr(),
+      "/api/projects/shop/board/TKT-1": { ...detail(), ticket: withMr().tickets[0]! },
+    },
+  });
+  renderApp();
+  fireEvent.click(screen.getByRole("button", { name: "Board" }));
+}
+
+test("a ticket with a PR shows a PR chip that opens the PR in a new tab, not the ticket details", async () => {
+  const open = vi.fn();
+  vi.stubGlobal("open", open);
+  await openBoard();
+  const chip = within(await screen.findByTestId("ticket-TKT-1")).getByRole("link", { name: /PR #51/ });
+  fireEvent.click(chip);
+  expect(open).toHaveBeenCalledWith(MR.url, "_blank", "noopener,noreferrer");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(within(screen.getByTestId("ticket-TKT-2")).queryByRole("link")).toBeNull();
+});
+
+test("ticket details link to the PR with its state", async () => {
+  await openBoard();
+  fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
+  const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
+  const link = await panel.findByRole("link", { name: /PR #51 · open/ });
+  expect(link).toHaveAttribute("href", MR.url);
+  expect(link).toHaveAttribute("target", "_blank");
+});

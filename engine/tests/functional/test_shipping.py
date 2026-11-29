@@ -246,3 +246,17 @@ def test_ship_never_commits_linked_dependencies(client, llm, settings, host, tmp
     assert client.post(S).json()["reason"] == "shipped"
     files = _git(tmp_path / "shop.git", "ls-tree", "-r", "--name-only", "limo/TKT-1")
     assert "node_modules" not in files
+
+
+def test_board_shows_each_tickets_mr_and_its_state(client, llm, settings, host, tmp_path):
+    """Board and ticket details carry the ticket's MR/PR (number, link, state); none before shipping."""
+    add_cart_project(client, tmp_path)
+    board = "/api/projects/shop/board"
+    assert all(t["mr"] is None for t in client.get(board).json()["tickets"])
+    _ship(client, llm, settings)
+    mr = {"number": 1, "url": "https://host.example/mr/1", "state": "open", "kind": "PR"}
+    assert client.get(f"{board}/TKT-1").json()["ticket"]["mr"] == mr
+    host.merge(1)
+    client.post(P)
+    tkt1 = next(t for t in client.get(board).json()["tickets"] if t["id"] == "TKT-1")
+    assert tkt1["mr"]["state"] == "merged"

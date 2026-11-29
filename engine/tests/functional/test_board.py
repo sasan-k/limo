@@ -81,6 +81,7 @@ def test_ft_13_4_one_board_spans_every_requirement(
         "depends_on": ["TKT-2"],
         "build_tries": 0,
         "plan_tries": 0,
+        "mr": None,
     }
 
 
