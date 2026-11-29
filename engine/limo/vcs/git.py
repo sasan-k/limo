@@ -77,11 +77,14 @@ class GitOps:
             if result.code != 0:
                 raise GitError(result.stderr)
 
-    def commit_and_push(self, workspace: Path, branch: str, message: str) -> None:
+    def commit_and_push(
+        self, workspace: Path, branch: str, message: str, keep_out: tuple[str, ...] = ("work",)
+    ) -> None:
+        """Commit everything but `keep_out` paths (shared links) and push."""
         added = self._git(workspace, "add", "-A")
         if added.code != 0:
             raise GitError(added.stderr)
-        self._git(workspace, "reset", "-q", "--", "work")
+        self._git(workspace, "reset", "-q", "--", *keep_out)
         if self._git(workspace, "diff", "--cached", "--quiet").code != 0:
             committed = self._git(workspace, *IDENTITY, "commit", "-m", message)
             if committed.code != 0:

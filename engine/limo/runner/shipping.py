@@ -9,7 +9,7 @@ from limo.requirements.paths import reports_dir
 from limo.runner.models import PollResult
 from limo.runner.tickets import TicketBoard, TicketRef
 from limo.vcs.git import GitError, GitOps
-from limo.vcs.worktrees import TicketWorkspaces, ticket_branch
+from limo.vcs.worktrees import LINKED, TicketWorkspaces, ticket_branch
 
 log = logging.getLogger(__name__)
 
@@ -55,7 +55,7 @@ class ShippingService:
         subject = f"{ticket}: {title}" if title else ticket
         try:
             workspace = self._worktrees.ensure(project, ticket)
-            self._git.commit_and_push(workspace, branch, subject)
+            self._git.commit_and_push(workspace, branch, subject, LINKED)
         except GitError as e:
             raise ExternalError("git_failed", "git command failed") from e
         mr = self._mrs.open_for_ticket(project.id, ticket)

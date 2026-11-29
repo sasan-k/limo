@@ -100,3 +100,24 @@ def test_ft_20_4_paths_through_the_work_link_cannot_escape(
     result = llm.requests[1].messages[-1]["content"][0]
     assert result["is_error"] is True
     assert "outside workspace" in result["content"]
+
+
+def test_worktree_links_installed_dependencies_and_removal_keeps_them(
+    client: TestClient, settings: Settings, tmp_path: Path
+) -> None:
+    """A ticket worktree uses the workspace's installed node_modules (a fresh checkout has none), also when
+    the worktree was made before they were installed; removing the worktree leaves the workspace's copy."""
+    add_cart_project(client, tmp_path)
+    project = ProjectRepo(settings.db_path).get_by_name("shop")
+    assert project is not None
+    trees = _worktrees(settings)
+    worktree = trees.ensure(project, "TKT-1")
+    assert not (worktree / "node_modules").exists()
+    installed = settings.workspaces_dir / "shop" / "node_modules"
+    (installed / ".bin").mkdir(parents=True)
+    (installed / ".bin" / "tsc").write_text("#!/bin/sh\n")
+    trees.ensure(project, "TKT-1")
+    assert (worktree / "node_modules" / ".bin" / "tsc").is_file()
+    trees.remove(project, "TKT-1")
+    assert not worktree.exists()
+    assert (installed / ".bin" / "tsc").is_file()

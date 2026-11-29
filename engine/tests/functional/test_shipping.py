@@ -236,3 +236,13 @@ def test_ship_adopts_an_mr_opened_but_not_recorded(client, llm, settings, host, 
     assert len(host.mrs) == 1
     assert client.post(P).json()["merged"] == ["TKT-1"]
     assert get_status(settings, "shop", "TKT-1") == "done"
+
+
+def test_ship_never_commits_linked_dependencies(client, llm, settings, host, tmp_path):
+    """Installed dependencies linked into the ticket worktree are not part of its branch."""
+    add_cart_project(client, tmp_path)
+    (_workspace(settings) / "node_modules" / "pkg").mkdir(parents=True)
+    drive_to_review(client, llm, settings)
+    assert client.post(S).json()["reason"] == "shipped"
+    files = _git(tmp_path / "shop.git", "ls-tree", "-r", "--name-only", "limo/TKT-1")
+    assert "node_modules" not in files
