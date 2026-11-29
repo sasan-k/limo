@@ -68,7 +68,8 @@ def _escalation(client: TestClient) -> dict[str, Any]:
 def test_ft_10_15_limit_escalation_explains_itself(
     client: TestClient, tmp_path: Path, settings: Settings, llm: FakeLlm
 ) -> None:
-    """FT-10.15 an escalation at the resolver limit names the trigger and digests the latest report."""
+    """FT-10.15 an escalation at the resolver limit names the trigger and digests the latest report, and so
+    does the incident bundle; its run line says only how the agent session ended."""
     _two_resolves(client, tmp_path, settings, llm)
     write_workspace_file(settings, "shop", "work/reports/TKT-1-verify-r1-1.md", VERIFY_REPORT)
     assert client.post(STEP).json()["reason"] == "needs_human"
@@ -80,6 +81,8 @@ def test_ft_10_15_limit_escalation_explains_itself(
     assert "build_tries=6" in item["detail"]
     bundle = (settings.workspaces_dir / "shop" / "work/incidents/TKT-1-3.md").read_text()
     assert "- latest report: work/reports/TKT-1-verify-r1-1.md" in bundle
+    assert "- report digest: result: fail, route: human" in bundle
+    assert "R-1 test file exceeds size limit" in bundle
 
 
 def test_ft_10_16_plan_revision_resets_limit(

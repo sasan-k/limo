@@ -29,12 +29,17 @@ _RESOLVER_LIMIT = 2
 def _latest_line(latest: Run | None) -> str:
     if latest is None:
         return "-"
-    return f"{latest.agent} {latest.status} {latest.error or '-'}"
+    session = "session ended normally" if latest.status == "succeeded" else f"session {latest.status}"
+    return f"{latest.agent} run, {session} (error: {latest.error or '-'})"
 
 
-def _report_line(workspace: Path, ticket: str) -> list[str]:
+def _report_lines(workspace: Path, ticket: str) -> list[str]:
+    """The latest report, digested: its result says what the stage achieved; the run line only says the
+    agent session did not crash."""
     digest = latest_report(workspace, ticket)
-    return [] if digest is None else [f"- latest report: {digest.path}"]
+    if digest is None:
+        return []
+    return [f"- latest report: {digest.path}", f"- report digest: {digest.text}"]
 
 
 def _host_project(project: Project) -> HostProject:
@@ -134,7 +139,7 @@ class IncidentService:
             f"- human reply: {incident.reply}",
         ]
         workspace = Path(project.workspace)
-        lines += _report_line(workspace, incident.ticket)
+        lines += _report_lines(workspace, incident.ticket)
         write_bundle(workspace, incident.ticket, k, lines)
         row = IncidentRow(
             id=uuid4().hex,
@@ -224,7 +229,7 @@ class IncidentService:
             f"- latest run: {_latest_line(latest)}",
         ]
         workspace = Path(project.workspace)
-        lines += _report_line(workspace, state.id)
+        lines += _report_lines(workspace, state.id)
         write_bundle(workspace, state.id, k, lines)
         since = self._runs.last_plan_at(project.id, state.id)
         attempts = self._repo.resolver_count(project.id, state.id, since)

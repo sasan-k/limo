@@ -2,7 +2,7 @@
 ticket: TKT-<n>
 incident: <k>
 trigger: <blocked | no-transition | crash | timeout | limits | question>
-diagnosis: <transient | no-transition | answerable | underspecified | plan-detail | other>
+diagnosis: <transient | no-transition | answerable | underspecified | plan-detail | plan-shape | other>
 confidence: <high | low>
 ---
 # Resolve report TKT-<n> #<k>

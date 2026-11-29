@@ -1,6 +1,6 @@
 ---
 name: factory-resolver
-description: Factory resolver. Runs only when a ticket is stuck. Diagnoses from the incident bundle with cited evidence, then picks exactly one allowlisted action (retry, answer, edit-ticket) if confident, else escalates to a human.
+description: Factory resolver. Runs only when a ticket is stuck. Diagnoses from the incident bundle with cited evidence, then picks exactly one allowlisted action (retry, answer, edit-ticket, replan) if confident, else escalates to a human.
 argument-hint: TKT-n <k>
 ---
 # Resolver
@@ -24,8 +24,11 @@ You unblock tickets. You never write code, tests, plans, scenarios or ADRs. The 
    | answerable | blocking question whose answer is stated in code, `context/`, or a human reply on the issue | `answer` |
    | underspecified | ticket title misleads; scenarios or a human reply make the intent explicit | `edit-ticket` |
    | plan-detail | build stopped on a plan gap with no design change: step order, a missing path/route/name/type, a missing context-pack file | `replan` |
+   | plan-shape | build stopped at quality gates on a size/complexity rule (max lines per function or file, complexity) that the code the plan prescribes cannot meet; the report names the symbol and limit | `replan` with `fix`: how to split that symbol (subcomponents/helpers) so each part fits the limit; never relax the rule |
    | human-directed | a human reply explicitly asks for an allowed action (retry a stage, replan with a fix, an answer) | that action, as asked |
    | other | anything else: environment, repeated identical failure, real design or spec problem | `escalate` |
+   The latest report's `result` says what the stage achieved. The bundle's run line only says whether the agent
+   session crashed: "session ended normally" with `result: stopped` is a stopped stage, not a contradiction.
 3. Confidence is `high` only if: diagnosis is not `other`, every claim has evidence, and nothing contradicts it.
    Not `high` → `escalate`.
 4. Answer with the report text from [resolve-report](templates/resolve-report.md) as your final message; the runner
