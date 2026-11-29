@@ -71,7 +71,7 @@ class IncidentService:
         return self._repo.get(incident_id) is not None
 
     def handle(self, project: Project, states: list[TicketState]) -> StepResult | None:
-        outcome = self._apply_finished(project)
+        outcome = self.apply_finished(project)
         if outcome is not None:
             return outcome
         replied = self._repo.replied(project.id)
@@ -79,7 +79,8 @@ class IncidentService:
             return self._follow_up(project, states, replied[0])
         return self._open_next(project, states)
 
-    def _apply_finished(self, project: Project) -> StepResult | None:
+    def apply_finished(self, project: Project) -> StepResult | None:
+        """Apply the action of a finished resolver run, if any (escalate puts the ticket in the inbox)."""
         for incident in self._repo.open_for(project.id):
             if incident.resolver_run_id is None:
                 continue
@@ -131,7 +132,7 @@ class IncidentService:
             k=k,
             trigger="human-reply",
             status="open",
-            run_id=None,
+            run_id=incident.run_id,
             resolver_run_id=None,
             action=None,
             human_input=True,

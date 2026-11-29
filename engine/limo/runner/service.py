@@ -71,6 +71,13 @@ class RunnerService:
         with self._lock:
             return self._step(project_name)
 
+    def settle(self, project_name: str) -> StepResult | None:
+        """Apply a finished resolver run's action without stepping the board: runs while the runner is off,
+        so a resolver started by inbox Continue still escalates or resolves. Starts no run."""
+        with self._lock:
+            project = self._projects.get_by_name(project_name)
+            return None if project is None else self._incidents.apply_finished(project)
+
     def _step(self, project_name: str) -> StepResult:
         project = self._projects.get_by_name(project_name)
         if project is None:

@@ -3,6 +3,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 
 from limo.projects.repo import ProjectRepo
 from limo.runner.service import RunnerService
@@ -18,7 +19,8 @@ class LoopConfig:
 
 class RunnerLoop:
     """Runner switch (REQ-46): while on, steps the board of every project each tick. Starts off;
-    turning off stops new steps and lets the active run finish."""
+    turning off stops new steps and lets the active run finish. While off, each tick still applies
+    finished resolver runs (never starts one)."""
 
     def __init__(self, runner: RunnerService, projects: ProjectRepo, config: LoopConfig) -> None:
         self._runner = runner
@@ -54,14 +56,22 @@ class RunnerLoop:
         while not self._stopping.is_set():
             self._wake.wait(self._config.tick_s)
             self._wake.clear()
-            if self._enabled and not self._stopping.is_set():
+            if self._stopping.is_set():
+                return
+            if self._enabled:
                 self._tick()
+            else:
+                self._settle()
 
     def _tick(self) -> None:
         for project in self._projects.list_all():
             if not self._enabled or self._stopping.is_set():
                 return
             self._advance(project.name)
+
+    def _settle(self) -> None:
+        for name in [p.name for p in self._projects.list_all()]:
+            _guarded(partial(self._runner.settle, name), f"settle {name}")
 
     def _advance(self, project: str) -> None:
         if self._poll_due(project):
