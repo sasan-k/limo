@@ -4,7 +4,7 @@ import { getJson } from "@/api/client";
 import type { InboxItem } from "@/api/types";
 import { InboxEntry } from "@/components/InboxEntry";
 
-/** Tickets waiting for a human: escalations and budget holds (REQ-41). */
+/** Tickets waiting for a human: escalations, budget holds and approvals (REQ-41, REQ-77). */
 export function InboxPage() {
   const items = useQuery({ queryKey: ["inbox"], queryFn: () => getJson<InboxItem[]>("/api/inbox") });
   if (items.isPending) return <p className="text-muted-foreground">Loading inbox…</p>;

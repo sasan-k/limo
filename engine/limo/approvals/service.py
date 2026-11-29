@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from limo.approvals.models import STAGE_INPUT, Approval, Rejected, Rejection
+from limo.approvals.models import STAGE_INPUT, Approval, PendingApproval, Rejected, Rejection
 from limo.approvals.repo import ApprovalRepo
 from limo.common.errors import Conflict, NotFound
 from limo.projects.models import Project
@@ -29,6 +29,10 @@ class ApprovalService:
         if approval is None:
             raise NotFound("approval_not_found", f"{ticket} is not awaiting approval")
         return approval
+
+    def pending_all(self) -> list[PendingApproval]:
+        """Every undecided approval of every project, oldest first (Inbox)."""
+        return self._repo.pending_all()
 
     def _decidable(self, project: Project, feature: str, ticket: str) -> Approval:
         approval = self._repo.pending(project.id, feature, ticket)

@@ -20,3 +20,8 @@ export function formatTime(iso: string | null): string {
   if (iso === null) return "—";
   return `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
 }
+
+/** "awaiting_approval" → "awaiting approval" (ticket status for display). */
+export function statusLabel(status: string): string {
+  return status.split("_").join(" ");
+}

@@ -22,6 +22,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{name}/approval-mode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Approval Mode */
+        get: operations["get_approval_mode_api_projects__name__approval_mode_get"];
+        /** Set Approval Mode */
+        put: operations["set_approval_mode_api_projects__name__approval_mode_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/agents": {
         parameters: {
             query?: never;
@@ -227,6 +245,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/{run_id}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Report */
+        get: operations["get_report_api_runs__run_id__report_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/prices/{model}": {
         parameters: {
             query?: never;
@@ -417,6 +452,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{name}/features/{feature}/tickets/{ticket}/approval": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Approval */
+        get: operations["get_approval_api_projects__name__features__feature__tickets__ticket__approval_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{name}/features/{feature}/tickets/{ticket}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve */
+        post: operations["approve_api_projects__name__features__feature__tickets__ticket__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{name}/features/{feature}/tickets/{ticket}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject */
+        post: operations["reject_api_projects__name__features__feature__tickets__ticket__reject_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{name}/features": {
         parameters: {
             query?: never;
@@ -479,6 +565,37 @@ export interface components {
             ticket: string;
             /** Cost */
             cost: string;
+        };
+        /** Approval */
+        Approval: {
+            /** Run Id */
+            run_id: string;
+            /** Feature */
+            feature: string;
+            /** Ticket */
+            ticket: string;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "plan" | "build" | "verify" | "close";
+            /** Result Status */
+            result_status: string;
+            /** Created At */
+            created_at: string;
+            /**
+             * Attempt
+             * @default 1
+             */
+            attempt: number;
+        };
+        /** ApprovalModeBody */
+        ApprovalModeBody: {
+            /**
+             * Approval Mode
+             * @enum {string}
+             */
+            approval_mode: "auto" | "manual";
         };
         /** Board */
         Board: {
@@ -590,13 +707,17 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "budget" | "escalation";
+            kind: "budget" | "escalation" | "approval";
             /** Reason */
             reason: string;
             /** Created At */
             created_at: string;
             /** Link */
             link?: string | null;
+            /** Stage */
+            stage?: ("plan" | "build" | "verify" | "close") | null;
+            /** Run Id */
+            run_id?: string | null;
         };
         /** Incident */
         Incident: {
@@ -713,6 +834,12 @@ export interface components {
             workspace: string;
             /** Created At */
             created_at: string;
+            /**
+             * Approval Mode
+             * @default auto
+             * @enum {string}
+             */
+            approval_mode: "auto" | "manual";
         };
         /** ProjectIn */
         ProjectIn: {
@@ -752,6 +879,11 @@ export interface components {
             saved_at: string;
             /** Message */
             message: string;
+        };
+        /** RejectIn */
+        RejectIn: {
+            /** Note */
+            note: string;
         };
         /** RollbackIn */
         RollbackIn: {
@@ -934,6 +1066,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Project"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_approval_mode_api_projects__name__approval_mode_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalModeBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_approval_mode_api_projects__name__approval_mode_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApprovalModeBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalModeBody"];
                 };
             };
             /** @description Validation Error */
@@ -1341,6 +1539,37 @@ export interface operations {
             };
         };
     };
+    get_report_api_runs__run_id__report_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     set_price_api_prices__model__put: {
         parameters: {
             query?: never;
@@ -1731,6 +1960,109 @@ export interface operations {
         requestBody?: {
             content: {
                 "application/json": components["schemas"]["ContinueIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StepResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_approval_api_projects__name__features__feature__tickets__ticket__approval_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                feature: string;
+                ticket: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Approval"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_api_projects__name__features__feature__tickets__ticket__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                feature: string;
+                ticket: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StepResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reject_api_projects__name__features__feature__tickets__ticket__reject_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                feature: string;
+                ticket: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RejectIn"];
             };
         };
         responses: {

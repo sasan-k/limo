@@ -22,6 +22,12 @@ class Approval(BaseModel):
     attempt: int = 1
 
 
+class PendingApproval(Approval):
+    """A pending approval with its project's name (Inbox)."""
+
+    project: str
+
+
 class RejectIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

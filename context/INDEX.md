@@ -17,7 +17,7 @@ Entry points: HTTP API + SSE (`engine`), web UI (`ui`), `mise` tasks, `fx` CLI (
 - `engine/limo/features` — intake (requirements saved to `work/<f>/requirements/`), phases architecture → spec → nfr → tickets driven by the runner
 - `engine/limo/incidents` — stuck detection (question, blocked, timeout, crash, no-transition), bundles in `work/<f>/incidents/`, resolver run, action parsing; actions applied: retry, answer (questions.md), edit-ticket (`fx retitle` + issue title), replan (once; note on next plan run), escalate/invalid → label `factory:needs-human` + issue comment with the ask; after 2 resolver attempts a ticket escalates directly; human replies (issue comment via poll, or inbox Continue) start a `human-reply` incident that does not count; resolve reports in `work/<f>/reports/`
 - `engine/limo/budget` — default + per-ticket/agent budgets, spend check after each Claude API call → `cost` (usage sums)
-- `engine/limo/inbox` — holds: tickets waiting for a human (budget now) → `store`
+- `engine/limo/inbox` — holds: tickets waiting for a human (budget); Inbox also lists escalations and approvals (RunnerService.inbox) → `store`
 - `engine/limo/approvals` — Manual mode (ADR-19, ADR-20): `gate.py` `ApprovalGate` (port `agents/ports.py` `StageGate`) holds a ticket moved to its stage result as fx `awaiting_approval` + an `approvals` row (stage, run, attempt, result_status); runner skips it; approve/reject are `RunnerService` commands: approve → result status, then step; reject (note) → next step resets to the stage input status and reruns the stage with `runs.note`; reject at `approval_attempt_limit` attempts → `limits` incident escalated → `runner/tickets`, `projects` (call)
 - `engine/limo/cost` — prices, per-call usage, run cost, project totals → `store` (file)
 - `engine/limo/resolver` — incident bundle, action validation/apply → `agents`, `store`, `hosts` (call)
@@ -27,7 +27,7 @@ Entry points: HTTP API + SSE (`engine`), web UI (`ui`), `mise` tasks, `fx` CLI (
 - `engine/limo/prompts` — prompt editor: read/save/history/rollback of `skills/<agent>/` files as git commits → `vcs`, `store`
 - `engine/limo/board` — project board: features in `work/*/map.yaml` + tickets via `fx board` → `runner/tickets`
 - `engine/limo/cards` — agent card read model (one SQL query) → `store`
-- `ui` — React SPA → `engine/limo/api` via REST + SSE (react-query, invalidated by SSE)
+- `ui` — React SPA → `engine/limo/api` via REST + SSE (react-query, invalidated by SSE); header "Runner controls" group = Runner switch + Approval mode switch (chosen project); Board ticket Details → TicketDetail
 real GitHub/GitLab adapters (TKT-18); see layout.md.
 
 ## Stack

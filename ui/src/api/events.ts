@@ -5,10 +5,10 @@ import { useEffect } from "react";
 export const INVALIDATES: Record<string, QueryKey[]> = {
   "run.started": [["agent-cards"]],
   "run.updated": [["agent-cards"]],
-  "run.finished": [["agent-cards"], ["board"], ["inbox"], ["costs"]],
+  "run.finished": [["agent-cards"], ["board"], ["inbox"], ["costs"], ["approval"]],
   "incident.opened": [["agent-cards"], ["board"], ["inbox"]],
   "cost.updated": [["agent-cards"], ["costs"]],
-  "ticket.changed": [["board"]],
+  "ticket.changed": [["board"], ["inbox"], ["approval"]],
   "prompt.saved": [["prompt"], ["prompt-history"]],
 };
 

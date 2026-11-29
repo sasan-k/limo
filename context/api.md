@@ -37,10 +37,10 @@
 - cost: `engine/limo/api/cost_routes.py` (`PUT/GET /api/prices`, `GET /api/projects/{name}/costs`)
 - runner: `engine/limo/api/runner_routes.py` (`POST …/features/{feature}/step` → reason started|run_active|no_ready_ticket|shipped; `POST …/features/{feature}/poll` → merged, changes_requested)
 - budgets: `engine/limo/api/budget_routes.py` (`GET/PUT /api/budgets/defaults`, `GET/PUT /api/projects/{name}/features/{feature}/tickets/{ticket}/budget`)
-- inbox: `engine/limo/api/inbox_routes.py` (`GET /api/inbox` → items `kind` budget|escalation with `link`; `POST /api/inbox/{id}/continue` body `{"response"}` required for escalations → runner step; 422 `response_required`)
+- inbox: `engine/limo/api/inbox_routes.py` (`GET /api/inbox` → items `kind` budget|escalation|approval with `link`, `stage`, `run_id` (approval: id = held run id; no continue); `POST /api/inbox/{id}/continue` body `{"response"}` required for escalations → runner step; 422 `response_required`)
 - features: `engine/limo/api/features_routes.py` (`POST/GET /api/projects/{name}/features`); step reason `stage_failed`; runs carry `args` (e.g. `mode=init-existing`)
 - incidents: `engine/limo/api/incidents_routes.py` (`GET …/features/{feature}/incidents`); step reasons `resolving`, `resolved`, `needs_human`
-- runs: `engine/limo/api/runs_routes.py` (`POST /api/projects/{name}/runs`, `GET /api/runs/{id}`, `GET /api/runs/{id}/tool-calls`)
+- runs: `engine/limo/api/runs_routes.py` (`POST /api/projects/{name}/runs`, `GET /api/runs/{id}`, `GET /api/runs/{id}/tool-calls`, `GET /api/runs/{id}/report` (text/plain report of a plan/build/verify/close run: newest `work/<f>/plans/<t>.md` or `reports/<t>-<stage>-*.md` written since the run started, ≤ 256 KB; 404 `run_not_found`|`report_not_found`) — `engine/limo/agents/reports.py`)
 - prompts: `engine/limo/api/prompts_routes.py` (`GET /api/agents/{name}/files`; `GET|PUT …/file?path=`; `GET …/history?path=`; `POST …/rollback?path=`; 409 `version_conflict`|`git_failed`)
 - runner switch: `engine/limo/api/switch_routes.py` (`GET/PUT /api/runner` `{"enabled"}`; in memory, off at start; loop in `engine/limo/runner/loop.py`)
 - board: `engine/limo/api/board_routes.py` (`GET /api/projects/{name}/board` → statuses + features (`work/*/map.yaml`) with tickets from `fx board`; 409 `map_invalid`)

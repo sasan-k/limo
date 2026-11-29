@@ -11,3 +11,6 @@ export type RunnerSwitch = components["schemas"]["RunnerSwitch"];
 export type Project = components["schemas"]["Project"];
 export type PromptFile = components["schemas"]["PromptFile"];
 export type PromptVersion = components["schemas"]["PromptVersion"];
+export type Approval = components["schemas"]["Approval"];
+export type ApprovalModeBody = components["schemas"]["ApprovalModeBody"];
+export type StepResult = components["schemas"]["StepResult"];

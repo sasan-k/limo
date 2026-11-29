@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { useLiveEvents } from "@/api/events";
+import { ApprovalModeSwitch } from "@/components/ApprovalModeSwitch";
 import { RunnerSwitch } from "@/components/RunnerSwitch";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Button } from "@/components/ui/button";
@@ -41,7 +42,10 @@ export function App() {
           ))}
         </nav>
         <div className="flex items-center gap-2">
-          <RunnerSwitch />
+          <div role="group" aria-label="Runner controls" className="flex items-center gap-2">
+            <RunnerSwitch />
+            <ApprovalModeSwitch />
+          </div>
           <ThemeToggle />
         </div>
       </header>

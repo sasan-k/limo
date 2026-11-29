@@ -1,12 +1,22 @@
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 
 import { getJson } from "@/api/client";
 import { useChosenProject } from "@/api/projects";
-import type { Board } from "@/api/types";
+import type { Board, BoardTicket } from "@/api/types";
 import { Select } from "@/components/Select";
 import { TicketCard } from "@/components/TicketCard";
+import { TicketDetail } from "@/components/TicketDetail";
+import { statusLabel } from "@/lib/format";
 
-function FeatureBoard({ board }: { board: Board }) {
+type Opened = { feature: string; id: string };
+
+function findTicket(board: Board | undefined, open: Opened | null): BoardTicket | undefined {
+  if (!board || !open) return undefined;
+  return board.features.find((f) => f.name === open.feature)?.tickets.find((t) => t.id === open.id);
+}
+
+function FeatureBoard({ board, onOpen }: { board: Board; onOpen: (opened: Opened) => void }) {
   return (
     <>
       {board.features.map((feature) => (
@@ -16,14 +26,18 @@ function FeatureBoard({ board }: { board: Board }) {
             {board.statuses.map((status) => (
               <section
                 key={status}
-                aria-label={`${feature.name} ${status}`}
+                aria-label={`${feature.name} ${statusLabel(status)}`}
                 className="flex flex-col gap-2 rounded-lg bg-muted p-2"
               >
-                <h3 className="text-muted-foreground text-xs font-medium uppercase">{status}</h3>
+                <h3 className="text-muted-foreground text-xs font-medium uppercase">{statusLabel(status)}</h3>
                 {feature.tickets
                   .filter((t) => t.status === status)
                   .map((ticket) => (
-                    <TicketCard key={ticket.id} ticket={ticket} />
+                    <TicketCard
+                      key={ticket.id}
+                      ticket={ticket}
+                      onOpen={() => onOpen({ feature: feature.name, id: ticket.id })}
+                    />
                   ))}
               </section>
             ))}
@@ -34,9 +48,10 @@ function FeatureBoard({ board }: { board: Board }) {
   );
 }
 
-/** Tickets of every feature of one project, in one column per ticket status (REQ-40). */
+/** Tickets of every feature of one project, in one column per ticket status (REQ-40); a ticket's Details opens its detail (REQ-77, REQ-83). */
 export function BoardPage() {
   const { projects, names, project, setProject } = useChosenProject();
+  const [open, setOpen] = useState<Opened | null>(null);
   const board = useQuery({
     queryKey: ["board", project],
     queryFn: () => getJson<Board>(`/api/projects/${encodeURIComponent(project ?? "")}/board`),
@@ -45,11 +60,20 @@ export function BoardPage() {
   if (projects.isPending) return <p className="text-muted-foreground">Loading projects…</p>;
   if (projects.isError) return <p className="text-destructive">Could not load projects.</p>;
   if (project === null) return <p className="text-muted-foreground">No projects yet.</p>;
+  const selected = findTicket(board.data, open);
   return (
     <div className="flex flex-col gap-4">
       <Select label="Project" value={project} options={names} onChange={setProject} />
       {board.isError && <p className="text-destructive">{board.error.message}</p>}
-      {board.data && <FeatureBoard board={board.data} />}
+      {selected && open && (
+        <TicketDetail
+          project={project}
+          feature={open.feature}
+          ticket={selected}
+          onClose={() => setOpen(null)}
+        />
+      )}
+      {board.data && <FeatureBoard board={board.data} onOpen={setOpen} />}
     </div>
   );
 }

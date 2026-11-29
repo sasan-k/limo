@@ -9,6 +9,7 @@ from limo.agents.cli_runner import CliConfig, CliRunner
 from limo.agents.mcp import McpGateway
 from limo.agents.registry import AgentRegistry
 from limo.agents.repo import RunRepo
+from limo.agents.reports import RunReports
 from limo.agents.service import Backends, RunConfig, RunService, RunStores
 from limo.agents.settings_repo import AgentSettingsRepo
 from limo.agents.tools import ToolBox
@@ -210,7 +211,9 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
         prompts_router(PromptService(settings.skills_dir, git, PromptSaveRepo(settings.db_path), events))
     )
     app.include_router(events_router(events, settings.sse_heartbeat_s))
-    app.include_router(runs_router(runs))
+    app.include_router(
+        runs_router(runs, RunReports(RunRepo(settings.db_path), ProjectRepo(settings.db_path)))
+    )
     app.include_router(cost_router(cost))
     app.include_router(runner_router(runner))
     app.include_router(switch_router(loop))
