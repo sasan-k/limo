@@ -21,7 +21,15 @@ class ProjectRepo:
             )
             conn.commit()
         except sqlite3.IntegrityError as e:
-            raise Conflict("project_exists", f"project {p.name} already exists") from e
+            raise Conflict("project_exists", "project already exists") from e
+        finally:
+            conn.close()
+
+    def set_approval_mode(self, name: str, mode: str) -> None:
+        conn = connect(self._db_path)
+        try:
+            conn.execute("UPDATE projects SET approval_mode = ? WHERE name = ?", (mode, name))
+            conn.commit()
         finally:
             conn.close()
 

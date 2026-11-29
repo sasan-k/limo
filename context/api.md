@@ -45,4 +45,5 @@
 - runner switch: `engine/limo/api/switch_routes.py` (`GET/PUT /api/runner` `{"enabled"}`; in memory, off at start; loop in `engine/limo/runner/loop.py`)
 - board: `engine/limo/api/board_routes.py` (`GET /api/projects/{name}/board` → statuses + features (`work/*/map.yaml`) with tickets from `fx board`; 409 `map_invalid`)
 - agent cards: `engine/limo/api/cards_routes.py` (`GET /api/agent-cards` → 7 cards in AGENT_NAMES order; state idle|active|stuck)
+- approval mode: `engine/limo/api/projects_routes.py` (`GET/PUT /api/projects/{name}/approval-mode` `{"approval_mode": "auto"|"manual"}`, default auto, also on `Project`); pending approval: `engine/limo/api/approvals_routes.py` (`GET /api/projects/{name}/features/{feature}/tickets/{ticket}/approval` → `{run_id, feature, ticket, stage, result_status, created_at}`; 404 `approval_not_found`)
 - SSE: `engine/limo/api/events.py` (`GET /api/events`; first line `: connected`, `: ping` every `sse_heartbeat_s`); published now: run.started, run.updated, run.finished, cost.updated, incident.opened, prompt.saved via `EventBus` (`limo/events/bus.py`)

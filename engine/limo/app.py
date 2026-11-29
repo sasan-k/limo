@@ -13,6 +13,7 @@ from limo.agents.service import Backends, RunConfig, RunService, RunStores
 from limo.agents.settings_repo import AgentSettingsRepo
 from limo.agents.tools import ToolBox
 from limo.api.agents_routes import agents_router
+from limo.api.approvals_routes import approvals_router
 from limo.api.board_routes import board_router
 from limo.api.budget_routes import budget_router
 from limo.api.cards_routes import cards_router
@@ -28,6 +29,9 @@ from limo.api.prompts_routes import prompts_router
 from limo.api.runner_routes import runner_router
 from limo.api.runs_routes import runs_router
 from limo.api.switch_routes import switch_router
+from limo.approvals.gate import ApprovalGate
+from limo.approvals.repo import ApprovalRepo
+from limo.approvals.service import ApprovalService
 from limo.board.service import BoardService
 from limo.budget.repo import BudgetRepo
 from limo.budget.service import BudgetService
@@ -120,6 +124,8 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
         gateway,
         CliConfig(settings.engine_url, settings.agent_cwd, settings.data_dir / "mcp", settings.run_timeout_s),
     )
+    board = TicketBoard(deps.executor, settings.db_path, settings.command_timeout_s)
+    approval_repo = ApprovalRepo(settings.db_path)
     runs = RunService(
         RunStores(
             RunRepo(settings.db_path),
@@ -128,6 +134,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             cost,
             budget,
             inbox,
+            ApprovalGate(approval_repo, ProjectRepo(settings.db_path), board),
         ),
         Backends(deps.llm, cli),
         tools,
@@ -140,7 +147,6 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
         ),
         events,
     )
-    board = TicketBoard(deps.executor, settings.db_path, settings.command_timeout_s)
     git = GitOps(deps.executor, settings.command_timeout_s)
     shipping = ShippingService(git, host, MergeRequestRepo(settings.db_path), board)
     incident_repo = IncidentRepo(settings.db_path)
@@ -208,6 +214,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     app.include_router(incidents_router(runner))
     app.include_router(budget_router(budget))
     app.include_router(inbox_router(runner))
+    app.include_router(approvals_router(ApprovalService(approval_repo, ProjectRepo(settings.db_path))))
     app.include_router(features_router(features))
     return app
 

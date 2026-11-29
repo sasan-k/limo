@@ -17,4 +17,5 @@ TICKET_STATUSES: tuple[str, ...] = (
     "done",
     "blocked",
     "abandoned",
+    "awaiting_approval",
 )
