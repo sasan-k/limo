@@ -96,3 +96,42 @@ test("the sidebar always shows the total cost of all projects", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Board" }));
   expect(screen.getByRole("status", { name: "total cost $12.35" })).toBeInTheDocument();
 });
+
+test("runs list shows each run newest first: agent, ticket, result and cost", async () => {
+  const run = {
+    id: "r1",
+    project: "shop",
+    agent: "verify",
+    requirement: null,
+    ticket: "TKT-202",
+    status: "succeeded",
+    attempt: 2,
+    started_at: "2026-11-26T14:05:00+00:00",
+    finished_at: "2026-11-26T14:09:00+00:00",
+    result: "built → blocked",
+    outcome: "moved",
+    cost: "1.234567",
+  };
+  serveApi({
+    current: {
+      "/api/agent-cards": [card()],
+      "/api/agent-runs?limit=100": [
+        run,
+        { ...run, id: "r2", agent: "build", result: "stayed planned", outcome: "no_change" },
+      ],
+    },
+  });
+  renderApp("Agents");
+  const row = await screen.findByTestId("agent-run-r1");
+  expect(row).toHaveTextContent("verify");
+  expect(row).toHaveTextContent("TKT-202 · try 2");
+  expect(row).toHaveTextContent("built → blocked");
+  expect(row).toHaveTextContent("$1.23");
+  expect(row).toHaveTextContent("11-26 09:05");
+  const rows = within(screen.getByRole("region", { name: "agent runs" })).getAllByTestId(/^agent-run-/);
+  expect(rows.map((el) => el.dataset.testid)).toEqual(["agent-run-r1", "agent-run-r2"]);
+  expect(within(rows[1]).getByText("stayed planned").closest("[data-tone]")).toHaveAttribute(
+    "data-tone",
+    "warning",
+  );
+});

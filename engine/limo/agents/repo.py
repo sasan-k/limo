@@ -151,7 +151,9 @@ class RunRepo:
         conn = connect(self._db_path)
         try:
             conn.execute(
-                "UPDATE runs SET status = ?, output = ?, error = ?, finished_at = ?"
+                "UPDATE runs SET status = ?, output = ?, error = ?, finished_at = ?,"
+                " end_status = (SELECT t.status FROM tickets t JOIN projects p ON t.scope = p.name"
+                " WHERE p.id = runs.project_id AND t.id = runs.ticket)"
                 " WHERE id = ? AND status IN ('queued', 'running')",
                 (status, output, error, datetime.now(UTC).isoformat(), run_id),
             )

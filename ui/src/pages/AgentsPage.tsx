@@ -4,6 +4,7 @@ import { Coffee } from "lucide-react";
 import { getJson } from "@/api/client";
 import type { AgentCard as AgentCardData } from "@/api/types";
 import { AgentCard } from "@/components/AgentCard";
+import { AgentRuns } from "@/components/AgentRuns";
 import { ErrorNote, Loading } from "@/components/Notice";
 import { PageHeader } from "@/components/PageHeader";
 import { PAGE_ICON } from "@/lib/icons";
@@ -36,7 +37,7 @@ function Rest({ cards }: { cards: AgentCardData[] }) {
   return (
     <section aria-label="agents" className="flex flex-col gap-3">
       <h2 className="text-sm font-semibold">All agents</h2>
-      <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(14rem,1fr))]">
+      <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(16rem,1fr))]">
         {sorted.map((card) => (
           <AgentCard key={card.agent} card={card} />
         ))}
@@ -57,18 +58,19 @@ function Cards() {
     <div className="flex flex-col gap-6">
       <Working cards={cards.data.filter((c) => c.state === "active")} />
       <Rest cards={cards.data.filter((c) => c.state !== "active")} />
+      <AgentRuns />
     </div>
   );
 }
 
-/** Agents working now on top (larger, glowing); below, every other agent: stuck first, idle ones muted. */
+/** Agents working now on top (larger, glowing); below, every other agent (stuck first), then every run newest first. */
 export function AgentsPage() {
   return (
     <>
       <PageHeader
         icon={PAGE_ICON.Agents}
         title="Agents"
-        description="What each agent is doing now and what it last cost. Pick a model on any card."
+        description="What each agent is doing now, what it cost, and every run newest first. Pick a model on any card."
       />
       <Cards />
     </>

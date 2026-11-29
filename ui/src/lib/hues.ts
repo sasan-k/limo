@@ -26,6 +26,18 @@ export const HUE_TEXT: Record<Hue, string> = {
   8: "text-hue-8-fg",
 };
 
+/** Hue border, for a card drawn in its agent's color. */
+export const HUE_BORDER: Record<Hue, string> = {
+  1: "border-hue-1-border",
+  2: "border-hue-2-border",
+  3: "border-hue-3-border",
+  4: "border-hue-4-border",
+  5: "border-hue-5-border",
+  6: "border-hue-6-border",
+  7: "border-hue-7-border",
+  8: "border-hue-8-border",
+};
+
 /** Solid hue for a card's top bar. */
 export const HUE_SOLID: Record<Hue, string> = {
   1: "bg-hue-1-solid",

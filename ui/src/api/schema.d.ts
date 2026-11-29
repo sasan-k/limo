@@ -73,6 +73,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/agent-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Agent Runs */
+        get: operations["list_agent_runs_api_agent_runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{name}/board": {
         parameters: {
             query?: never;
@@ -1015,6 +1032,42 @@ export interface components {
             /** Message */
             message: string;
         };
+        /**
+         * RecentRun
+         * @description One agent run for the Agents page list: who, on what, what came of it, what it cost.
+         */
+        RecentRun: {
+            /** Id */
+            id: string;
+            /** Project */
+            project: string;
+            /** Agent */
+            agent: string;
+            /** Requirement */
+            requirement: string | null;
+            /** Ticket */
+            ticket: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "failed" | "interrupted";
+            /** Attempt */
+            attempt: number;
+            /** Started At */
+            started_at: string;
+            /** Finished At */
+            finished_at: string | null;
+            /** Result */
+            result: string;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "moved" | "blocked" | "no_change" | "failed" | "running" | "done" | "escalated";
+            /** Cost */
+            cost: string;
+        };
         /** Requirement */
         Requirement: {
             /** Id */
@@ -1391,6 +1444,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentCard"][];
+                };
+            };
+        };
+    };
+    list_agent_runs_api_agent_runs_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecentRun"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

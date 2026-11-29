@@ -32,7 +32,11 @@ export function serveCards(cards: { current: AgentCard[] }, status = 200): void 
   vi.stubGlobal("EventSource", FakeEventSource);
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => new Response(JSON.stringify(cards.current), { status })),
+    vi.fn(async (path: string) =>
+      path.startsWith("/api/agent-runs")
+        ? new Response("[]", { status: 200 })
+        : new Response(JSON.stringify(cards.current), { status }),
+    ),
   );
 }
 

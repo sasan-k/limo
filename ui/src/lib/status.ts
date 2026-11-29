@@ -2,9 +2,11 @@ import {
   Archive,
   Ban,
   Circle,
+  CircleArrowRight,
   CircleCheck,
   CircleDashed,
   CircleHelp,
+  CircleMinus,
   CirclePause,
   CircleX,
   Clock,
@@ -23,7 +25,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-import type { AgentCard, InboxItem, Requirement, Run, ToolCall } from "@/api/types";
+import type { AgentCard, InboxItem, RecentRun, Requirement, Run, ToolCall } from "@/api/types";
 
 /** The six status tones (ui.md › Status badges): what the person should feel about a status. */
 export type Tone = "neutral" | "info" | "progress" | "warning" | "success" | "danger";
@@ -123,6 +125,15 @@ export const STATUS = {
     rejected: FAILED,
     superseded: look("neutral", Archive),
   } as Record<string, Look>,
+  outcome: {
+    moved: look("success", CircleArrowRight),
+    blocked: look("danger", OctagonAlert),
+    no_change: look("warning", CircleMinus),
+    failed: FAILED,
+    running: RUNNING,
+    done: look("neutral", CircleCheck),
+    escalated: look("danger", Hand),
+  } satisfies Record<RecentRun["outcome"], Look>,
   call: {
     ok: DONE,
     error: FAILED,

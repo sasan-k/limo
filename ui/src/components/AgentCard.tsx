@@ -11,7 +11,7 @@ import {
   formatTokensShort,
   formatUsd,
 } from "@/lib/format";
-import { agentHue, HUE_SOFT, HUE_SOFT_ON_HOVER } from "@/lib/hues";
+import { agentHue, HUE_BORDER, HUE_SOFT, HUE_SOLID, HUE_TEXT } from "@/lib/hues";
 import { AgentIcon } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 
@@ -34,27 +34,19 @@ function Fact(props: { icon: LucideIcon; label: string; value: string; title?: s
 
 function Header({ card, working }: { card: AgentCardData; working: boolean }) {
   const hue = agentHue(card.agent);
-  const tile =
-    card.state === "idle" ? `bg-muted text-muted-foreground ${HUE_SOFT_ON_HOVER[hue]}` : HUE_SOFT[hue];
   return (
-    <header className="flex items-start gap-2.5">
+    <header className={cn("flex items-start gap-3", working ? "p-4" : "p-3", HUE_SOFT[hue])}>
       <span
         className={cn(
-          "grid shrink-0 place-items-center rounded-sm transition-colors",
-          working ? "size-10" : "size-8",
-          tile,
+          "grid shrink-0 place-items-center rounded-md text-white shadow-sm",
+          working ? "size-12" : "size-10",
+          HUE_SOLID[hue],
         )}
       >
-        <AgentIcon agent={card.agent} className={working ? "size-5" : "size-4"} />
+        <AgentIcon agent={card.agent} className={working ? "size-6" : "size-5"} />
       </span>
       <div className="flex min-w-0 flex-1 flex-col">
-        <h3
-          className={cn(
-            "leading-5 font-semibold capitalize",
-            working ? "text-base" : "text-sm",
-            card.state === "idle" && "text-muted-foreground group-hover:text-foreground",
-          )}
-        >
+        <h3 className={cn("leading-6 font-semibold capitalize", working ? "text-xl" : "text-lg")}>
           {card.agent}
         </h3>
         <ModelPicker agent={card.agent} model={card.model} />
@@ -84,14 +76,8 @@ function runFacts(
 function Facts({ card }: { card: AgentCardData }) {
   const run = runFacts(card.last_run);
   return (
-    <dl
-      className={cn(
-        "grid grid-cols-2 gap-x-3 gap-y-1.5 border-t border-border pt-2.5",
-        card.state === "idle" && "text-muted-foreground group-hover:text-foreground",
-      )}
-    >
+    <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5">
       <Fact icon={Ticket} label="ticket" value={card.ticket ?? card.requirement ?? "—"} />
-      <Fact icon={Coins} label="cost" value={formatUsd(card.cost)} />
       <Fact icon={Zap} label="last run" value={run.tokens[0]} title={run.tokens[1]} />
       <Fact icon={Timer} label="duration" value={run.duration[0]} />
       <Fact icon={RotateCcw} label="tries" value={run.tries[0]} />
@@ -100,23 +86,41 @@ function Facts({ card }: { card: AgentCardData }) {
   );
 }
 
-/** One agent: icon tile, name, model picker and state, then its work, cost and last run as icon facts.
- * Working cards are larger and glow; idle ones recede (gray tile, muted surface) until hovered (REQ-39). */
+/** The agent's spend on its current ticket, as the card's big number. */
+function Cost({ card }: { card: AgentCardData }) {
+  const hue = agentHue(card.agent);
+  return (
+    <div title={`cost: ${formatUsd(card.cost)}`} className="flex items-baseline gap-1.5">
+      <Coins aria-hidden className={cn("size-4 self-center", HUE_TEXT[hue])} />
+      <span className="sr-only">cost</span>
+      <span data-field="cost" className="font-mono text-2xl font-light tabular-nums">
+        {formatUsd(card.cost)}
+      </span>
+    </div>
+  );
+}
+
+/** One agent in its own hue: a tinted header (solid icon tile, name, model picker, state), its cost as a big
+ * number, then its work and last run as icon facts. Working cards are larger and glow; stuck ones turn red. */
 export function AgentCard({ card, working = false }: { card: AgentCardData; working?: boolean }) {
+  const hue = agentHue(card.agent);
   return (
     <section
       data-testid={`agent-card-${card.agent}`}
       data-state={card.state}
       aria-label={`agent ${card.agent}`}
       className={cn(
-        "group text-card-foreground flex flex-col gap-3 rounded-md border shadow-xs transition-colors",
-        working ? "bg-card glow-active border-tone-info-solid gap-4 p-4" : "p-3",
-        card.state === "idle" && "bg-muted border-border hover:bg-card shadow-none hover:shadow-sm",
-        card.state === "stuck" && "bg-tone-danger-bg border-tone-danger-solid",
+        "group bg-card text-card-foreground flex flex-col overflow-hidden rounded-lg border-2 shadow-sm transition-shadow hover:shadow-md",
+        HUE_BORDER[hue],
+        working && "glow-active border-tone-info-solid",
+        card.state === "stuck" && "border-tone-danger-solid",
       )}
     >
       <Header card={card} working={working} />
-      <Facts card={card} />
+      <div className={cn("flex flex-col gap-3", working ? "p-4" : "p-3")}>
+        <Cost card={card} />
+        <Facts card={card} />
+      </div>
     </section>
   );
 }

@@ -2,6 +2,7 @@ import type { components } from "./schema";
 
 export type Agent = components["schemas"]["Agent"];
 export type AgentCard = components["schemas"]["AgentCard"];
+export type RecentRun = components["schemas"]["RecentRun"];
 export type LastRun = components["schemas"]["LastRun"];
 export type CostTotals = components["schemas"]["CostTotals"];
 export type RequirementCost = components["schemas"]["RequirementCost"];
