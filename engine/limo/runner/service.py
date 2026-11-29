@@ -143,6 +143,7 @@ class RunnerService:
 
     def inbox(self) -> list[InboxItem]:
         items = [InboxItem(**hold.model_dump(), link=None) for hold in self._inbox.list()]
+        items += self._approval_items()
         for e in self._incidents.escalations():
             project = self._projects.get_by_name(e.project)
             issue = None
@@ -161,6 +162,23 @@ class RunnerService:
                 )
             )
         return sorted(items, key=lambda item: item.created_at)
+
+    def _approval_items(self) -> list[InboxItem]:
+        """One Inbox item per ticket awaiting approval; its id is the held run's id."""
+        return [
+            InboxItem(
+                id=a.run_id,
+                project=a.project,
+                feature=a.feature,
+                ticket=a.ticket,
+                kind="approval",
+                reason=f"{a.stage} finished (attempt {a.attempt}); approve or reject",
+                created_at=a.created_at,
+                stage=a.stage,
+                run_id=a.run_id,
+            )
+            for a in self._approvals.pending_all()
+        ]
 
     def continue_item(self, item_id: str, response: str | None) -> StepResult:
         if self._inbox.has(item_id):

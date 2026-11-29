@@ -113,7 +113,8 @@ def test_ft_202_3_reject_reruns_the_stage_with_the_note(
     pending = approval(client).json()
     assert pending["stage"] == "build"
     assert pending["attempt"] == 2
-    assert not any(i["ticket"] == "TKT-1" for i in client.get("/api/inbox").json())
+    inbox = [i for i in client.get("/api/inbox").json() if i["ticket"] == "TKT-1"]
+    assert [(i["kind"], i["stage"]) for i in inbox] == [("approval", "build")]
     assert client.get("/api/projects/shop/features/cart/incidents").json() == []
 
 
