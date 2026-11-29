@@ -174,3 +174,35 @@ def test_ft_5_10_same_ticket_in_two_projects_keeps_state_apart(
     assert r.json()["run"]["project"] == "blog"
     assert r.json()["run"]["agent"] == "plan"
     assert r.json()["run"]["ticket"] == "TKT-1"
+
+
+def test_ft_5_11_step_plans_the_picked_ticket_first(
+    client: TestClient, settings: Settings, tmp_path: Path
+) -> None:
+    """FT-5.11 with TKT-3 picked next, step plans TKT-3 before TKT-1; the pick holds while TKT-3 is
+    being planned and is used up once TKT-3 leaves todo."""
+    add_cart_project(client, tmp_path)
+    assert client.put("/api/projects/shop/board/next", json={"ticket": "TKT-3"}).status_code == 200
+    r = post_step(client)
+    assert r.status_code == 200
+    assert r.json()["run"]["agent"] == "plan"
+    assert r.json()["run"]["ticket"] == "TKT-3"
+    assert client.get("/api/projects/shop/board").json()["next"] == "TKT-3"
+    wait_for_run(client, r.json()["run"]["id"])
+    set_status(settings, "shop", "TKT-3", "planned")
+    post_step(client)
+    set_status(settings, "shop", "TKT-3", "todo")
+    assert client.get("/api/projects/shop/board").json()["next"] is None
+
+
+def test_ft_5_12_in_flight_ticket_goes_before_the_pick(
+    client: TestClient, settings: Settings, tmp_path: Path
+) -> None:
+    """FT-5.12 a planned ticket is built before the picked todo ticket is planned; the pick stays."""
+    add_cart_project(client, tmp_path)
+    assert client.put("/api/projects/shop/board/next", json={"ticket": "TKT-3"}).status_code == 200
+    set_status(settings, "shop", "TKT-1", "planned")
+    r = post_step(client)
+    assert r.json()["run"]["agent"] == "build"
+    assert r.json()["run"]["ticket"] == "TKT-1"
+    assert client.get("/api/projects/shop/board").json()["next"] == "TKT-3"

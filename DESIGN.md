@@ -13,7 +13,7 @@ Diagrams: [ARCHITECTURE.md](ARCHITECTURE.md) — update it with any change here.
 
 ## Tasks per agent
 **0. Architecture**
-1. Turn an existing codebase into the snapshot (`context/` + initial ADRs)
+1. Turn an existing codebase into the snapshot (`context/`, decisions as rules + ADR records)
 2. Create snapshot for a new project from requirements/NFRs/chosen stack
 3. Scan code and fix gaps/drift in the snapshot
 
@@ -28,7 +28,7 @@ Diagrams: [ARCHITECTURE.md](ARCHITECTURE.md) — update it with any change here.
 **2. Plan** (per ticket)
 1. Read snapshot on demand, navigate code
 2. Write design: where, contracts, data, decisions
-3. Write proposed ADRs for every new decision, incl. the ticket's `nfr.md` rows still `pending`
+3. Every new decision (incl. the ticket's `nfr.md` rows still `pending`): a rule line in Doc updates + a proposed ADR record
 4. Define functional tests (≥1 per scenario)
 5. Write ordered steps, each with a verify command
 6. Write context pack: exact files the builder may read
@@ -56,7 +56,7 @@ Diagrams: [ARCHITECTURE.md](ARCHITECTURE.md) — update it with any change here.
 - **IDs + traceability:** `REQ-n → SC-n.m → TKT-n → FT/STEP`. Checked by script.
 - **Never guess:** ambiguity → `questions.md`, skip or stop.
 - **Single source of truth:** each fact lives in one file; others link.
-- **Snapshot = now, ADR = why.** Snapshot links ADRs, never repeats reasoning.
+- **Agents read only *what*:** every decision is a rule line in the snapshot. ADRs (`context/adr/ADR-n.md`) record the *why* for humans only; no agent ever reads them (tools refuse `context/adr/`), the snapshot never links them.
 - **Point, don't copy:** docs reference code paths instead of duplicating code.
 - **Scripts over models** for anything mechanical (checks, status flips, ordering).
 - **BDD scenarios:** concrete examples; `Given` reachable via production actions; `Then` observable externally; one behavior each; glossary terms only.
@@ -77,12 +77,10 @@ Diagrams: [ARCHITECTURE.md](ARCHITECTURE.md) — update it with any change here.
 | Verify | enforces: quality gates (tools) + review of the diff against a fixed, rule-cited checklist |
 | Close | learns: new conventions found via review → code-rules.md |
 
-## ADR layering (on-demand reads)
-- L1: `context/adr/INDEX.md` — one line per ADR + `scope:` tags (fixed vocabulary). Always read.
-- L2: top of `ADR-n.md` — Decision, Why, Rules (must/must-not). Read when scope matches ticket.
-- L3: bottom of `ADR-n.md` — context, alternatives, examples. Read only to apply a pattern or resolve a conflict.
-- Plan records reads: `adr_read: [ADR-4:L2, ADR-7:L3]`.
-- Status: proposed (Plan) → accepted/rejected (Close). Never edit accepted ADRs; supersede.
+## ADRs (records for humans, 2026-11-27)
+- One file per decision: status, scope, source, `rule:` (the snapshot line agents follow), Decision, Why, Alternatives. No index.
+- Written by Architecture (accepted) and Plan (proposed, with the rule as a Doc update); Close flips status via `fx adr`.
+- No agent reads them; the Architecture page shows them with their status and history.
 
 ## Token budget rules
 1. **Plan navigation:** follow `layout.md` paths; read budget (max files); grep + line ranges over whole files; log files read.
@@ -114,7 +112,7 @@ install.sh
 ```
 context/
   INDEX.md  stack.md  layout.md  api.md  code-rules.md  security.md  performance.md  data.md  testing.md  glossary.md  questions.md
-  adr/INDEX.md  adr/ADR-n.md
+  adr/ADR-n.md   (human-only records)
 work/
   requirements/RQ-n/  request.md  reqs.md  scenarios/*.feature  nfr.md  questions.md  map.yaml
   plans/TKT-n.md
@@ -152,9 +150,14 @@ An FT covers `SC-n` and/or `OP-n:<category>`.
 - **Gates step:** Build gets up to 3 fix rounds in the final gates step; each round fixes everything one gate run reports (lines the ticket changed only); other steps keep one fix attempt.
 - **Partial reruns:** a revision whose earlier steps passed sets `run: from-STEP-n`; Build starts there.
 - **Review status:** Close sets `review` (docs ship in the same MR/PR); runner sets `done` on merge. Changes requested → runner writes `reports/TKT-n-review-<k>.md`, ticket → `todo`; Plan decides: **fix pass** if every comment fits context-pack files with no contract/data/matrix change (appends `## Fix <k>`, `run: fix-<k>`, build_tries=0) else **re-plan** (plan_tries +1). Dependents wait; others continue.
-- **Cost:** every agent run logs tokens (input, output, cache read/write) × a configurable price table → $. Totals per agent, per ticket, per agent×ticket, overall. Agent cards show the $ of the current ticket for that agent.
+- **Cost:** every agent run logs tokens (input, output, cache read/write) × a configurable price table → $. Totals per agent, per ticket, per agent×ticket, per requirement document (its spec runs + every run on its tickets, with the document's status), overall; the Cost page filters all of them by requirement and agent. The sidebar shows the total of all projects. Agent cards show the $ of the current ticket for that agent.
+- **Home page:** opens first; the chosen project at a glance: tickets by stage (to do, in progress, in review, done, blocked), requirements with done tickets and cost, what waits in the inbox, agent activity and cost per agent. Live like every page; reads existing endpoints only.
 - **Runner switch:** UI button turns the runner on/off; starts off. The runner only moves tickets (plan → build → verify → close → ship); it never starts architecture or spec. Turning off lets the active run finish.
 - **Requirements, not features (2026-11-27):** no feature concept; one board per project. The Plan page's intake takes only a body and saves `work/requirements/RQ-n/request.md` (status `new`; editable/deletable while new). **Create tickets** runs spec on one document. Status: `new → specifying → questions | ticketed | failed (Retry) → done` (all its tickets done/abandoned). Open questions become inbox items; answering the last one resumes spec. The Plan page shows each spec run's preloaded files, on-demand reads, tokens and cost. `work/` stays local in the workspace (`.git/info/exclude`), never committed, and a restart reset never touches it; only code + `context/` ship in merge requests.
+- **Plan next by drag (2026-11-28):** dragging a ready todo ticket onto the board's Planned column picks it to plan next (one pick per project; card shows "next to plan"; dragging it back to todo clears it). Its status stays `todo`. On the next step, if no ticket is in flight, the runner plans the picked ticket instead of the first ready one, through the normal branch + plan path, and clears the pick. A ticket past todo or waiting on dependencies is refused (409). The drop never starts a run.
+- **Architecture page (2026-11-27):** three buttons (Init existing · Init new, asks for the stack if missing · Refresh), disabled while any run is active; architecture never runs otherwise. `context/` lives in the target repo: an architecture run commits its changes and pushes straight to the default branch, no approval. The page lists `context/` files (snapshot · rules · ADRs with status · questions), shows each rendered, and its git history (date, author run: architecture / Plan / Close TKT-n, message) with a diff per version; plus each run's log like spec's (preloaded files, on-demand reads, tokens, cost) and its `fixed:` report. An architecture run starts with every `context/` snapshot file already in its prompt (INDEX.md first), never `context/adr/`. A run is refused while another run is active, while ticket work is uncommitted in the workspace, or while earlier context commits are unpushed (a failed push shows **Push again**). Open `context/questions.md` items show on the page; sending them to the inbox is still to do.
+- **Manual mode (2026-11-28):** one per-project switch, Auto (default) / Manual. In Manual, after every stage (plan, build, verify, close) the ticket waits in `awaiting approval`; the runner skips it and the inbox + ticket show **Approve** (next stage) / **Reject + note** (reruns the same stage with the note; counts toward its retry limit). Merge approval is unchanged.
+- **Pipeline view (2026-11-28):** a `ticket_events` table records every status change (ticket, from, to, at, actor: runner/human/resolver, run id, note). Ticket detail shows a pipeline strip built from events + runs: stages in order, retries and resolver runs branching off their stage, approvals as their own nodes (auto or human), then MR → merged. Clicking a node opens a drawer: log, preloaded/on-demand reads, tokens, cost, report, diff, approver and time. A **Pipelines** page lists every ticket's pipeline newest first (ticket, status, one dot per stage, duration, cost); a row opens the same strip.
 - **Budgets:** every ticket and every agent (per ticket) has a USD budget from configurable defaults. Reaching one stops work on the ticket and lists it in the inbox (no resolver); the user raises it and presses Continue.
 - **Inbox Continue:** on an escalated ticket the user can type a response in Limo; it is posted on the issue and the resolver runs (not counted toward the limit). Issues carry status label `limo:<status>`.
 - **Human only when really needed:** escalation = issue label `factory:needs-human` + diagnosis comment; runner continues other ready tickets.

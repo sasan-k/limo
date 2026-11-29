@@ -68,8 +68,8 @@ class GitOps:
         if pushed.code != 0:
             raise GitError(pushed.stderr)
 
-    def file_versions(self, cwd: Path, path: str, limit: int) -> list[FileVersion]:
-        result = self._git(cwd, "log", f"-n{limit}", "--format=%H%x09%cI%x09%s", "--", path)
+    def file_versions(self, cwd: Path, path: str, limit: int, ref: str = "HEAD") -> list[FileVersion]:
+        result = self._git(cwd, "log", f"-n{limit}", "--format=%H%x09%cI%x09%s", ref, "--", path)
         if result.code != 0:
             raise GitError(result.stderr)
         versions: list[FileVersion] = []
@@ -88,3 +88,74 @@ class GitOps:
         restored = self._git(cwd, "checkout", version, "--", path)
         if restored.code != 0:
             raise GitError(restored.stderr)
+
+    # ---------- the default branch, for architecture runs ----------
+    def dirty_paths(self, workspace: Path) -> list[str]:
+        """Uncommitted changes outside work/ (a ticket's work in progress)."""
+        result = self._git(workspace, "status", "--porcelain", "--", ".", ":(exclude)work")
+        if result.code != 0:
+            raise GitError(result.stderr)
+        return [line[3:] for line in result.stdout.splitlines() if line.strip()]
+
+    def fetch(self, workspace: Path) -> None:
+        fetched = self._git(workspace, "fetch", "origin")
+        if fetched.code != 0:
+            raise GitError(fetched.stderr)
+
+    def ahead(self, workspace: Path, branch: str) -> int:
+        """Local commits on `branch` not yet on origin."""
+        result = self._git(workspace, "rev-list", "--count", f"origin/{branch}..{branch}")
+        return int(result.stdout.strip()) if result.code == 0 and result.stdout.strip() else 0
+
+    def checkout_latest(self, workspace: Path, branch: str) -> None:
+        """Check out `branch` at origin's tip (left as is on a repo with no commits yet)."""
+        self.fetch(workspace)
+        if not self._has_ref(workspace, f"refs/remotes/origin/{branch}"):
+            return
+        checkout = self._git(workspace, "checkout", "-B", branch, f"origin/{branch}")
+        if checkout.code != 0:
+            raise GitError(checkout.stderr)
+
+    def commit_dir(self, workspace: Path, path: str, message: str) -> bool:
+        """Commit every change under `path` only; False when there was nothing to commit."""
+        tracked = self._git(workspace, "ls-files", "--", path).stdout.strip()
+        if not (workspace / path).exists() and not tracked:
+            return False
+        added = self._git(workspace, "add", "-A", "--", path)
+        if added.code != 0:
+            raise GitError(added.stderr)
+        if self._git(workspace, "diff", "--cached", "--quiet").code == 0:
+            return False
+        committed = self._git(workspace, *IDENTITY, "commit", "-m", message)
+        if committed.code != 0:
+            raise GitError(committed.stderr or committed.stdout)
+        return True
+
+    def push_latest(self, workspace: Path, branch: str) -> None:
+        """Replay local commits of `branch` on origin's tip and push them."""
+        self.fetch(workspace)
+        if self._has_ref(workspace, f"refs/remotes/origin/{branch}"):
+            rebased = self._git(workspace, *IDENTITY, "rebase", f"origin/{branch}", branch)
+            if rebased.code != 0:
+                self._git(workspace, "rebase", "--abort")
+                raise GitError(rebased.stderr or rebased.stdout)
+        pushed = self._git(workspace, "push", "-u", "origin", branch)
+        if pushed.code != 0:
+            raise GitError(pushed.stderr)
+
+    def tree_files(self, workspace: Path, ref: str, path: str) -> list[str]:
+        result = self._git(workspace, "ls-tree", "-r", "--name-only", ref, "--", path)
+        if result.code != 0:
+            raise GitError(result.stderr)
+        return result.stdout.splitlines()
+
+    def show_file(self, workspace: Path, ref: str, path: str) -> str | None:
+        result = self._git(workspace, "show", f"{ref}:{path}")
+        return result.stdout if result.code == 0 else None
+
+    def file_diff(self, workspace: Path, version: str, path: str) -> str:
+        """What one commit changed in `path`."""
+        result = self._git(workspace, "show", "--format=", "--no-color", version, "--", path)
+        if result.code != 0:
+            raise GitError(result.stderr)
+        return result.stdout

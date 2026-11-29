@@ -5,7 +5,7 @@ scenarios: [SC-<n>, …]
 scope: [<tags>]
 revision: <0 = first plan; n = after nth escalation>
 run: <all | from-STEP-<n> | fix-<k>>  # which steps Build runs
-read: [<every file read while planning, e.g. context/api.md, ADR-4:L2, src/orders/OrderService.ts:10-60>]
+read: [<every file read while planning, e.g. context/api.md, src/orders/OrderService.ts:10-60>]
 ---
 # TKT-<n>: <title>
 
@@ -15,7 +15,7 @@ read: [<every file read while planning, e.g. context/api.md, ADR-4:L2, src/order
 - reuse: <existing helpers/base classes/patterns used, with paths — or none found (searched <where>)>
 - contracts: <new/changed endpoints, messages, schemas — exact shapes>
 - data: <new/changed tables/fields/indexes, migration name>
-- decisions: <follows ADR-n …> · <new: ADR-m proposed — one line>
+- decisions: <new: ADR-m proposed — one line — or none>
 
 ## Quality
 <!-- Every line answered: how it's handled, or `n/a: <reason>`. Rules: context/security.md, context/performance.md -->
@@ -75,7 +75,6 @@ read: [<every file read while planning, e.g. context/api.md, ADR-4:L2, src/order
 - context/glossary.md: <terms or none>
 - context/code-rules.md: <new convention or none>
 - adr: <ADR-m proposed: title — or none>
-- adr/INDEX.md: <line to add — or none>
 
 ## Fix <k>
 <!-- Fix pass only: appended after review report TKT-n-review-<k>.md. Context-pack files only. -->

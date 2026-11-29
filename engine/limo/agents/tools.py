@@ -13,6 +13,8 @@ MAX_MATCHES = 50
 MAX_LINE = 200  # chars per grep match line; results stay in the agent's context every later turn
 MAX_WRITE = 1_000_000
 MAX_STDERR = 2_000
+# Records for humans that no agent ever reads (decisions live as rules in the snapshot); writes are allowed.
+NEVER_READ = ("context/adr/",)
 
 
 def _tool(name: str, description: str, properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
@@ -58,19 +60,24 @@ class AccessScope:
     """Paths (workspace-relative; a trailing `/` means the whole directory) an agent may read and write,
     and the commands it may run. Enforced by the tools, not just asked for in the prompt."""
 
-    read: tuple[str, ...]
+    read: tuple[str, ...] | None  # None: the whole workspace
     write: tuple[str, ...]
-    commands: tuple[str, ...]
+    commands: tuple[str, ...] | None  # None: any command
 
     def can_read(self, rel: str) -> bool:
-        return _under(rel, self.read)
+        return self.read is None or _under(rel, self.read)
 
     def can_write(self, rel: str) -> bool:
         return _under(rel, self.write)
 
+    def can_run(self, command: str) -> bool:
+        return self.commands is None or command in self.commands
+
     def can_list(self, rel: str) -> bool:
         """A readable dir, or a parent of one (so the agent can find its way down)."""
-        return self.can_read(rel) or any(p.startswith(f"{rel.rstrip('/')}/") for p in self.read if rel != ".")
+        if self.can_read(rel):
+            return True
+        return any(p.startswith(f"{rel.rstrip('/')}/") for p in self.read or () if rel != ".")
 
 
 def _under(rel: str, prefixes: tuple[str, ...]) -> bool:
@@ -92,6 +99,12 @@ class ToolOutcome:
     text: str
     status: Literal["ok", "error", "rejected"]
     target: str
+
+
+def _never_read(rel: str) -> ToolOutcome | None:
+    if _under(rel, NEVER_READ):
+        return ToolOutcome(f"read not allowed: {rel} (ADRs are records for humans)", "rejected", rel)
+    return None
 
 
 class _InvalidInput(Exception):
@@ -135,7 +148,7 @@ def _rel(ctx: ToolContext, path: Path) -> str:
 
 
 def _out_of_scope(scope: AccessScope, rel: str, what: str) -> ToolOutcome:
-    allowed = scope.write if what == "write" else scope.read
+    allowed = scope.write if what == "write" else scope.read or ()
     return ToolOutcome(f"{what} not allowed: {rel} (allowed: {', '.join(allowed)})", "rejected", rel)
 
 
@@ -179,6 +192,8 @@ class ToolBox:
         path = _confine(ctx.workspace, rel)
         if path is None:
             return _outside(rel, "outside workspace")
+        if (hidden := _never_read(_rel(ctx, path))) is not None:
+            return hidden
         if ctx.readable is not None and rel not in ctx.readable:
             return ToolOutcome(f"not in context pack: {rel}", "rejected", rel)
         if ctx.scope is not None and not ctx.scope.can_read(_rel(ctx, path)):
@@ -213,6 +228,8 @@ class ToolBox:
             return _outside(rel, "outside workspace")
         if ctx.scope is not None and not ctx.scope.can_read(_rel(ctx, root)):
             return _out_of_scope(ctx.scope, rel, "grep")
+        if (hidden := _never_read(_rel(ctx, root))) is not None:
+            return hidden
         try:
             regex = re.compile(pattern)
         except re.error as e:
@@ -221,7 +238,11 @@ class ToolBox:
         files = [root] if root.is_file() else sorted(root.rglob("*"))
         matches: list[str] = []
         for file in files:
-            if file.is_file() and ".git" not in file.relative_to(base).parts:
+            if (
+                file.is_file()
+                and ".git" not in file.relative_to(base).parts
+                and not _never_read(_rel(ctx, file))
+            ):
                 matches.extend(_grep_lines(file, base, regex))
         shown = matches[:MAX_MATCHES]
         if len(matches) > MAX_MATCHES:
@@ -256,8 +277,8 @@ class ToolBox:
         if not isinstance(argv, list) or not all(isinstance(a, str) for a in argv):
             raise _InvalidInput("argv required")
         target = " ".join(argv)
-        if ctx.scope is not None and (not argv or argv[0] not in ctx.scope.commands):
-            allowed = ", ".join(ctx.scope.commands)
+        if ctx.scope is not None and (not argv or not ctx.scope.can_run(argv[0])):
+            allowed = ", ".join(ctx.scope.commands or ())
             return ToolOutcome(f"command not allowed: {target} (allowed: {allowed})", "rejected", target)
         try:
             result = self._executor.run(argv, ctx.workspace, self._timeout_s, env=ctx.env)

@@ -84,13 +84,16 @@ def make_skills_repo(root: Path) -> Path:
     return app / "skills"
 
 
-def add_cart_project(client: TestClient, root: Path, name: str = "shop") -> None:
-    """Add project `name` whose repo has src/cart.py, src/payment.py, CLAUDE.md, the feature cart map and the
-    TKT-1 and TKT-3 plans."""
+def add_cart_project(
+    client: TestClient, root: Path, name: str = "shop", extra: dict[str, str] | None = None
+) -> None:
+    """Add project `name` whose repo has src/cart.py, src/payment.py, CLAUDE.md, the feature cart map, the
+    TKT-1 and TKT-3 plans, and any `extra` files."""
     url = make_git_repo(
         root,
         name,
         {
+            **(extra or {}),
             "src/cart.py": "def total() -> int:\n    return 0\n",
             "src/payment.py": "SECRET = 1\n",
             "CLAUDE.md": "secret house rules\n",

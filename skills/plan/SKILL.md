@@ -10,11 +10,10 @@ You are the only stage that designs. Build follows your plan literally and reads
 ## Input (in this order, stop when you have enough)
 1. `fx tickets work` names this ticket's requirement RQ-n → `work/requirements/RQ-n/map.yaml` (this ticket),
    its scenarios in `work/requirements/RQ-n/scenarios/`, and the `nfr.md` rows its scope touches
-2. Always: `context/INDEX.md`, `code-rules.md`, `security.md`, `performance.md`, `testing.md`, `adr/INDEX.md`
+2. Always: `context/INDEX.md`, `code-rules.md`, `security.md`, `performance.md`, `testing.md`
 3. Context files the INDEX routing table names for this ticket's scope
-4. ADR L2 for every ADR whose scope matches; L3 only to apply its pattern or resolve a conflict
-5. Plans of `depends_on` tickets — Design section only
-6. Code: reference files from layout.md first; grep + line ranges; ≤ 15 code files
+4. Plans of `depends_on` tickets — Design section only
+5. Code: reference files from layout.md first; grep + line ranges; ≤ 15 code files
 Revision (plan exists): read latest `work/reports/TKT-n-verify-*.md`; change only what it requires; `revision` +1.
   Steps before the first changed step passed and are untouched → set `run: from-STEP-n` (n = first changed step); else `run: all`.
 Review (`work/reports/TKT-n-review-<k>.md` newer than the plan):
@@ -25,15 +24,16 @@ Review (`work/reports/TKT-n-review-<k>.md` newer than the plan):
   know where to look. Every tool result stays in your context for every later turn.
 
 ## Output
-`work/plans/TKT-n.md` from `templates/plan.md` (this skill dir). Proposed ADRs → `context/adr/ADR-n.md` + L1 line.
-You write the ADRs: one per new decision this ticket needs, including every `nfr.md` row it touches whose
-ADR column is `pending` (set the ADR id in that row). Status `proposed`; Close accepts it.
+`work/plans/TKT-n.md` from `templates/plan.md` (this skill dir).
+New decision (pattern, lib, protocol, data ownership, or an `nfr.md` row it touches whose ADR column is `pending`):
+1. its *what* as a rule line in Doc updates for the snapshot file it belongs in — that is what agents follow;
+2. a record for humans: `context/adr/ADR-n.md` from `read_ref adr.md` (next n: `list_files context/adr`),
+   status `proposed`; set the id in the `nfr.md` row. Close accepts it. You cannot read ADRs; never try.
 
 ## Rules — design
-- Follow code-rules.md and accepted ADRs. Conflict → write a question, set ticket `blocked`, stop.
+- Follow the rules in `context/`. Conflict → write a question, set ticket `blocked`, stop.
 - Reuse first: grep shared paths for existing helpers before designing new code; record what you searched.
 - One responsibility per new class/module. No speculative abstractions or interfaces.
-- New decision (pattern, lib, protocol, data ownership) → ADR `proposed`. Otherwise no ADR.
 - Quality: answer every Security and Performance line; `n/a: <reason>` only if truly not applicable.
 
 ## Rules — tests

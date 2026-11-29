@@ -2,7 +2,7 @@
 <!-- Read when adding/changing endpoints, SSE events, or contracts. ≤ 60 lines. -->
 
 ## Style
-- protocol: REST + JSON under `/api`; live updates over SSE at `/api/events` (ADR-2)
+- protocol: REST + JSON under `/api`; live updates over SSE at `/api/events`
 - contract source of truth: FastAPI-generated OpenAPI at `/api/openapi.json`; UI types generated from it
 - versioning: none (single local client shipped together); breaking change = update UI in the same ticket
 
@@ -24,17 +24,17 @@
 - status mapping: validation→422, not found→404, conflict / wrong state→409, external failure (Claude/host)→502
 
 ## Auth
-- none in v1: engine binds to 127.0.0.1 only (ADR-7)
+- none in v1: engine binds to 127.0.0.1 only
 
 ## External APIs (outbound)
-- Claude: local `claude -p` (default, ADR-14) or Messages API via anthropic SDK (backend `api`, ADR-6)
+- Claude: local `claude -p` (default) or Messages API via anthropic SDK (backend `api`)
 - inbound from agents: `POST /mcp/runs/{run_id}` JSON-RPC (MCP `initialize`, `tools/list`, `tools/call`, `ping`), Bearer run token; not in OpenAPI
 - GitLab REST v4 / GitHub REST via `hosts/` adapters (httpx); tokens from config
 
 ## Reference implementations
 - endpoint: `engine/limo/api/projects_routes.py`; error mapping: `engine/limo/api/errors.py`
 - agents: `engine/limo/api/agents_routes.py` (`GET /api/agents`, `PUT /api/agents/{name}/model`)
-- cost: `engine/limo/api/cost_routes.py` (`PUT/GET /api/prices`, `GET /api/projects/{name}/costs`)
+- cost: `engine/limo/api/cost_routes.py` (`PUT/GET /api/prices`, `GET /api/projects/{name}/costs` incl. `per_requirement` + each row's `requirement`, `GET /api/costs/total` = all projects)
 - runner: `engine/limo/api/runner_routes.py` (`POST …/features/{feature}/step` → reason started|run_active|no_ready_ticket|shipped; `POST …/features/{feature}/poll` → merged, changes_requested)
 - budgets: `engine/limo/api/budget_routes.py` (`GET/PUT /api/budgets/defaults`, `GET/PUT /api/projects/{name}/features/{feature}/tickets/{ticket}/budget`)
 - inbox: `engine/limo/api/inbox_routes.py` (`GET /api/inbox` → items `kind` budget|escalation with `link`; `POST /api/inbox/{id}/continue` body `{"response"}` required for escalations → runner step; 422 `response_required`)
@@ -43,6 +43,7 @@
 - runs: `engine/limo/api/runs_routes.py` (`POST /api/projects/{name}/runs`, `GET /api/runs/{id}`, `GET /api/runs/{id}/tool-calls`)
 - prompts: `engine/limo/api/prompts_routes.py` (`GET /api/agents/{name}/files`; `GET|PUT …/file?path=`; `GET …/history?path=`; `POST …/rollback?path=`; 409 `version_conflict`|`git_failed`)
 - runner switch: `engine/limo/api/switch_routes.py` (`GET/PUT /api/runner` `{"enabled"}`; in memory, off at start; loop in `engine/limo/runner/loop.py`)
-- board: `engine/limo/api/board_routes.py` (`GET /api/projects/{name}/board` → statuses + features (`work/*/map.yaml`) with tickets from `fx board`; 409 `map_invalid`)
+- board: `engine/limo/api/board_routes.py` (`GET /api/projects/{name}/board` → statuses + every ticket of every `work/requirements/RQ-n/map.yaml` from `fx board` (id, title, requirement, status, scope, scenarios, depends_on, tries); `GET /api/projects/{name}/board/{TKT-n}` → that ticket + its scenarios' Gherkin, `work/plans/TKT-n.md` (or null) and its runs newest first; 404 `ticket_not_found`; 409 `map_invalid`; `PUT /api/projects/{name}/board/next` `{ticket}` → board with `next` set (the ready todo ticket the runner plans next; 404 `ticket_not_found`, 409 `ticket_not_todo` / `ticket_not_ready`); `DELETE …/board/next` clears it)
+- architecture: `engine/limo/api/architecture_routes.py` (`GET /api/projects/{name}/architecture` → branch, `context/` files on `origin/<default>` with group snapshot|rules|decisions|questions + ADR status, latest 5 architecture runs with tool calls, `blocked` reason, `unpushed` count; `POST …/architecture/runs` `{"mode": init-existing|init-new|refresh, "stack"?}` → 202 Run, 409 `architecture_blocked`; `POST …/architecture/push` → overview, 502 `git_failed`; `GET …/architecture/file|history?path=context/…md`, `GET …/architecture/diff?path=&version=<sha>`; 404 `file_not_found`|`version_not_found`)
 - agent cards: `engine/limo/api/cards_routes.py` (`GET /api/agent-cards` → 7 cards in AGENT_NAMES order; state idle|active|stuck)
 - SSE: `engine/limo/api/events.py` (`GET /api/events`; first line `: connected`, `: ping` every `sse_heartbeat_s`); published now: run.started, run.updated, run.finished, cost.updated, incident.opened, prompt.saved via `EventBus` (`limo/events/bus.py`)

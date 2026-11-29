@@ -118,17 +118,28 @@ class UsageRepo:
         tokens = TokenCounts(input=row[0], output=row[1], cache_read=row[2], cache_write=row[3])
         return tokens, row[4]
 
-    def project_rows(self, project_id: str) -> list[tuple[str, str | None, int]]:
+    def project_rows(self, project_id: str) -> list[tuple[str, str | None, str | None, int]]:
+        """(agent, ticket, the run's requirement, cost) per agent, ticket and run requirement."""
         conn = connect(self._db_path)
         try:
             rows = conn.execute(
-                "SELECT agent, ticket, SUM(cost_micros) FROM usage WHERE project_id = ?"
-                " GROUP BY agent, ticket ORDER BY agent, ticket",
+                "SELECT u.agent, u.ticket, r.requirement, SUM(u.cost_micros) FROM usage u"
+                " JOIN runs r ON r.id = u.run_id WHERE u.project_id = ?"
+                " GROUP BY u.agent, u.ticket, r.requirement ORDER BY u.agent, u.ticket",
                 (project_id,),
             ).fetchall()
         finally:
             conn.close()
-        return [(row[0], row[1], row[2]) for row in rows]
+        return [(row[0], row[1], row[2], row[3]) for row in rows]
+
+    def all_spent(self) -> int:
+        """Cost of every recorded call, across all projects."""
+        conn = connect(self._db_path)
+        try:
+            row = conn.execute("SELECT COALESCE(SUM(cost_micros), 0) FROM usage").fetchone()
+        finally:
+            conn.close()
+        return int(row[0])
 
     def ticket_spent(self, project_id: str, ticket: str) -> int:
         conn = connect(self._db_path)

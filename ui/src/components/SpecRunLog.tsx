@@ -1,66 +1,83 @@
 import type { SpecRun, ToolCall } from "@/api/types";
-import { Badge } from "@/components/ui/badge";
-import { formatTime, formatTokens, formatUsd } from "@/lib/format";
+import { ErrorNote } from "@/components/Notice";
+import { RunMeta } from "@/components/RunMeta";
+import { StatusBadge } from "@/components/StatusBadge";
 
-function totalTokens(run: SpecRun["run"]): number {
-  const t = run.tokens;
-  return t ? t.input + t.output + t.cache_read + t.cache_write : 0;
-}
+const TH = "text-muted-foreground py-1.5 pr-3 text-xs font-medium tracking-wide uppercase";
 
 function CallRows({ calls }: { calls: ToolCall[] }) {
   return (
-    <table className="w-full text-left text-sm">
-      <thead className="text-muted-foreground text-xs">
-        <tr>
-          <th className="py-1 pr-3 font-medium">tool</th>
-          <th className="py-1 pr-3 font-medium">target</th>
-          <th className="py-1 pr-3 font-medium">status</th>
-          <th className="py-1 font-medium">result</th>
-        </tr>
-      </thead>
-      <tbody>
-        {calls.map((call, i) => (
-          <tr key={`${call.seq}-${i}`} className="border-t border-border align-top">
-            <td className="py-1 pr-3">{call.name}</td>
-            <td className="py-1 pr-3 font-mono text-xs break-all">{call.target}</td>
-            <td className="py-1 pr-3">{call.status}</td>
-            <td className="text-muted-foreground py-1 text-xs break-all">{call.summary}</td>
+    <div className="overflow-x-auto">
+      <table className="w-full text-left text-sm">
+        <thead>
+          <tr>
+            <th className={TH}>tool</th>
+            <th className={TH}>target</th>
+            <th className={TH}>status</th>
+            <th className={TH}>result</th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {calls.map((call, i) => (
+            <tr key={`${call.seq}-${i}`} className="border-t border-border align-top">
+              <td className="py-1.5 pr-3">{call.name}</td>
+              <td className="py-1.5 pr-3 font-mono text-xs break-all">{call.target}</td>
+              <td className="py-1.5 pr-3">
+                <StatusBadge kind="call" status={call.status} />
+              </td>
+              <td className="text-muted-foreground py-1.5 text-xs break-all">{call.summary}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
-/** One spec run: what was put into its prompt, what it read or ran on demand, and its tokens and cost. */
-export function SpecRunLog({ spec }: { spec: SpecRun }) {
-  const preloads = spec.calls.filter((c) => c.name === "preload");
-  const calls = spec.calls.filter((c) => c.name !== "preload");
-  const { run } = spec;
+function Preloads({ preloads }: { preloads: ToolCall[] }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <h4 className="text-sm font-medium">Loaded into the prompt</h4>
+      <ul
+        aria-label="preloaded files"
+        className="bg-muted flex flex-col gap-0.5 rounded-md px-3 py-2 text-sm"
+      >
+        {preloads.map((p) => (
+          <li key={p.target}>
+            <span className="font-mono text-xs">{p.target}</span>{" "}
+            <span className="text-muted-foreground text-xs">({p.summary})</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function Report({ text }: { text: string }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <h4 className="text-sm font-medium">Report</h4>
+      <pre className="bg-muted max-h-64 overflow-auto rounded-md px-3 py-2 text-xs whitespace-pre-wrap">
+        {text}
+      </pre>
+    </div>
+  );
+}
+
+/** One agent run (spec or architecture): what was put into its prompt, what it read or ran on demand,
+ * its tokens and cost and, when asked for, the report it ended with. */
+export function SpecRunLog(props: { spec: SpecRun; label?: string; report?: boolean }) {
+  const { run, calls: all } = props.spec;
+  const preloads = all.filter((c) => c.name === "preload");
+  const calls = all.filter((c) => c.name !== "preload");
   return (
     <section
-      aria-label={`spec run ${run.id}`}
-      className="flex flex-col gap-3 rounded-lg border border-border p-3"
+      aria-label={`${props.label ?? "spec run"} ${run.id}`}
+      className="flex flex-col gap-3 rounded-md border border-border p-4"
     >
-      <div className="flex flex-wrap items-center gap-3 text-sm">
-        <Badge variant={run.status === "failed" ? "destructive" : "secondary"}>{run.status}</Badge>
-        <span>{formatTime(run.created_at)}</span>
-        <span data-field="tokens">{formatTokens(totalTokens(run))}</span>
-        <span data-field="cost">{formatUsd(run.cost ?? "0")}</span>
-        <span className="text-muted-foreground">{run.model}</span>
-      </div>
-      {run.error && <p className="text-destructive text-sm">{run.error}</p>}
-      <div className="flex flex-col gap-1">
-        <h4 className="text-sm font-medium">Loaded into the prompt</h4>
-        <ul aria-label="preloaded files" className="text-sm">
-          {preloads.map((p) => (
-            <li key={p.target}>
-              <span className="font-mono text-xs">{p.target}</span>{" "}
-              <span className="text-muted-foreground">({p.summary})</span>
-            </li>
-          ))}
-        </ul>
-      </div>
+      <RunMeta run={run} />
+      {run.error && <ErrorNote message={run.error} />}
+      {preloads.length > 0 && <Preloads preloads={preloads} />}
       <div className="flex flex-col gap-1">
         <h4 className="text-sm font-medium">Read and run on demand</h4>
         {calls.length === 0 ? (
@@ -69,6 +86,7 @@ export function SpecRunLog({ spec }: { spec: SpecRun }) {
           <CallRows calls={calls} />
         )}
       </div>
+      {props.report && run.output && <Report text={run.output} />}
     </section>
   );
 }

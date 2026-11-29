@@ -1,10 +1,20 @@
 from dataclasses import dataclass
 
 from limo.common.errors import NotFound
-from limo.cost.models import AgentTicketCost, CostTotals, Price, PriceIn, TokenCounts
+from limo.cost.models import (
+    AgentTicketCost,
+    CostOverall,
+    CostTotals,
+    Price,
+    PriceIn,
+    RequirementCost,
+    TokenCounts,
+)
+from limo.cost.ports import RequirementIndex
 from limo.cost.pricing import PriceMicros, cost_micros, format_usd, to_micros
 from limo.cost.repo import PriceRepo, UsageRepo, UsageRow
 from limo.llm.ports import LlmUsage
+from limo.projects.models import Project
 from limo.projects.repo import ProjectRepo
 
 
@@ -17,7 +27,14 @@ class CallRef:
 
 
 class CostService:
-    def __init__(self, prices: PriceRepo, usage: UsageRepo, projects: ProjectRepo) -> None:
+    def __init__(
+        self,
+        prices: PriceRepo,
+        usage: UsageRepo,
+        projects: ProjectRepo,
+        requirements: RequirementIndex | None = None,
+    ) -> None:
+        self._requirements = requirements
         self._prices = prices
         self._usage = usage
         self._projects = projects
@@ -65,26 +82,57 @@ class CostService:
         tokens, micros = self._usage.run_sum(run_id)
         return tokens, format_usd(micros)
 
+    def overall(self) -> CostOverall:
+        return CostOverall(overall=format_usd(self._usage.all_spent()))
+
     def totals(self, project_name: str) -> CostTotals:
+        """Project cost by agent, ticket, agent on ticket and requirement document; each agent-on-ticket
+        row names its requirement so the UI can filter by requirement and agent."""
         project = self._projects.get_by_name(project_name)
         if project is None:
             raise NotFound("project_not_found", f"project {project_name} not found")
+        ticket_rq = self._requirements.ticket_requirements(project) if self._requirements else {}
         per_agent: dict[str, int] = {}
         per_ticket: dict[str, int] = {}
-        per_pair: list[AgentTicketCost] = []
+        per_rq: dict[str, int] = {}
+        per_pair: dict[tuple[str, str, str | None], int] = {}
         overall = 0
-        for agent, ticket, micros in self._usage.project_rows(project.id):
+        for agent, ticket, run_rq, micros in self._usage.project_rows(project.id):
             key = ticket or "none"
+            requirement = ticket_rq.get(ticket, run_rq) if ticket else run_rq
             per_agent[agent] = per_agent.get(agent, 0) + micros
             per_ticket[key] = per_ticket.get(key, 0) + micros
-            per_pair.append(AgentTicketCost(agent=agent, ticket=key, cost=format_usd(micros)))
+            if requirement:
+                per_rq[requirement] = per_rq.get(requirement, 0) + micros
+            pair = (agent, key, requirement)
+            per_pair[pair] = per_pair.get(pair, 0) + micros
             overall += micros
         return CostTotals(
             per_agent={agent: format_usd(m) for agent, m in per_agent.items()},
             per_ticket={ticket: format_usd(m) for ticket, m in per_ticket.items()},
-            per_agent_ticket=per_pair,
+            per_agent_ticket=[
+                AgentTicketCost(agent=a, ticket=t, requirement=rq, cost=format_usd(m))
+                for (a, t, rq), m in per_pair.items()
+            ],
+            per_requirement=self._per_requirement(project, ticket_rq, per_rq),
             overall=format_usd(overall),
         )
+
+    def _per_requirement(
+        self, project: Project, ticket_rq: dict[str, str], per_rq: dict[str, int]
+    ) -> list[RequirementCost]:
+        if self._requirements is None:
+            return []
+        return [
+            RequirementCost(
+                requirement=info.id,
+                title=info.title,
+                status=info.status,
+                tickets=sorted((t for t, rq in ticket_rq.items() if rq == info.id), key=_id_number),
+                cost=format_usd(per_rq.get(info.id, 0)),
+            )
+            for info in self._requirements.requirements(project)
+        ]
 
     @staticmethod
     def _to_price(model: str, price: PriceMicros | None) -> Price:
@@ -103,3 +151,8 @@ class CostService:
             cache_read=format_usd(price.cache_read),
             cache_write=format_usd(price.cache_write),
         )
+
+
+def _id_number(ticket: str) -> int:
+    digits = ticket.rpartition("-")[2]
+    return int(digits) if digits.isdigit() else 0

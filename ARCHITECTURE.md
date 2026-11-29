@@ -35,10 +35,10 @@ flowchart LR
 
 ```mermaid
 flowchart TB
-    subgraph CTX["context/ — snapshot = now, ADR = why"]
+    subgraph CTX["context/ — snapshot: what agents follow"]
         IDX[INDEX.md · stack · layout · api · data<br/>code-rules · security · performance · testing<br/>glossary · questions]
-        ADR[adr/INDEX.md L1<br/>adr/ADR-n.md L2 top · L3 bottom]
     end
+    ADR[(context/adr/ADR-n.md<br/>why, for humans only<br/>no agent reads)]
     subgraph WORK["work/"]
         RQD[requirements/RQ-n/request.md<br/>from intake]
         REQ[RQ-n/ reqs.md · scenarios/*.feature<br/>nfr.md · questions.md]
@@ -48,13 +48,14 @@ flowchart TB
     end
     CODE[(Target code + tests)]
 
-    Arch[Architecture] -->|writes| CTX
+    Arch[Architecture] -->|writes, commits + pushes<br/>to default branch| CTX
+    Arch -->|writes accepted ADR records| ADR
     Spec[Spec] -->|prompt: request.md,<br/>INDEX.md, glossary| RQD
     Spec -->|writes| REQ & MAP
     Spec -->|writes glossary| IDX
     Plan[Plan] -->|reads on demand| CTX
     Plan -->|writes| PLAN
-    Plan -->|proposed ADRs<br/>incl. pending NFRs| ADR
+    Plan -->|writes proposed ADR record<br/>+ rule as doc update| ADR
     Build[Build] -->|reads only context pack| PLAN
     Build -->|writes| CODE & REP
     Verify[Verify] -->|runs tests, reviews diff| CODE
@@ -102,10 +103,11 @@ stateDiagram-v2
 flowchart LR
     subgraph APP["factory repo = the app (clone and run)"]
         AG[agents/&lt;name&gt;/prompt.md<br/>+ refs/ templates]
-        UI[ui/<br/>agent cards · one ticket board · runner switch<br/>Plan: intake · RQ list · Create tickets · spec log<br/>Architecture · prompt editor<br/>inbox: escalations · budgets · spec questions · cost]
+        UI[ui/ — style guide context/ui.md · Radix Colors<br/>home dashboard · sidebar shell + total cost · project picker · runner switch<br/>agent cards: working now · model picker · one ticket board + ticket details · drag to plan next<br/>Plan: intake · RQ list · Create tickets · spec log<br/>Architecture: 3 run buttons · context/ docs · git history · run log<br/>prompt editor<br/>inbox: escalations · budgets · spec questions<br/>cost: per requirement · filters<br/>pipelines: per-ticket stage strip · node drawer]
         subgraph ENG["engine/ (Python)"]
-            RUN[Runner<br/>dispatch by ticket status · stuck guard<br/>never starts spec/architecture]
+            RUN[Runner<br/>dispatch by ticket status · picked ticket plans next · stuck guard<br/>manual mode: approval after each stage<br/>writes ticket_events<br/>never starts spec/architecture]
             RQS[Requirements<br/>RQ-n status · Create tickets]
+            ARS[Architecture<br/>3 run buttons · push context/<br/>docs · git history]
             RT[Agent runtime<br/>claude -p per run · or Messages API loop]
             MCP[Per-run MCP endpoint<br/>run token · allowlist]
             TOOLS[Tools per agent<br/>allowlist enforced]
@@ -117,6 +119,9 @@ flowchart LR
     UI <-->|REST + SSE| RUN
     UI -->|intake · Create tickets · answers| RQS
     RQS -->|spec run: preloads + scope| RT
+    UI -->|run · push · docs · history| ARS
+    ARS -->|architecture run: preloads snapshot, no ADRs · write context/ only| RT
+    ARS -->|commit + push context/ to default branch| WS
     UI -->|edit, versioned| AG
     RUN -->|stage run| RT
     RUN -->|stuck: incident| RT

@@ -2,7 +2,7 @@
 <!-- Read when adding/changing endpoints, messages, or contracts. ≤ 60 lines. -->
 
 ## Style
-- protocol: <REST+JSON | gRPC | GraphQL | …> (ADR-n)
+- protocol: <REST+JSON | gRPC | GraphQL | …>
 - contract source of truth: `<openapi.yaml | *.proto | none>`
 - versioning: <e.g. /v1 path prefix; breaking change = new version>
 

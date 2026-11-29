@@ -1,9 +1,9 @@
 # Security
-<!-- Always read by Plan. ≤ 60 lines. Each rule: one line, checkable, with ref or ADR. -->
+<!-- Always read by Plan. ≤ 60 lines. Each rule: one line, checkable, with ref. -->
 
 ## Identity
-- authentication: none in v1; engine and dev UI bind to 127.0.0.1 only (ADR-7)
-- authorization: n/a (single local user); any non-loopback bind requires a new ADR first
+- authentication: none in v1; engine and dev UI bind to 127.0.0.1 only
+- authorization: n/a (single local user); any non-loopback bind requires a recorded decision first (rule here + ADR record)
 - CORS: allow only the UI origin; reject others
 
 ## Input
@@ -14,11 +14,11 @@
 - paths: every file path from input or from an agent tool is resolved and must stay inside its root
   (workspace, `skills/<agent>/`); reject symlinks escaping the root
 
-## Agent tools (ADR-6)
+## Agent tools
 - each agent gets only its allowlisted tools; the engine rejects any other tool name — `engine/limo/agents/tools.py` (`ToolBox.call`), lists in `allowlists.py`
 - Build read tool: only files in the plan's Context pack; Resolver: read-only + host-query
 - agents never receive API keys or host tokens; host access goes through engine tools
-- `claude-cli` backend (ADR-14): no built-in tools; MCP endpoint `/mcp/runs/{id}` needs the run's token (401 otherwise, closed when the run ends); MCP config file 0600, deleted after the run; process env only `PATH`, `HOME`
+- `claude-cli` backend: no built-in tools; MCP endpoint `/mcp/runs/{id}` needs the run's token (401 otherwise, closed when the run ends); MCP config file 0600, deleted after the run; process env only `PATH`, `HOME`
 - command env is only `PATH` (+ `scripts/` for `fx`), `HOME`, `FX_DB`, `FX_SCOPE` — `engine/limo/executor/local.py`
 - write tools are confined to the project workspace; never the app's own repo except the prompt editor
 

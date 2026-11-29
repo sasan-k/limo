@@ -1,3 +1,4 @@
+import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -13,6 +14,7 @@ from limo.agents.service import Backends, RunConfig, RunService, RunStores
 from limo.agents.settings_repo import AgentSettingsRepo
 from limo.agents.tools import ToolBox
 from limo.api.agents_routes import agents_router
+from limo.api.architecture_routes import architecture_router
 from limo.api.board_routes import board_router
 from limo.api.budget_routes import budget_router
 from limo.api.cards_routes import cards_router
@@ -28,6 +30,7 @@ from limo.api.requirements_routes import requirements_router
 from limo.api.runner_routes import runner_router
 from limo.api.runs_routes import runs_router
 from limo.api.switch_routes import switch_router
+from limo.architecture.service import ArchitectureService
 from limo.board.service import BoardService
 from limo.budget.repo import BudgetRepo
 from limo.budget.service import BudgetService
@@ -60,10 +63,12 @@ from limo.projects.repo import ProjectRepo
 from limo.projects.service import ProjectService
 from limo.prompts.repo import PromptSaveRepo
 from limo.prompts.service import PromptService
+from limo.requirements.index import BoardRequirementIndex
 from limo.requirements.repo import RequirementRepo
 from limo.requirements.service import RequirementService
 from limo.runner.loop import LoopConfig, RunnerLoop
 from limo.runner.recovery import RecoveryService
+from limo.runner.repo import NextTicketRepo
 from limo.runner.service import RunnerDeps, RunnerService
 from limo.runner.shipping import ShippingService
 from limo.runner.tickets import TicketBoard
@@ -101,7 +106,13 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     )
     agent_settings = AgentSettingsRepo(settings.db_path)
     usage = UsageRepo(settings.db_path)
-    cost = CostService(PriceRepo(settings.db_path), usage, ProjectRepo(settings.db_path))
+    board = TicketBoard(deps.executor, settings.db_path, settings.command_timeout_s)
+    cost = CostService(
+        PriceRepo(settings.db_path),
+        usage,
+        ProjectRepo(settings.db_path),
+        BoardRequirementIndex(board, RequirementRepo(settings.db_path)),
+    )
     budget = BudgetService(
         BudgetRepo(settings.db_path),
         usage,
@@ -137,8 +148,8 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
         ),
         events,
     )
-    board = TicketBoard(deps.executor, settings.db_path, settings.command_timeout_s)
     git = GitOps(deps.executor, settings.command_timeout_s)
+    workspace_lock = threading.RLock()  # one git checkout per project: runner steps and architecture
     shipping = ShippingService(git, host, MergeRequestRepo(settings.db_path), board)
     incident_repo = IncidentRepo(settings.db_path)
     requirements = RequirementService(
@@ -169,9 +180,12 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             ),
             issue_repo=IssueRepo(settings.db_path),
             requirements=requirements,
+            picks=NextTicketRepo(settings.db_path),
         ),
         settings.max_concurrent_tickets,
+        workspace_lock,
     )
+    architecture = ArchitectureService(ProjectRepo(settings.db_path), runs, git, workspace_lock)
     loop = RunnerLoop(
         runner, ProjectRepo(settings.db_path), LoopConfig(settings.runner_tick_s, settings.host_poll_s)
     )
@@ -192,7 +206,11 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
         agents_router(AgentService(AgentRegistry(settings.skills_dir), agent_settings, models))
     )
     app.include_router(cards_router(AgentCardService(CardRepo(settings.db_path), agent_settings, models)))
-    app.include_router(board_router(BoardService(ProjectRepo(settings.db_path), board)))
+    app.include_router(
+        board_router(
+            BoardService(ProjectRepo(settings.db_path), board, runs, NextTicketRepo(settings.db_path))
+        )
+    )
     app.include_router(
         prompts_router(PromptService(settings.skills_dir, git, PromptSaveRepo(settings.db_path), events))
     )
@@ -206,6 +224,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     app.include_router(budget_router(budget))
     app.include_router(inbox_router(runner))
     app.include_router(requirements_router(requirements))
+    app.include_router(architecture_router(architecture))
     return app
 
 

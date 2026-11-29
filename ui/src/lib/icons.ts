@@ -1,0 +1,50 @@
+import {
+  Archive,
+  Blocks,
+  Bot,
+  Coins,
+  FileSearch,
+  FileText,
+  Hammer,
+  Inbox,
+  LayoutDashboard,
+  LifeBuoy,
+  Map as MapIcon,
+  ScrollText,
+  ShieldCheck,
+  SquareKanban,
+  type LucideIcon,
+} from "lucide-react";
+import { createElement } from "react";
+
+/** One icon per page (ui.md › Icons). */
+export const PAGE_ICON = {
+  Home: LayoutDashboard,
+  Agents: Bot,
+  Plan: FileText,
+  Architecture: Blocks,
+  Board: SquareKanban,
+  Inbox: Inbox,
+  Prompts: ScrollText,
+  Cost: Coins,
+} satisfies Record<string, LucideIcon>;
+
+const AGENT_ICON: Record<string, LucideIcon> = {
+  architecture: Blocks,
+  spec: FileSearch,
+  plan: MapIcon,
+  build: Hammer,
+  verify: ShieldCheck,
+  close: Archive,
+  resolver: LifeBuoy,
+};
+
+/** One icon per agent, used on its card, in run lists and wherever its name appears. */
+export function agentIcon(agent: string): LucideIcon {
+  return AGENT_ICON[agent] ?? Bot;
+}
+
+/** An agent's icon as an element (decorative). */
+export function AgentIcon({ agent, className }: { agent: string; className?: string }) {
+  return createElement(agentIcon(agent), { "aria-hidden": true, className });
+}

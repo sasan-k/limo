@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -5,9 +6,11 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from limo.agents.architecture_context import ARCHITECTURE_SCOPE, architecture_preloads, architecture_task
 from limo.agents.cli_runner import CliRunner
 from limo.agents.context_pack import parse_context_pack
 from limo.agents.models import Run, RunIn, ToolCall
+from limo.agents.preload import Preload
 from limo.agents.repo import RunRepo
 from limo.agents.settings_repo import AgentSettingsRepo
 from limo.agents.spec_context import spec_preloads, spec_scope, spec_task
@@ -21,6 +24,9 @@ from limo.inbox.service import InboxService
 from limo.llm.ports import LlmClient, LlmError, LlmRequest
 from limo.projects.repo import ProjectRepo
 from limo.requirements.paths import plan_rel
+
+# Runs after a run of that agent succeeded; returns an error that fails the run, or None.
+AfterRun = Callable[[Run], str | None]
 
 
 def _payload(run: Run) -> dict[str, object]:
@@ -74,6 +80,11 @@ class RunService:
         self._config = config
         self._events = events
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="limo-run")
+        self._after: dict[str, AfterRun] = {}
+
+    def after_success(self, agent: str, hook: AfterRun) -> None:
+        """Call `hook` on the worker thread once a run of `agent` has succeeded (e.g. publish its files)."""
+        self._after[agent] = hook
 
     def close(self) -> None:
         self._pool.shutdown(wait=True, cancel_futures=True)
@@ -115,6 +126,14 @@ class RunService:
     def runs_for_requirement(self, project_id: str, requirement: str) -> list[Run]:
         return self._stores.runs.for_requirement(project_id, requirement)
 
+    def runs_for_agent(self, project_id: str, agent: str, limit: int) -> list[Run]:
+        """The agent's latest runs on the project, newest first, with tokens and cost."""
+        return [self.get(run.id) for run in self._stores.runs.for_agent(project_id, agent, limit)]
+
+    def runs_for_ticket(self, project_id: str, ticket: str) -> list[Run]:
+        """Every run of one ticket, newest first, with tokens and cost."""
+        return [self.get(run.id) for run in self._stores.runs.for_ticket(project_id, ticket)]
+
     def latest_for_ticket(self, project_id: str, ticket: str) -> Run | None:
         return self._stores.runs.latest_for_ticket(project_id, ticket)
 
@@ -151,6 +170,14 @@ class RunService:
         finally:
             self._events.publish("run.finished", project_id, _payload(run))
 
+    def _finish(self, run: Run, ok: bool, text: str | None, error: str | None) -> None:
+        """Record the run's end; a success first goes through the agent's after-success hook, if any."""
+        hook = self._after.get(run.agent)
+        if ok and hook is not None:
+            error = hook(run)
+            ok = error is None
+        self._stores.runs.finish(run.id, "succeeded" if ok else "failed", text, error)
+
     def _run(self, run: Run) -> None:
         project = self._stores.projects.get_by_name(run.project)
         if project is None:
@@ -171,17 +198,13 @@ class RunService:
         if run.agent == "spec" and run.requirement is not None:
             scope = spec_scope(run.requirement)
             preloads = spec_preloads(workspace, run.requirement)
-            for preload in preloads:
-                lines = len(preload.text.splitlines())
-                call = ToolCall(
-                    seq=0,
-                    name="preload",
-                    target=preload.path,
-                    status="ok",
-                    summary=f"{lines} lines, {len(preload.text)} chars",
-                )
-                self._stores.runs.add_tool_call(run.id, call)
+            self._record_preloads(run, preloads)
             task = spec_task(run.requirement, preloads)
+        if run.agent == "architecture":
+            scope = ARCHITECTURE_SCOPE
+            preloads = architecture_preloads(workspace)
+            self._record_preloads(run, preloads)
+            task = architecture_task(run.args or "refresh", run.note, preloads)
         env = {"FX_DB": str(self._config.fx_db), "FX_SCOPE": project.name}
         agent_dir = self._config.skills_dir / run.agent
         ctx = ToolContext(run.agent, workspace, agent_dir, readable, env=env, scope=scope)
@@ -189,6 +212,14 @@ class RunService:
             self._cli_session(run, ctx, ref, self._cli, task)
         else:
             self._loop(run, ctx, ref, task)
+
+    def _record_preloads(self, run: Run, preloads: list[Preload]) -> None:
+        """Each file put into the prompt shows in the run's log as a `preload` call."""
+        for preload in preloads:
+            lines = len(preload.text.splitlines())
+            summary = f"{lines} lines, {len(preload.text)} chars"
+            call = ToolCall(seq=0, name="preload", target=preload.path, status="ok", summary=summary)
+            self._stores.runs.add_tool_call(run.id, call)
 
     def _cli_session(self, run: Run, ctx: ToolContext, ref: CallRef, cli: CliRunner, task: str) -> None:
         budget = self._stores.budget.remaining_usd(ref)
@@ -204,7 +235,7 @@ class RunService:
         self._stores.cost.record_billed(ref, 1, run.model, result.usage, result.cost_micros)
         self._events.publish("cost.updated", ref.project_id, {"run_id": run.id})
         if result.ok:
-            self._stores.runs.finish(run.id, "succeeded", result.text, None)
+            self._finish(run, True, result.text, None)
         else:
             self._stores.runs.finish(run.id, "failed", result.text, result.error)
 
@@ -229,7 +260,7 @@ class RunService:
                 text = "\n".join(b["text"] for b in resp.content if b.get("type") == "text")
                 ok = resp.stop_reason == "end_turn"
                 error = None if ok else f"stop: {resp.stop_reason}"
-                self._stores.runs.finish(run.id, "succeeded" if ok else "failed", text, error)
+                self._finish(run, ok, text, error)
                 return
             results: list[dict[str, Any]] = []
             for use in uses:

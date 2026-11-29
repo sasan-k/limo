@@ -12,7 +12,7 @@ usage (<work> is the project's work/ dir; requirement documents live in <work>/r
   fx.py board       <work>                         print tickets (map + state) as a JSON array
   fx.py retitle     <work> TKT-n <title>           rewrite that ticket's title in its map.yaml
   fx.py next-ids    <work>                         print the next free RQ, REQ, SC, TKT, Q and NFR numbers
-  fx.py adr         <context dir> ADR-n <status>   flip ADR status in ADR file and adr/INDEX.md
+  fx.py adr         <context dir> ADR-n <status>   flip the status line of an ADR record
 IDs are unique across the whole project. Each RQ-n/ holds request.md, reqs.md, scenarios/*.feature,
 nfr.md, questions.md and map.yaml; plans are <work>/plans/TKT-n.md. Ticket definitions live in the
 map.yaml files; status + tries live in SQLite at $FX_DB (default <project>/.factory/state.db), keyed by
@@ -239,8 +239,8 @@ def cmd_tickets(work):
 
 def cmd_board(work):
     _, tickets = load_tickets(work)
-    keys = ["id", "title", "requirement", "status", "depends_on", "build_tries", "plan_tries"]
-    print(json.dumps([{k: t.get(k, [] if k == "depends_on" else "") for k in keys} for t in tickets]))
+    keys = ["id", "title", "requirement", "status", "scope", "scenarios", "depends_on", "build_tries", "plan_tries"]
+    print(json.dumps([{k: t.get(k, [] if k in LIST_KEYS else "") for k in keys} for t in tickets]))
 
 
 def cmd_retitle(work, ticket, title):
@@ -416,14 +416,12 @@ def cmd_adr(ctx, adr, status):
         die(f"bad ADR status {status}")
     f = Path(ctx) / "adr" / f"{adr}.md"
     idx = Path(ctx) / "adr" / "INDEX.md"
-    if not f.exists() or not idx.exists():
-        die(f"missing {f} or {idx}")
+    if not f.exists():
+        die(f"missing {f}")
     f.write_text(re.sub(r"^status: .*$", f"status: {status}", f.read_text(), count=1, flags=re.M))
-    short = status.split()[0]
-    new, n = re.subn(rf"^(- {adr}) \[[^\]]+\]", rf"\1 [{short}]", idx.read_text(), flags=re.M)
-    if n != 1:
-        die(f"{adr} not found once in {idx}")
-    idx.write_text(new)
+    if idx.exists():  # legacy human index; ADR files are the record
+        short = status.split()[0]
+        idx.write_text(re.sub(rf"^(- {adr}) \[[^\]]+\]", rf"\1 [{short}]", idx.read_text(), flags=re.M))
     print(f"{adr}: {status}")
 
 

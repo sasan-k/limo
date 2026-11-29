@@ -1,5 +1,5 @@
 # Performance
-<!-- Always read by Plan. ≤ 60 lines. Targets come from NFRs/ADRs; cite them. -->
+<!-- Always read by Plan. ≤ 60 lines. Targets come from NFRs; cite them. -->
 
 ## Budgets
 | Path | Target | Source |

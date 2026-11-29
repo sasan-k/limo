@@ -90,6 +90,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{name}/board/next": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Pick Next */
+        put: operations["pick_next_api_projects__name__board_next_put"];
+        post?: never;
+        /** Unpick Next */
+        delete: operations["unpick_next_api_projects__name__board_next_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{name}/board/{ticket}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Ticket */
+        get: operations["get_ticket_api_projects__name__board__ticket__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/agents/{name}/files": {
         parameters: {
             query?: never;
@@ -253,6 +288,23 @@ export interface paths {
         };
         /** List Prices */
         get: operations["list_prices_api_prices_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/costs/total": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Total Cost */
+        get: operations["total_cost_api_costs_total_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -471,6 +523,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{name}/architecture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Architecture */
+        get: operations["get_architecture_api_projects__name__architecture_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{name}/architecture/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start Architecture */
+        post: operations["start_architecture_api_projects__name__architecture_runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{name}/architecture/push": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Push Context */
+        post: operations["push_context_api_projects__name__architecture_push_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{name}/architecture/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Context File */
+        get: operations["get_context_file_api_projects__name__architecture_file_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{name}/architecture/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Context History */
+        get: operations["get_context_history_api_projects__name__architecture_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{name}/architecture/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Context Diff */
+        get: operations["get_context_diff_api_projects__name__architecture_diff_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -513,8 +667,36 @@ export interface components {
             agent: string;
             /** Ticket */
             ticket: string;
+            /** Requirement */
+            requirement?: string | null;
             /** Cost */
             cost: string;
+        };
+        /**
+         * ArchitectureOverview
+         * @description `context/` files on the default branch, the latest architecture runs, and whether one can start.
+         */
+        ArchitectureOverview: {
+            /** Branch */
+            branch: string;
+            /** Files */
+            files: components["schemas"]["ContextFile"][];
+            /** Runs */
+            runs: components["schemas"]["SpecRun"][];
+            /** Blocked */
+            blocked: string | null;
+            /** Unpushed */
+            unpushed: number;
+        };
+        /** ArchitectureRunIn */
+        ArchitectureRunIn: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "init-existing" | "init-new" | "refresh";
+            /** Stack */
+            stack?: string | null;
         };
         /**
          * Board
@@ -527,6 +709,8 @@ export interface components {
             statuses: string[];
             /** Tickets */
             tickets: components["schemas"]["BoardTicket"][];
+            /** Next */
+            next?: string | null;
         };
         /** BoardTicket */
         BoardTicket: {
@@ -538,6 +722,10 @@ export interface components {
             requirement: string;
             /** Status */
             status: string;
+            /** Scope */
+            scope: string[];
+            /** Scenarios */
+            scenarios: string[];
             /** Depends On */
             depends_on: string[];
             /** Build Tries */
@@ -552,10 +740,53 @@ export interface components {
             /** Agent */
             agent?: ("architecture" | "spec" | "plan" | "build" | "verify" | "close" | "resolver") | null;
         };
+        /** ContextDiff */
+        ContextDiff: {
+            /** Version */
+            version: string;
+            /** Diff */
+            diff: string;
+        };
+        /** ContextDoc */
+        ContextDoc: {
+            /** Path */
+            path: string;
+            /** Content */
+            content: string;
+        };
+        /** ContextFile */
+        ContextFile: {
+            /** Path */
+            path: string;
+            /**
+             * Group
+             * @enum {string}
+             */
+            group: "snapshot" | "rules" | "decisions" | "questions";
+            /** Status */
+            status?: string | null;
+        };
+        /** ContextVersion */
+        ContextVersion: {
+            /** Version */
+            version: string;
+            /** Saved At */
+            saved_at: string;
+            /** Message */
+            message: string;
+        };
         /** ContinueIn */
         ContinueIn: {
             /** Response */
             response?: string | null;
+        };
+        /**
+         * CostOverall
+         * @description What every agent run has cost so far, across all projects.
+         */
+        CostOverall: {
+            /** Overall */
+            overall: string;
         };
         /** CostTotals */
         CostTotals: {
@@ -569,6 +800,11 @@ export interface components {
             };
             /** Per Agent Ticket */
             per_agent_ticket: components["schemas"]["AgentTicketCost"][];
+            /**
+             * Per Requirement
+             * @default []
+             */
+            per_requirement: components["schemas"]["RequirementCost"][];
             /** Overall */
             overall: string;
         };
@@ -673,6 +909,11 @@ export interface components {
         ModelIn: {
             /** Model */
             model: string;
+        };
+        /** NextIn */
+        NextIn: {
+            /** Ticket */
+            ticket: string;
         };
         /** PollResult */
         PollResult: {
@@ -791,6 +1032,22 @@ export interface components {
             /** Created At */
             created_at: string;
         };
+        /**
+         * RequirementCost
+         * @description What one requirement document cost: its spec runs plus every agent run on its tickets.
+         */
+        RequirementCost: {
+            /** Requirement */
+            requirement: string;
+            /** Title */
+            title: string;
+            /** Status */
+            status: string;
+            /** Tickets */
+            tickets: string[];
+            /** Cost */
+            cost: string;
+        };
         /** RequirementDetail */
         RequirementDetail: {
             /** Id */
@@ -900,6 +1157,13 @@ export interface components {
             /** Enabled */
             enabled: boolean;
         };
+        /** ScenarioText */
+        ScenarioText: {
+            /** Id */
+            id: string;
+            /** Text */
+            text: string;
+        };
         /**
          * SpecRun
          * @description One spec run and what it loaded: `preload` calls were put into the prompt, the rest were tool calls.
@@ -925,6 +1189,19 @@ export interface components {
             agents: {
                 [key: string]: components["schemas"]["Line"];
             };
+        };
+        /**
+         * TicketDetail
+         * @description One ticket: map entry and state, its scenarios' Gherkin, its plan and its runs (newest first).
+         */
+        TicketDetail: {
+            ticket: components["schemas"]["BoardTicket"];
+            /** Scenarios */
+            scenarios: components["schemas"]["ScenarioText"][];
+            /** Plan */
+            plan: string | null;
+            /** Runs */
+            runs: components["schemas"]["Run"][];
         };
         /** TokenCounts */
         TokenCounts: {
@@ -1121,6 +1398,104 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Board"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pick_next_api_projects__name__board_next_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NextIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Board"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unpick_next_api_projects__name__board_next_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Board"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ticket_api_projects__name__board__ticket__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                ticket: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketDetail"];
                 };
             };
             /** @description Validation Error */
@@ -1473,6 +1848,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Price"][];
+                };
+            };
+        };
+    };
+    total_cost_api_costs_total_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CostOverall"];
                 };
             };
         };
@@ -2013,6 +2408,203 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Run"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_architecture_api_projects__name__architecture_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchitectureOverview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_architecture_api_projects__name__architecture_runs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArchitectureRunIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Run"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    push_context_api_projects__name__architecture_push_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchitectureOverview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_context_file_api_projects__name__architecture_file_get: {
+        parameters: {
+            query: {
+                path: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContextDoc"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_context_history_api_projects__name__architecture_history_get: {
+        parameters: {
+            query: {
+                path: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContextVersion"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_context_diff_api_projects__name__architecture_diff_get: {
+        parameters: {
+            query: {
+                path: string;
+                version: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContextDiff"];
                 };
             };
             /** @description Validation Error */

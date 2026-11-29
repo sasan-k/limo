@@ -6,9 +6,9 @@ from typing import Any
 from fastapi.testclient import TestClient
 
 from limo.config import Settings
-from limo.llm.ports import LlmRequest, LlmResponse
-from tests.builders import add_cart_project, set_status, wait_run, write_workspace_file
-from tests.fakes.llm import FakeLlm, final, tool_use
+from limo.llm.ports import LlmRequest, LlmResponse, LlmUsage
+from tests.builders import add_cart_project, set_status, start_and_wait, wait_run, write_workspace_file
+from tests.fakes.llm import FakeLlm, final, final_with, tool_use
 
 REQS = "/api/projects/shop/requirements"
 QUESTIONS = "# Open Questions\n\n## Q-1 [open] Which currency?\n- blocks: SC-4\n- options: A: EUR · B: USD\n"
@@ -246,3 +246,34 @@ def test_the_runner_never_starts_spec(client: TestClient, settings: Settings, tm
     r = client.post("/api/projects/shop/step")
     assert r.json() == {"run": None, "reason": "no_ready_ticket"}
     assert _status(client) == "new"
+
+
+def test_requirement_cost_is_its_spec_runs_plus_every_run_on_its_tickets(
+    client: TestClient, llm: FakeLlm, tmp_path: Path
+) -> None:
+    """Cost per requirement document: spec on RQ-2 and plan on its TKT-4 add up; every row names its RQ."""
+    add_cart_project(client, tmp_path)
+    for model in ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"):
+        client.put(f"/api/prices/{model}", json={"input": 4, "output": 20})
+    _create(client)
+    llm.script = [*_ticket_outputs()[:-1], final_with(LlmUsage(250_000, 0))]
+    assert _spec(client)["status"] == "succeeded"
+    llm.script = [final_with(LlmUsage(500_000, 0))]
+    start_and_wait(client, "plan", "TKT-4")
+    assert _status(client) == "ticketed"
+    costs = client.get("/api/projects/shop/costs").json()
+    assert {"agent": "spec", "ticket": "none", "requirement": "RQ-2", "cost": "1.000000"} in costs[
+        "per_agent_ticket"
+    ]
+    assert {"agent": "plan", "ticket": "TKT-4", "requirement": "RQ-2", "cost": "2.000000"} in costs[
+        "per_agent_ticket"
+    ]
+    assert costs["per_requirement"] == [
+        {
+            "requirement": "RQ-2",
+            "title": costs["per_requirement"][0]["title"],
+            "status": "ticketed",
+            "tickets": ["TKT-4"],
+            "cost": "3.000000",
+        }
+    ]

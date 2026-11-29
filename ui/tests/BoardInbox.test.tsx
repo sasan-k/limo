@@ -1,9 +1,9 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import type { Board, InboxItem } from "@/api/types";
+import type { Board, InboxItem, TicketDetail } from "@/api/types";
 
-import { FakeEventSource, renderApp, serveApi } from "./harness";
+import { card, FakeEventSource, renderApp, serveApi } from "./harness";
 
 const STATUSES = ["todo", "planned", "built", "verified", "review", "done", "blocked", "abandoned"];
 
@@ -17,6 +17,8 @@ function board(tkt1Status: string): Board {
         title: "Cart shows a total",
         requirement: "RQ-1",
         status: tkt1Status,
+        scope: ["api"],
+        scenarios: ["SC-1"],
         depends_on: [],
         build_tries: 0,
         plan_tries: 0,
@@ -26,6 +28,8 @@ function board(tkt1Status: string): Board {
         title: "Cart total includes tax",
         requirement: "RQ-2",
         status: "todo",
+        scope: ["api"],
+        scenarios: ["SC-2"],
         depends_on: ["TKT-1"],
         build_tries: 0,
         plan_tries: 0,
@@ -67,6 +71,91 @@ test("FT-13.5 one board puts tickets of every requirement in their status column
   expect(within(screen.getByTestId("ticket-TKT-2")).getByText("RQ-2")).toBeInTheDocument();
   expect(within(screen.getByTestId("ticket-TKT-2")).getByText("depends on TKT-1")).toBeInTheDocument();
   expect(within(screen.getByTestId("ticket-TKT-1")).queryByText(/depends on/)).toBeNull();
+});
+
+test("a ticket glows while an agent of its project works on it", async () => {
+  serveApi({
+    current: {
+      "/api/projects": [{ name: "shop" }],
+      "/api/projects/shop/board": board("planned"),
+      "/api/agent-cards": [
+        card({ state: "active", ticket: "TKT-1" }),
+        card({ agent: "plan", ticket: "TKT-2" }),
+      ],
+    },
+  });
+  await open("Board");
+  await vi.waitFor(() => expect(screen.getByTestId("ticket-TKT-1")).toHaveAttribute("data-active", "true"));
+  expect(screen.getByTestId("ticket-TKT-1")).toHaveClass("glow-active");
+  expect(screen.getByTestId("ticket-TKT-2")).not.toHaveAttribute("data-active");
+});
+
+function detail(): TicketDetail {
+  return {
+    ticket: board("planned").tickets[0]!,
+    scenarios: [{ id: "SC-1", text: "@SC-1 @REQ-1\nScenario: Cart shows a total\n  Given a cart" }],
+    plan: "# TKT-1\n\n## Steps\n1. add total()",
+    runs: [
+      {
+        id: "run-1",
+        project: "shop",
+        agent: "plan",
+        requirement: null,
+        ticket: "TKT-1",
+        status: "succeeded",
+        model: "claude-opus-5-5",
+        output: "plan written",
+        error: null,
+        created_at: "2026-11-26T14:05:00+00:00",
+        finished_at: "2026-11-26T14:09:00+00:00",
+        cost: "0.400000",
+        attempt: 1,
+      },
+    ],
+  };
+}
+
+test("FT-13.12 clicking a ticket opens its scenarios, plan and runs; Close dismisses it", async () => {
+  serveApi({
+    current: {
+      "/api/projects": [{ name: "shop" }],
+      "/api/projects/shop/board": board("planned"),
+      "/api/projects/shop/board/TKT-1": detail(),
+    },
+  });
+  await open("Board");
+  fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
+  const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
+  expect(await panel.findByRole("heading", { name: "Cart shows a total" })).toBeInTheDocument();
+  expect(panel.getByText("TKT-1")).toBeInTheDocument();
+  expect(panel.getByText(/Scenario: Cart shows a total/)).toBeInTheDocument();
+  expect(panel.getByText(/1\. add total\(\)/)).toBeInTheDocument();
+  expect(within(panel.getByRole("region", { name: "runs" })).getByText("plan")).toBeInTheDocument();
+  expect(panel.getByText("$0.40")).toBeInTheDocument();
+  fireEvent.click(panel.getByRole("button", { name: "Close" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("FT-13.13 a ticket without plan or runs says so; Escape closes it", async () => {
+  serveApi({
+    current: {
+      "/api/projects": [{ name: "shop" }],
+      "/api/projects/shop/board": board("planned"),
+      "/api/projects/shop/board/TKT-2": {
+        ...detail(),
+        ticket: board("planned").tickets[1]!,
+        plan: null,
+        runs: [],
+      },
+    },
+  });
+  await open("Board");
+  fireEvent.click(await screen.findByTestId("ticket-TKT-2"));
+  const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-2" }));
+  expect(await panel.findByText("Not planned yet.")).toBeInTheDocument();
+  expect(panel.getByText("No runs yet.")).toBeInTheDocument();
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 test("FT-13.6 inbox lists an escalated ticket with its ask and issue link", async () => {

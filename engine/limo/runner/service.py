@@ -16,6 +16,7 @@ from limo.projects.models import Project
 from limo.projects.repo import ProjectRepo
 from limo.requirements.service import RequirementService
 from limo.runner.models import PollResult, StepResult
+from limo.runner.repo import NextTicketRepo
 from limo.runner.shipping import ShippingService, ticket_branch
 from limo.runner.tickets import TicketBoard, TicketState
 from limo.vcs.git import GitError, GitOps
@@ -36,10 +37,11 @@ class RunnerDeps:
     incidents: IncidentService
     issue_repo: IssueRepo
     requirements: RequirementService
+    picks: NextTicketRepo
 
 
 class RunnerService:
-    def __init__(self, deps: RunnerDeps, max_concurrent: int) -> None:
+    def __init__(self, deps: RunnerDeps, max_concurrent: int, lock: "threading.RLock | None" = None) -> None:
         self._runs = deps.runs
         self._projects = deps.projects
         self._board = deps.board
@@ -50,8 +52,9 @@ class RunnerService:
         self._incidents = deps.incidents
         self._issue_repo = deps.issue_repo
         self._requirements = deps.requirements
+        self._picks = deps.picks
         self._max_concurrent = max_concurrent
-        self._lock = threading.RLock()
+        self._lock = lock or threading.RLock()  # shared with architecture runs (one workspace checkout)
 
     def step(self, project_name: str) -> StepResult:
         """One runner step over the project's board; serialized so the runner loop and HTTP callers never
@@ -71,6 +74,7 @@ class RunnerService:
         outcome = self._incidents.handle(project, states)
         if outcome is not None:
             return outcome
+        pick = self._current_pick(project, states)
         held = set(self._inbox.held_tickets(project.id))
         held |= self._incidents.open_tickets(project.id)
         states = [s for s in states if s.id not in held]
@@ -81,7 +85,7 @@ class RunnerService:
             ((NEXT_AGENT[s.status], s.id, s.status) for s in states if s.status in NEXT_AGENT), None
         )
         if target is None and ready:
-            target = ("plan", ready[0], "todo")
+            target = ("plan", pick if pick in ready else ready[0], "todo")
         if target is None:
             return StepResult(run=None, reason="no_ready_ticket")
         agent, ticket, ticket_status = target
@@ -155,6 +159,14 @@ class RunnerService:
                 self._shipping.ship(project, state.id)
                 return True
         return False
+
+    def _current_pick(self, project: Project, states: list[TicketState]) -> str | None:
+        """The ticket picked to plan next; a pick whose ticket has left todo is used up and cleared."""
+        pick = self._picks.get(project.id)
+        if pick is not None and any(s.id == pick and s.status != "todo" for s in states):
+            self._picks.clear(project.id)
+            return None
+        return pick
 
     def _start_branch(self, project: Project, ticket: str) -> None:
         try:

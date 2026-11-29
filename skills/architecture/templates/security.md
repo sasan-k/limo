@@ -1,5 +1,5 @@
 # Security
-<!-- Always read by Plan. ≤ 60 lines. Each rule: one line, checkable, with ref or ADR. -->
+<!-- Always read by Plan. ≤ 60 lines. Each rule: one line, checkable, with ref. -->
 
 ## Identity
 - authentication: <scheme, e.g. OIDC JWT bearer> — enforced in `<file>`

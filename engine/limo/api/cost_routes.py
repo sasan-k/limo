@@ -2,7 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Path
 
-from limo.cost.models import CostTotals, Price, PriceIn
+from limo.cost.models import CostOverall, CostTotals, Price, PriceIn
 from limo.cost.service import CostService
 
 
@@ -16,6 +16,10 @@ def cost_router(service: CostService) -> APIRouter:
     @router.get("/api/prices", response_model=list[Price])
     def list_prices() -> list[Price]:
         return service.list_prices()
+
+    @router.get("/api/costs/total", response_model=CostOverall)
+    def total_cost() -> CostOverall:
+        return service.overall()
 
     @router.get("/api/projects/{name}/costs", response_model=CostTotals)
     def project_costs(name: str) -> CostTotals:

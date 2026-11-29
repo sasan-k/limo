@@ -49,5 +49,5 @@ root_package = "limo"
 [[tool.importlinter.contracts]]
 name = "Services use ports, not adapters (ADR-4)"
 type = "forbidden"
-source_modules = ["limo.projects", "limo.agents", "limo.store", "limo.common", "limo.cards", "limo.events", "limo.board", "limo.prompts"]
+source_modules = ["limo.projects", "limo.agents", "limo.store", "limo.common", "limo.cards", "limo.events", "limo.board", "limo.prompts", "limo.architecture"]
 forbidden_modules = ["limo.executor.local", "limo.api", "limo.app", "limo.llm.anthropic_client", "limo.llm.claude_cli"]

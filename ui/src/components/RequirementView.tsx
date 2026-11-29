@@ -1,11 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { FileText, MessageCircleQuestion, Pencil, Play, RotateCcw, Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import { deleteResource, getJson, postJson, putJson } from "@/api/client";
 import type { RequirementDetail } from "@/api/types";
+import { ErrorNote, Loading, Notice } from "@/components/Notice";
 import { SpecRunLog } from "@/components/SpecRunLog";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 
 function useRequirementActions(base: string, onDeleted: () => void) {
   const queryClient = useQueryClient();
@@ -32,13 +35,9 @@ function EditBox(props: { draft: string; setDraft: (d: string | null) => void; a
   const { draft, setDraft, actions } = props;
   return (
     <>
-      <label className="flex flex-col gap-1 text-sm">
+      <label className="flex flex-col gap-1.5 text-sm font-medium">
         Request
-        <textarea
-          className="min-h-40 rounded-md border border-border bg-background p-2"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-        />
+        <Textarea className="min-h-56" value={draft} onChange={(e) => setDraft(e.target.value)} />
       </label>
       <div className="flex gap-2">
         <Button
@@ -48,7 +47,7 @@ function EditBox(props: { draft: string; setDraft: (d: string | null) => void; a
         >
           Save
         </Button>
-        <Button size="sm" variant="ghost" onClick={() => setDraft(null)}>
+        <Button size="sm" variant="outline" onClick={() => setDraft(null)}>
           Cancel
         </Button>
       </div>
@@ -65,20 +64,23 @@ function ActionBar(props: { detail: RequirementDetail; actions: Actions; onEdit:
     <div className="flex flex-wrap items-center gap-2">
       {startable && (
         <Button size="sm" disabled={actions.spec.isPending} onClick={() => actions.spec.mutate()}>
+          {editable ? <Play aria-hidden /> : <RotateCcw aria-hidden />}
           {editable ? "Create tickets" : "Retry create tickets"}
         </Button>
       )}
       {editable && (
         <>
           <Button size="sm" variant="outline" onClick={props.onEdit}>
+            <Pencil aria-hidden />
             Edit
           </Button>
           <Button size="sm" variant="ghost" onClick={() => actions.remove.mutate()}>
+            <Trash2 aria-hidden />
             Delete
           </Button>
         </>
       )}
-      {error && <span className="text-destructive text-sm">{error.message}</span>}
+      {error && <span className="text-tone-danger-fg text-sm">{error.message}</span>}
     </div>
   );
 }
@@ -95,7 +97,7 @@ function RequestBody(props: { detail: RequirementDetail; base: string; onDeleted
   }
   return (
     <div className="flex flex-col gap-3">
-      <pre className="max-h-96 overflow-auto rounded-md bg-muted p-3 text-sm whitespace-pre-wrap">
+      <pre className="bg-muted max-h-96 overflow-auto rounded-md p-4 font-sans text-sm leading-relaxed whitespace-pre-wrap">
         {props.detail.body}
       </pre>
       <ActionBar detail={props.detail} actions={actions} onEdit={() => setDraft(props.detail.body)} />
@@ -107,11 +109,16 @@ function SpecFiles({ detail }: { detail: RequirementDetail }) {
   if (detail.files.length === 0) return null;
   return (
     <section aria-label="spec files" className="flex flex-col gap-2">
-      <h3 className="font-medium">Files</h3>
+      <h3 className="text-sm font-semibold">Files</h3>
       {detail.files.map((f) => (
-        <details key={f.path} className="rounded-md border border-border p-2">
-          <summary className="cursor-pointer font-mono text-sm">{f.path}</summary>
-          <pre className="mt-2 max-h-96 overflow-auto text-xs whitespace-pre-wrap">{f.content}</pre>
+        <details key={f.path} className="group rounded-md border border-border">
+          <summary className="hover:bg-muted flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm">
+            <FileText aria-hidden className="text-muted-foreground size-4" />
+            <span className="font-mono text-xs">{f.path}</span>
+          </summary>
+          <pre className="max-h-96 overflow-auto border-t border-border px-3 py-2 text-xs whitespace-pre-wrap">
+            {f.content}
+          </pre>
         </details>
       ))}
     </section>
@@ -122,7 +129,7 @@ function SpecRuns({ detail }: { detail: RequirementDetail }) {
   if (detail.runs.length === 0) return null;
   return (
     <section aria-label="spec runs" className="flex flex-col gap-2">
-      <h3 className="font-medium">Spec runs</h3>
+      <h3 className="text-sm font-semibold">Spec runs</h3>
       {detail.runs.map((spec) => (
         <SpecRunLog key={spec.run.id} spec={spec} />
       ))}
@@ -137,21 +144,25 @@ export function RequirementView(props: { project: string; id: string; onDeleted:
     queryKey: ["requirement", props.project, props.id],
     queryFn: () => getJson<RequirementDetail>(base),
   });
-  if (detail.isPending) return <p className="text-muted-foreground">Loading {props.id}…</p>;
-  if (detail.isError) return <p className="text-destructive">{detail.error.message}</p>;
+  if (detail.isPending) return <Loading label={`Loading ${props.id}`} />;
+  if (detail.isError)
+    return <ErrorNote message={detail.error.message} onRetry={() => void detail.refetch()} />;
   const d = detail.data;
   return (
-    <article aria-label={`requirement ${d.id}`} className="flex flex-col gap-4">
-      <header className="flex flex-wrap items-center gap-3">
-        <h2 className="text-lg font-semibold">
-          {d.id} — {d.title}
-        </h2>
-        <StatusBadge status={d.status} />
+    <article aria-label={`requirement ${d.id}`} className="flex max-w-3xl flex-col gap-5">
+      <header className="flex flex-col gap-1.5">
+        <div className="flex items-center gap-2">
+          <span className="text-muted-foreground font-mono text-xs">{d.id}</span>
+          <StatusBadge kind="requirement" status={d.status} />
+        </div>
+        <h2 className="text-lg font-semibold">{d.title}</h2>
       </header>
       {d.status === "questions" && (
-        <p className="text-sm">Spec is waiting for answers to its questions in the Inbox.</p>
+        <Notice tone="warning" icon={MessageCircleQuestion}>
+          <p>Spec is waiting for answers to its questions in the Inbox.</p>
+        </Notice>
       )}
-      {d.error && <p className="text-destructive text-sm">{d.error}</p>}
+      {d.error && <ErrorNote message={d.error} />}
       <RequestBody detail={d} base={base} onDeleted={props.onDeleted} />
       <SpecFiles detail={d} />
       <SpecRuns detail={d} />

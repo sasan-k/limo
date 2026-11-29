@@ -4,6 +4,25 @@ from pathlib import Path
 from limo.agents.models import Run, RunStatus, ToolCall
 from limo.store.db import connect
 
+_BY_REQUIREMENT = (
+    "SELECT r.id, p.name AS project, r.agent, r.requirement, r.ticket, r.status, r.model,"
+    " r.output, r.error, r.created_at, r.finished_at, r.args, r.ticket_status, r.note, r.attempt"
+    " FROM runs r JOIN projects p ON p.id = r.project_id"
+    " WHERE r.project_id = ? AND r.requirement = ? ORDER BY r.created_at DESC"
+)
+_BY_TICKET = (
+    "SELECT r.id, p.name AS project, r.agent, r.requirement, r.ticket, r.status, r.model,"
+    " r.output, r.error, r.created_at, r.finished_at, r.args, r.ticket_status, r.note, r.attempt"
+    " FROM runs r JOIN projects p ON p.id = r.project_id"
+    " WHERE r.project_id = ? AND r.ticket = ? ORDER BY r.created_at DESC"
+)
+_BY_AGENT = (
+    "SELECT r.id, p.name AS project, r.agent, r.requirement, r.ticket, r.status, r.model,"
+    " r.output, r.error, r.created_at, r.finished_at, r.args, r.ticket_status, r.note, r.attempt"
+    " FROM runs r JOIN projects p ON p.id = r.project_id"
+    " WHERE r.project_id = ? AND r.agent = ? ORDER BY r.created_at DESC LIMIT ?"
+)
+
 
 class RunRepo:
     def __init__(self, db_path: Path) -> None:
@@ -70,16 +89,18 @@ class RunRepo:
         return None if row is None else Run(**dict(row))
 
     def for_requirement(self, project_id: str, requirement: str) -> list[Run]:
+        return self._newest_first(_BY_REQUIREMENT, project_id, requirement)
+
+    def for_ticket(self, project_id: str, ticket: str) -> list[Run]:
+        return self._newest_first(_BY_TICKET, project_id, ticket)
+
+    def for_agent(self, project_id: str, agent: str, limit: int) -> list[Run]:
+        return self._newest_first(_BY_AGENT, project_id, agent, limit)
+
+    def _newest_first(self, query: str, project_id: str, *values: str | int) -> list[Run]:
         conn = connect(self._db_path)
         try:
-            rows = conn.execute(
-                "SELECT r.id, p.name AS project, r.agent, r.requirement, r.ticket, r.status, r.model,"
-                " r.output, r.error, r.created_at, r.finished_at, r.args, r.ticket_status, r.note,"
-                " r.attempt"
-                " FROM runs r JOIN projects p ON p.id = r.project_id"
-                " WHERE r.project_id = ? AND r.requirement = ? ORDER BY r.created_at DESC",
-                (project_id, requirement),
-            ).fetchall()
+            rows = conn.execute(query, (project_id, *values)).fetchall()
         finally:
             conn.close()
         return [Run(**dict(row)) for row in rows]

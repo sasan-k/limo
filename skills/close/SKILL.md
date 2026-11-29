@@ -28,7 +28,7 @@ argument-hint: TKT-n [abandon]
 ## Rules
 - Edit, never rewrite, context files. Touch only lines the update concerns.
 - One fact, one file: if a fact already lives elsewhere, link instead of duplicating.
-- Never edit an accepted ADR's content.
+- Never read ADRs (records for humans); only flip their status with `fx adr`.
 - Drift found beyond this ticket → list it in the report under Drift with `refresh needed`.
 - Verify review findings fixed via a re-plan that reveal a missing convention → add one line to
   `context/code-rules.md` (cite the verify report).

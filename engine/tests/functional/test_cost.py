@@ -73,8 +73,20 @@ def test_ft_4_5_project_cost_totals(client: TestClient, llm: FakeLlm, tmp_path: 
     body = client.get("/api/projects/shop/costs").json()
     assert body["per_agent"] == {"build": "0.500000", "plan": "3.000000"}
     assert body["per_ticket"] == {"TKT-1": "1.500000", "TKT-2": "2.000000"}
-    assert {"agent": "build", "ticket": "TKT-1", "cost": "0.500000"} in body["per_agent_ticket"]
+    assert {"agent": "build", "ticket": "TKT-1", "requirement": "RQ-1", "cost": "0.500000"} in body[
+        "per_agent_ticket"
+    ]
     assert body["overall"] == "3.500000"
+
+
+def test_total_cost_sums_every_project(client: TestClient, llm: FakeLlm, tmp_path: Path) -> None:
+    """The sidebar total: every recorded call, across all projects; $0 before any."""
+    assert client.get("/api/costs/total").json() == {"overall": "0.000000"}
+    add_cart_project(client, tmp_path)
+    client.put(OPUS_PATH, json=OPUS_PRICE)
+    llm.script = [final_with(LlmUsage(250_000, 0))]
+    start_and_wait(client, "plan", "TKT-1")
+    assert client.get("/api/costs/total").json() == {"overall": "1.000000"}
 
 
 def test_ft_4_6_invalid_price_is_rejected(client: TestClient) -> None:
@@ -121,6 +133,7 @@ def test_ft_4_10_costs_of_project_without_runs(client: TestClient, tmp_path: Pat
         "per_agent": {},
         "per_ticket": {},
         "per_agent_ticket": [],
+        "per_requirement": [],
         "overall": "0.000000",
     }
 

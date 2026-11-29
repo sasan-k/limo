@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { vi } from "vitest";
 
 import type { AgentCard } from "@/api/types";
@@ -59,14 +59,15 @@ export function serveApi(routes: { current: Record<string, unknown> }): ApiCall[
   return calls;
 }
 
-/** Renders the whole app with a fresh query client (no retries). */
-export function renderApp(): void {
+/** Renders the whole app with a fresh query client (no retries), then opens `page` (Home by default). */
+export function renderApp(page?: string): void {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
       <App />
     </QueryClientProvider>,
   );
+  if (page) fireEvent.click(screen.getByRole("button", { name: page }));
 }
 
 export function card(overrides: Partial<AgentCard> = {}): AgentCard {

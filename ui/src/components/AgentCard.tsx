@@ -1,43 +1,122 @@
+import { CalendarClock, Coins, RotateCcw, Ticket, Timer, Zap, type LucideIcon } from "lucide-react";
+
 import type { AgentCard as AgentCardData } from "@/api/types";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { formatDuration, formatTime, formatTokens, formatUsd } from "@/lib/format";
+import { ModelPicker } from "@/components/ModelPicker";
+import { StatusBadge } from "@/components/StatusBadge";
+import {
+  formatDuration,
+  formatShortTime,
+  formatTime,
+  formatTokens,
+  formatTokensShort,
+  formatUsd,
+} from "@/lib/format";
+import { agentHue, HUE_SOFT, HUE_SOFT_ON_HOVER } from "@/lib/hues";
+import { AgentIcon } from "@/lib/icons";
+import { cn } from "@/lib/utils";
 
-const STATE_VARIANT = { idle: "secondary", active: "default", stuck: "destructive" } as const;
-
-function Field({ label, value }: { label: string; value: string }) {
+/** One fact as icon + value; the label is for screen readers and the tooltip. */
+function Fact(props: { icon: LucideIcon; label: string; value: string; title?: string }) {
+  const Icon = props.icon;
   return (
-    <div className="flex justify-between gap-2 text-sm">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd data-field={label}>{value}</dd>
+    <div
+      title={`${props.label}: ${props.title ?? props.value}`}
+      className="flex min-w-0 items-center gap-1.5"
+    >
+      <Icon aria-hidden className="text-muted-foreground size-3.5 shrink-0" />
+      <dt className="sr-only">{props.label}</dt>
+      <dd data-field={props.label} className="truncate font-mono text-xs tabular-nums">
+        {props.value}
+      </dd>
     </div>
   );
 }
 
-/** One agent: model, state, current ticket, its cost on that ticket, and its last run (REQ-39). */
-export function AgentCard({ card }: { card: AgentCardData }) {
-  const run = card.last_run;
+function Header({ card, working }: { card: AgentCardData; working: boolean }) {
+  const hue = agentHue(card.agent);
+  const tile =
+    card.state === "idle" ? `bg-muted text-muted-foreground ${HUE_SOFT_ON_HOVER[hue]}` : HUE_SOFT[hue];
   return (
-    <Card data-testid={`agent-card-${card.agent}`} aria-label={`agent ${card.agent}`}>
-      <CardHeader>
-        <div className="flex flex-col gap-1">
-          <CardTitle>{card.agent}</CardTitle>
-          <CardDescription>{card.model}</CardDescription>
-        </div>
-        <Badge variant={STATE_VARIANT[card.state]} data-field="state">
-          {card.state}
-        </Badge>
-      </CardHeader>
-      <CardContent>
-        <dl className="flex flex-col gap-1">
-          <Field label="ticket" value={card.ticket ?? card.requirement ?? "—"} />
-          <Field label="cost" value={formatUsd(card.cost)} />
-          <Field label="last run" value={run ? formatTokens(run.tokens) : "—"} />
-          <Field label="duration" value={run ? formatDuration(run.duration_s) : "—"} />
-          <Field label="finished" value={run ? formatTime(run.finished_at) : "—"} />
-          <Field label="tries" value={run ? String(run.tries) : "—"} />
-        </dl>
-      </CardContent>
-    </Card>
+    <header className="flex items-start gap-2.5">
+      <span
+        className={cn(
+          "grid shrink-0 place-items-center rounded-sm transition-colors",
+          working ? "size-10" : "size-8",
+          tile,
+        )}
+      >
+        <AgentIcon agent={card.agent} className={working ? "size-5" : "size-4"} />
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <h3
+          className={cn(
+            "leading-5 font-semibold capitalize",
+            working ? "text-base" : "text-sm",
+            card.state === "idle" && "text-muted-foreground group-hover:text-foreground",
+          )}
+        >
+          {card.agent}
+        </h3>
+        <ModelPicker agent={card.agent} model={card.model} />
+      </div>
+      <StatusBadge kind="agent" status={card.state} field="state" />
+    </header>
+  );
+}
+
+type LastRun = NonNullable<AgentCardData["last_run"]>;
+
+/** Last-run facts as display strings: [value, title]; all "—" before any run. */
+function runFacts(
+  run: LastRun | null,
+): Record<"tokens" | "duration" | "tries" | "finished", [string, string]> {
+  if (run === null)
+    return { tokens: ["—", "—"], duration: ["—", "—"], tries: ["—", "—"], finished: ["—", "—"] };
+  const duration = formatDuration(run.duration_s);
+  return {
+    tokens: [formatTokensShort(run.tokens), formatTokens(run.tokens)],
+    duration: [duration, duration],
+    tries: [String(run.tries), String(run.tries)],
+    finished: [formatShortTime(run.finished_at), formatTime(run.finished_at)],
+  };
+}
+
+function Facts({ card }: { card: AgentCardData }) {
+  const run = runFacts(card.last_run);
+  return (
+    <dl
+      className={cn(
+        "grid grid-cols-2 gap-x-3 gap-y-1.5 border-t border-border pt-2.5",
+        card.state === "idle" && "text-muted-foreground group-hover:text-foreground",
+      )}
+    >
+      <Fact icon={Ticket} label="ticket" value={card.ticket ?? card.requirement ?? "—"} />
+      <Fact icon={Coins} label="cost" value={formatUsd(card.cost)} />
+      <Fact icon={Zap} label="last run" value={run.tokens[0]} title={run.tokens[1]} />
+      <Fact icon={Timer} label="duration" value={run.duration[0]} />
+      <Fact icon={RotateCcw} label="tries" value={run.tries[0]} />
+      <Fact icon={CalendarClock} label="finished" value={run.finished[0]} title={run.finished[1]} />
+    </dl>
+  );
+}
+
+/** One agent: icon tile, name, model picker and state, then its work, cost and last run as icon facts.
+ * Working cards are larger and glow; idle ones recede (gray tile, muted surface) until hovered (REQ-39). */
+export function AgentCard({ card, working = false }: { card: AgentCardData; working?: boolean }) {
+  return (
+    <section
+      data-testid={`agent-card-${card.agent}`}
+      data-state={card.state}
+      aria-label={`agent ${card.agent}`}
+      className={cn(
+        "group text-card-foreground flex flex-col gap-3 rounded-md border shadow-xs transition-colors",
+        working ? "bg-card glow-active border-tone-info-solid gap-4 p-4" : "p-3",
+        card.state === "idle" && "bg-muted border-border hover:bg-card shadow-none hover:shadow-sm",
+        card.state === "stuck" && "bg-tone-danger-bg border-tone-danger-solid",
+      )}
+    >
+      <Header card={card} working={working} />
+      <Facts card={card} />
+    </section>
   );
 }

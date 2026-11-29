@@ -1,46 +1,115 @@
 @import "tailwindcss";
+@import "@radix-ui/colors/slate.css";
+@import "@radix-ui/colors/blue.css";
+@import "@radix-ui/colors/tomato.css";
+@import "@radix-ui/colors/slate-dark.css";
+@import "@radix-ui/colors/blue-dark.css";
+@import "@radix-ui/colors/tomato-dark.css";
 @import "@fontsource-variable/noto-sans";
 @import "@fontsource-variable/jetbrains-mono";
 @import "@fontsource-variable/figtree";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Limo palette (ADR-13): shadcn preset b3GxvZtKJ1 (theme + font); muted-foreground (light) and
-   primary-foreground (dark) darkened for WCAG AA. Components use these tokens only. */
+/* Limo palette = Radix Colors (ADR-13, ui.md › Color): 12-step scales, one job per step —
+   1–2 app bg · 3–5 component bg · 6–8 borders · 9–10 solid · 11 text · 12 strong text. Dark scales
+   swap in under .dark, so most tokens are the same var in both themes. Soft style: neutral = slate,
+   primary = slate-12 (near-black navy, inverts in dark), accent mark = tomato, secondary hue = blue. */
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.147 0.004 49.25);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.147 0.004 49.25);
-  --muted: oklch(0.97 0.001 106.424);
-  --muted-foreground: oklch(0.53 0.013 58.071); /* preset 0.553: 4.4:1 on muted */
-  --border: oklch(0.923 0.003 48.717);
-  --primary: oklch(0.216 0.006 56.043);
-  --primary-foreground: oklch(0.985 0.001 106.423);
-  --secondary: oklch(0.97 0.001 106.424);
-  --secondary-foreground: oklch(0.216 0.006 56.043);
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(1 0 0);
-  --ring: oklch(0.709 0.01 56.259);
-  --radius: 0.625rem;
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.147 0.004 49.25);
-  --accent: oklch(0.216 0.006 56.043);
-  --accent-foreground: oklch(0.985 0.001 106.423);
-  --input: oklch(0.923 0.003 48.717);
-  --chart-1: oklch(0.865 0.127 207.078);
-  --chart-2: oklch(0.715 0.143 215.221);
-  --chart-3: oklch(0.609 0.126 221.723);
-  --chart-4: oklch(0.52 0.105 223.128);
-  --chart-5: oklch(0.45 0.085 224.283);
-  --sidebar: oklch(0.985 0.001 106.423);
-  --sidebar-foreground: oklch(0.147 0.004 49.25);
-  --sidebar-primary: oklch(0.216 0.006 56.043);
-  --sidebar-primary-foreground: oklch(0.985 0.001 106.423);
-  --sidebar-accent: oklch(0.97 0.001 106.424);
-  --sidebar-accent-foreground: oklch(0.216 0.006 56.043);
-  --sidebar-border: oklch(0.923 0.003 48.717);
-  --sidebar-ring: oklch(0.709 0.01 56.259);
+  --background: var(--slate-4);
+  --foreground: var(--slate-12);
+  --card: #ffffff;
+  --card-foreground: var(--slate-12);
+  --popover: var(--card);
+  --popover-foreground: var(--slate-12);
+  --muted: var(--slate-3);
+  --muted-foreground: var(--slate-11);
+  --border: var(--slate-5);
+  --input: var(--slate-6);
+  --primary: var(--slate-12);
+  --primary-foreground: var(--slate-1);
+  --secondary: var(--slate-4);
+  --secondary-foreground: var(--slate-12);
+  --destructive: var(--tomato-10);
+  --destructive-foreground: #ffffff;
+  --ring: var(--slate-8);
+  --accent: var(--tomato-11);
+  --accent-foreground: #ffffff;
+  --accent-soft: var(--slate-3);
+  --accent-soft-foreground: var(--slate-12);
+  --brand-mark: var(--tomato-9);
+  /* app backdrop: soft shade, cool blue glow top-left, warm hint bottom-right, over slate-4 */
+  --app-bg:
+    radial-gradient(60rem 40rem at 0% 0%, color-mix(in oklab, var(--blue-5) 55%, transparent), transparent 70%),
+    radial-gradient(50rem 35rem at 100% 100%, color-mix(in oklab, var(--tomato-4) 45%, transparent), transparent 70%),
+    linear-gradient(180deg, var(--slate-3), var(--slate-5));
+  --brand-gradient: linear-gradient(135deg, var(--slate-12), color-mix(in oklab, var(--slate-12), var(--blue-9) 25%));
+  /* status tones, three colors only: blue = info/progress, navy (slate-12) = success, tomato = warning/danger;
+     bg step 3 · fg step 11 mixed 30% toward 12 (AA on step 3) · border 6 · solid 9 */
+  --tone-neutral-bg: var(--slate-3);
+  --tone-neutral-fg: color-mix(in oklab, var(--slate-11), var(--slate-12) 30%);
+  --tone-neutral-border: var(--slate-6);
+  --tone-neutral-solid: var(--slate-9);
+  --tone-info-bg: var(--blue-2);
+  --tone-info-fg: color-mix(in oklab, var(--blue-11), var(--blue-12) 30%);
+  --tone-info-border: var(--blue-5);
+  --tone-info-solid: var(--blue-8);
+  --tone-progress-bg: var(--blue-3);
+  --tone-progress-fg: color-mix(in oklab, var(--blue-11), var(--blue-12) 30%);
+  --tone-progress-border: var(--blue-6);
+  --tone-progress-solid: var(--blue-9);
+  --tone-warning-bg: var(--tomato-2);
+  --tone-warning-fg: color-mix(in oklab, var(--tomato-11), var(--tomato-12) 30%);
+  --tone-warning-border: var(--tomato-5);
+  --tone-warning-solid: var(--tomato-8);
+  --tone-success-bg: color-mix(in oklab, var(--slate-12) 9%, var(--card));
+  --tone-success-fg: var(--slate-12);
+  --tone-success-border: var(--slate-7);
+  --tone-success-solid: var(--slate-12);
+  --tone-danger-bg: var(--tomato-3);
+  --tone-danger-fg: color-mix(in oklab, var(--tomato-11), var(--tomato-12) 30%);
+  --tone-danger-border: var(--tomato-6);
+  --tone-danger-solid: var(--tomato-9);
+  --tone-solid-foreground: var(--slate-1);
+  /* identity hues (agents, requirements, pages): neutral only, so the three colors keep their meaning */
+  --hue-1-bg: var(--slate-3);
+  --hue-1-fg: color-mix(in oklab, var(--slate-11), var(--slate-12) 30%);
+  --hue-1-solid: var(--slate-9);
+  --hue-2-bg: var(--slate-3);
+  --hue-2-fg: color-mix(in oklab, var(--slate-11), var(--slate-12) 30%);
+  --hue-2-solid: var(--slate-9);
+  --hue-3-bg: var(--slate-3);
+  --hue-3-fg: color-mix(in oklab, var(--slate-11), var(--slate-12) 30%);
+  --hue-3-solid: var(--slate-9);
+  --hue-4-bg: var(--slate-3);
+  --hue-4-fg: color-mix(in oklab, var(--slate-11), var(--slate-12) 30%);
+  --hue-4-solid: var(--slate-9);
+  --hue-5-bg: var(--slate-3);
+  --hue-5-fg: color-mix(in oklab, var(--slate-11), var(--slate-12) 30%);
+  --hue-5-solid: var(--slate-9);
+  --hue-6-bg: var(--slate-3);
+  --hue-6-fg: color-mix(in oklab, var(--slate-11), var(--slate-12) 30%);
+  --hue-6-solid: var(--slate-9);
+  --hue-7-bg: var(--slate-3);
+  --hue-7-fg: color-mix(in oklab, var(--slate-11), var(--slate-12) 30%);
+  --hue-7-solid: var(--slate-9);
+  --hue-8-bg: var(--slate-3);
+  --hue-8-fg: color-mix(in oklab, var(--slate-11), var(--slate-12) 30%);
+  --hue-8-solid: var(--slate-9);
+  --chart-1: var(--slate-12);
+  --chart-2: var(--tomato-9);
+  --chart-3: var(--blue-8);
+  --chart-4: var(--slate-8);
+  --chart-5: var(--slate-6);
+  --sidebar: transparent;
+  --sidebar-foreground: var(--slate-12);
+  --sidebar-primary: var(--slate-12);
+  --sidebar-primary-foreground: var(--slate-1);
+  --sidebar-accent: var(--slate-12);
+  --sidebar-accent-foreground: var(--slate-1);
+  --sidebar-border: transparent;
+  --sidebar-ring: var(--slate-8);
+  --radius: 0.5rem;
   --font-sans: Inter, sans-serif;
   --font-serif: Source Serif 4, serif;
   --font-mono: JetBrains Mono, monospace;
@@ -52,53 +121,82 @@
   --shadow-offset-y: 4px;
   --letter-spacing: 0em;
   --spacing: 0.25rem;
-  --shadow-2xs: 0px 4px 8px -1px hsl(0 0% 0% / 0.05);
-  --shadow-xs: 0px 4px 8px -1px hsl(0 0% 0% / 0.05);
-  --shadow-sm: 0px 4px 8px -1px hsl(0 0% 0% / 0.1), 0px 1px 2px -2px hsl(0 0% 0% / 0.1);
-  --shadow: 0px 4px 8px -1px hsl(0 0% 0% / 0.1), 0px 1px 2px -2px hsl(0 0% 0% / 0.1);
-  --shadow-md: 0px 4px 8px -1px hsl(0 0% 0% / 0.1), 0px 2px 4px -2px hsl(0 0% 0% / 0.1);
-  --shadow-lg: 0px 4px 8px -1px hsl(0 0% 0% / 0.1), 0px 4px 6px -2px hsl(0 0% 0% / 0.1);
-  --shadow-xl: 0px 4px 8px -1px hsl(0 0% 0% / 0.1), 0px 8px 10px -2px hsl(0 0% 0% / 0.1);
-  --shadow-2xl: 0px 4px 8px -1px hsl(0 0% 0% / 0.25);
+  --shadow-2xs: 0px 1px 2px 0px hsl(220 20% 20% / 0.03);
+  --shadow-xs: 0px 1px 3px 0px hsl(220 20% 20% / 0.04), 0px 6px 16px -8px hsl(220 20% 20% / 0.06);
+  --shadow-sm: 0px 1px 3px 0px hsl(220 20% 20% / 0.05), 0px 8px 20px -8px hsl(220 20% 20% / 0.08);
+  --shadow: 0px 2px 4px 0px hsl(220 20% 20% / 0.05), 0px 10px 24px -10px hsl(220 20% 20% / 0.1);
+  --shadow-md: 0px 2px 4px 0px hsl(220 20% 20% / 0.05), 0px 12px 28px -10px hsl(220 20% 20% / 0.12);
+  --shadow-lg: 0px 4px 8px 0px hsl(220 20% 20% / 0.06), 0px 16px 32px -12px hsl(220 20% 20% / 0.14);
+  --shadow-xl: 0px 4px 8px 0px hsl(220 20% 20% / 0.06), 0px 20px 40px -12px hsl(220 20% 20% / 0.16);
+  --shadow-2xl: 0px 24px 48px -12px hsl(220 20% 20% / 0.25);
   --tracking-normal: 0em;
 }
 
 .dark {
-  --background: oklch(0.147 0.004 49.25);
-  --foreground: oklch(0.985 0.001 106.423);
-  --card: oklch(0.216 0.006 56.043);
-  --card-foreground: oklch(0.985 0.001 106.423);
-  --muted: oklch(0.268 0.007 34.298);
-  --muted-foreground: oklch(0.709 0.01 56.259);
-  --border: oklch(1 0 0 / 10%);
-  --primary: oklch(0.923 0.003 48.717);
-  --primary-foreground: oklch(0.216 0.006 56.043); /* preset 0.405: 3.7:1 on primary */
-  --secondary: oklch(0.268 0.007 34.298);
-  --secondary-foreground: oklch(0.985 0.001 106.423);
-  --destructive: oklch(0.704 0.191 22.216);
-  --destructive-foreground: oklch(0.2046 0 0);
-  --ring: oklch(0.553 0.013 58.071);
-  --popover: oklch(0.216 0.006 56.043);
-  --popover-foreground: oklch(0.985 0.001 106.423);
-  --accent: oklch(0.923 0.003 48.717);
-  --accent-foreground: oklch(0.216 0.006 56.043);
-  --input: oklch(1 0 0 / 15%);
-  --chart-1: oklch(0.865 0.127 207.078);
-  --chart-2: oklch(0.715 0.143 215.221);
-  --chart-3: oklch(0.609 0.126 221.723);
-  --chart-4: oklch(0.52 0.105 223.128);
-  --chart-5: oklch(0.45 0.085 224.283);
-  --sidebar: oklch(0.216 0.006 56.043);
-  --sidebar-foreground: oklch(0.985 0.001 106.423);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0.001 106.423);
-  --sidebar-accent: oklch(0.268 0.007 34.298);
-  --sidebar-accent-foreground: oklch(0.985 0.001 106.423);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.553 0.013 58.071);
+  --background: var(--slate-1);
+  --card: var(--slate-3);
+  --muted: var(--slate-4);
+  --secondary: var(--slate-5);
+  --accent-soft: var(--slate-5);
+  --app-bg:
+    radial-gradient(60rem 40rem at 0% 0%, color-mix(in oklab, var(--blue-3) 70%, transparent), transparent 70%),
+    radial-gradient(50rem 35rem at 100% 100%, color-mix(in oklab, var(--tomato-3) 50%, transparent), transparent 70%),
+    linear-gradient(180deg, var(--slate-1), var(--slate-2));
+  --brand-gradient: linear-gradient(135deg, var(--slate-5), color-mix(in oklab, var(--slate-5), var(--blue-9) 25%));
 }
 
 @theme inline {
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-soft-foreground: var(--accent-soft-foreground);
+  --color-tone-neutral-bg: var(--tone-neutral-bg);
+  --color-tone-neutral-fg: var(--tone-neutral-fg);
+  --color-tone-neutral-border: var(--tone-neutral-border);
+  --color-tone-neutral-solid: var(--tone-neutral-solid);
+  --color-tone-info-bg: var(--tone-info-bg);
+  --color-tone-info-fg: var(--tone-info-fg);
+  --color-tone-info-border: var(--tone-info-border);
+  --color-tone-info-solid: var(--tone-info-solid);
+  --color-tone-progress-bg: var(--tone-progress-bg);
+  --color-tone-progress-fg: var(--tone-progress-fg);
+  --color-tone-progress-border: var(--tone-progress-border);
+  --color-tone-progress-solid: var(--tone-progress-solid);
+  --color-tone-warning-bg: var(--tone-warning-bg);
+  --color-tone-warning-fg: var(--tone-warning-fg);
+  --color-tone-warning-border: var(--tone-warning-border);
+  --color-tone-warning-solid: var(--tone-warning-solid);
+  --color-tone-success-bg: var(--tone-success-bg);
+  --color-tone-success-fg: var(--tone-success-fg);
+  --color-tone-success-border: var(--tone-success-border);
+  --color-tone-success-solid: var(--tone-success-solid);
+  --color-tone-danger-bg: var(--tone-danger-bg);
+  --color-tone-danger-fg: var(--tone-danger-fg);
+  --color-tone-danger-border: var(--tone-danger-border);
+  --color-tone-danger-solid: var(--tone-danger-solid);
+  --color-tone-solid-foreground: var(--tone-solid-foreground);
+  --color-hue-1-bg: var(--hue-1-bg);
+  --color-hue-1-fg: var(--hue-1-fg);
+  --color-hue-1-solid: var(--hue-1-solid);
+  --color-hue-2-bg: var(--hue-2-bg);
+  --color-hue-2-fg: var(--hue-2-fg);
+  --color-hue-2-solid: var(--hue-2-solid);
+  --color-hue-3-bg: var(--hue-3-bg);
+  --color-hue-3-fg: var(--hue-3-fg);
+  --color-hue-3-solid: var(--hue-3-solid);
+  --color-hue-4-bg: var(--hue-4-bg);
+  --color-hue-4-fg: var(--hue-4-fg);
+  --color-hue-4-solid: var(--hue-4-solid);
+  --color-hue-5-bg: var(--hue-5-bg);
+  --color-hue-5-fg: var(--hue-5-fg);
+  --color-hue-5-solid: var(--hue-5-solid);
+  --color-hue-6-bg: var(--hue-6-bg);
+  --color-hue-6-fg: var(--hue-6-fg);
+  --color-hue-6-solid: var(--hue-6-solid);
+  --color-hue-7-bg: var(--hue-7-bg);
+  --color-hue-7-fg: var(--hue-7-fg);
+  --color-hue-7-solid: var(--hue-7-solid);
+  --color-hue-8-bg: var(--hue-8-bg);
+  --color-hue-8-fg: var(--hue-8-fg);
+  --color-hue-8-solid: var(--hue-8-solid);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -113,13 +211,13 @@
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-ring: var(--ring);
+  --color-brand-mark: var(--brand-mark);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
   --font-sans: "Figtree Variable", sans-serif;
   --font-mono: JetBrains Mono, monospace;
   --font-serif: Source Serif 4, serif;
-  --radius: 0.375rem;
   --tracking-tighter: calc(var(--tracking-normal) - 0.05em);
   --tracking-tight: calc(var(--tracking-normal) - 0.025em);
   --tracking-wide: calc(var(--tracking-normal) + 0.025em);
@@ -178,5 +276,23 @@ body {
   }
   html {
     @apply font-sans;
+  }
+}
+
+/* "Working now" glow for any card whose agent is active (ui.md › Active glow); pulses unless reduced motion. */
+@keyframes glow-pulse {
+  50% {
+    box-shadow:
+      0 0 0 1px var(--tone-info-solid),
+      0 0 22px 2px color-mix(in oklch, var(--tone-info-solid) 55%, transparent);
+  }
+}
+
+@utility glow-active {
+  box-shadow:
+    0 0 0 1px var(--tone-info-solid),
+    0 0 12px -2px color-mix(in oklch, var(--tone-info-solid) 60%, transparent);
+  @media (prefers-reduced-motion: no-preference) {
+    animation: glow-pulse 2.4s ease-in-out infinite;
   }
 }

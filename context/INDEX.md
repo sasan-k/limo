@@ -10,11 +10,10 @@ Entry points: HTTP API + SSE (`engine`), web UI (`ui`), `mise` tasks, `fx` CLI (
 - `skills/` — agent prompts + reference templates → loaded by `engine/limo/agents` (file read)
 - `engine/limo/api` — REST + SSE → calls `runner`, `agents`, `store`, `cost` (call)
 - `engine/limo/agents` — prompt registry, run service (tool loop, background worker), per-agent tools → `llm`, `executor` (call)
-- `engine/limo/llm` — LLM ports; backend `claude-cli` (default, ADR-14): `claude_cli.py` runs local `claude -p` per run, tools only via the engine's per-run MCP endpoint (`agents/mcp.py`, `/mcp/runs/{id}`); backend `api`: Anthropic adapter → Messages API (ADR-6)
+- `engine/limo/llm` — LLM ports; backend `claude-cli` (default): `claude_cli.py` runs local `claude -p` per run, tools only via the engine's per-run MCP endpoint (`agents/mcp.py`, `/mcp/runs/{id}`); backend `api`: Anthropic adapter → Messages API
 - `engine/limo/runner` — `loop.py`: runner switch + loop thread (while on, steps every feature; polls hosts every `host_poll_s`); startup recovery (`recovery.py`: active runs → `interrupted`, workspace reset); step: ship `review` tickets, else dispatch by ticket status via `fx` (one run at a time); poll merge requests → `agents`, `hosts`, `vcs`, `executor` (fx)
 - `engine/limo/hosts` — RepoHost port (open MR, auto-merge, status; issues with label `limo:<status>`; no merge), real adapters `GitHubHost` (REST + GraphQL auto-merge) and `GitLabHost` (REST v4) behind `RoutedHost` (default; shared `hosts/http.py`), `merge_requests` + `issues` repos; issue sync runs on each step (no issue for tickets already done/abandoned when first seen)
 - `engine/limo/vcs` — git via executor: ticket branches `limo/<feature>/<ticket>`, commit (never `work/`), push
-- `engine/limo/features` — intake (requirements saved to `work/<f>/requirements/`), phases architecture → spec → nfr → tickets driven by the runner
 - `engine/limo/incidents` — stuck detection (question, blocked, timeout, crash, no-transition), bundles in `work/<f>/incidents/`, resolver run, action parsing; actions applied: retry, answer (questions.md), edit-ticket (`fx retitle` + issue title), replan (once; note on next plan run), escalate/invalid → label `factory:needs-human` + issue comment with the ask; after 2 resolver attempts a ticket escalates directly; human replies (issue comment via poll, or inbox Continue) start a `human-reply` incident that does not count; resolve reports in `work/<f>/reports/`
 - `engine/limo/budget` — default + per-ticket/agent budgets, spend check after each Claude API call → `cost` (usage sums)
 - `engine/limo/inbox` — holds: tickets waiting for a human (budget now) → `store`
@@ -23,6 +22,7 @@ Entry points: HTTP API + SSE (`engine`), web UI (`ui`), `mise` tasks, `fx` CLI (
 - `engine/limo/executor` — runs commands in a workspace via `mise exec` (subprocess)
 - `engine/limo/store` — SQLite; `fx` owns the `tickets` table (file)
 - `engine/limo/events` — in-process `EventBus`; services publish, `api/events.py` streams SSE
+- `engine/limo/architecture` — Architecture page: start runs (refused while a run is active, ticket work is uncommitted or context commits are unpushed; checks out the default branch), after success commit `context/` and push straight to the default branch (`RunService.after_success` hook, shared workspace lock with the runner); read files, history, diffs from `origin/<default>` → `agents`, `vcs`
 - `engine/limo/prompts` — prompt editor: read/save/history/rollback of `skills/<agent>/` files as git commits → `vcs`, `store`
 - `engine/limo/board` — project board: features in `work/*/map.yaml` + tickets via `fx board` → `runner/tickets`
 - `engine/limo/cards` — agent card read model (one SQL query) → `store`
@@ -37,13 +37,13 @@ Python 3.12 · FastAPI · SQLite · Anthropic SDK · React + TypeScript + Vite +
 |---|---|
 | writes or reviews any code | code-rules.md (always) |
 | plans any ticket | security.md, performance.md (always) |
+| changes anything under `ui/` | ui.md |
 | needs to find where things live | layout.md |
 | adds/changes an endpoint, SSE event, or contract | api.md |
 | adds/changes tables, fields, migrations | data.md |
 | defines functional tests | testing.md |
 | needs versions, libs, build/test commands | stack.md |
 | uses domain terms | glossary.md |
-| touches a scope listed in adr/INDEX.md | adr/ADR-n.md (L2 first) |
 
 ## Commands
 - setup: `mise install && mise run setup`
@@ -55,5 +55,5 @@ Python 3.12 · FastAPI · SQLite · Anthropic SDK · React + TypeScript + Vite +
 - lint/format: `mise run lint`
 - quality gates: see code-rules.md › Quality gates
 
-## Scope tags (fixed vocabulary for ADRs and tickets)
+## Scope tags (fixed vocabulary for tickets)
 `api` `persistence` `auth` `ui` `infra` `testing` `agents` `runner` `host` `cost`

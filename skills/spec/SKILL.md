@@ -8,8 +8,7 @@ argument-hint: RQ-n
 ## Input
 - Already in your prompt (never read them again): `work/requirements/RQ-n/request.md`, `context/INDEX.md`,
   `context/glossary.md`; on a resume also this folder's `questions.md` (with answers) and what you wrote before.
-- On demand only: a `context/*.md` that INDEX.md routes to for this request's scope · `context/adr/INDEX.md`
-  (L1 lines) · `fx tickets work` (one line per existing ticket, for `depends_on`) · templates in this skill dir.
+- On demand only: a `context/*.md` that INDEX.md routes to for this request's scope · `fx tickets work` (one line per existing ticket, for `depends_on`) · templates in this skill dir.
 - You may read only `context/` and `work/requirements/RQ-n/`; never code or other requirement documents
   (Plan reads code). Reads are cheap only when targeted: line ranges, no browsing.
 - The request may mix new features, changes and bugs: you decide what each part is.

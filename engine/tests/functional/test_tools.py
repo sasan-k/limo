@@ -137,3 +137,24 @@ def test_context_pack_line_ranges_inside_or_after_backticks(
     assert results[0]["content"] == "    return 0\n"
     assert results[1]["content"] == "SECRET = 1\n"
     assert results[2]["content"] == "line 2\nline 3\nline 4\nline 5\nline 6\n"
+
+
+def test_no_agent_reads_adr_records(
+    client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
+) -> None:
+    """ADRs are records for humans: read_file and grep never return them, for any agent."""
+    add_cart_project(client, tmp_path)
+    write_workspace_file(settings, "shop", "context/adr/ADR-1.md", "# ADR-1: SQLite\nstatus: accepted\n")
+    write_workspace_file(settings, "shop", "context/data.md", "# Data\n- SQLite, plain SQL\n")
+    llm.script = [
+        tool_use("read_file", {"path": "context/adr/ADR-1.md"}, "tu_1"),
+        tool_use("grep", {"pattern": "SQLite", "path": "context"}, "tu_2"),
+        tool_use("grep", {"pattern": "SQLite", "path": "context/adr"}, "tu_3"),
+    ]
+    run = start_and_wait(client, "plan")
+    results = [m["content"][0] for m in (r.messages[-1] for r in llm.requests[1:])]
+    assert results[0]["content"] == "read not allowed: context/adr/ADR-1.md (ADRs are records for humans)"
+    assert results[1]["content"] == "context/data.md:2: - SQLite, plain SQL"
+    assert results[2]["is_error"] is True
+    calls = client.get(f"/api/runs/{run['id']}/tool-calls").json()
+    assert [c["status"] for c in calls] == ["rejected", "ok", "rejected"]

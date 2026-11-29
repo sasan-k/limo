@@ -1,10 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Save } from "lucide-react";
 import { useState } from "react";
 
 import { putJson } from "@/api/client";
 import { fileUrl } from "@/api/prompts";
 import type { PromptFile } from "@/api/types";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 
 /** Draft of one prompt or reference file; Save commits it as a new version (REQ-42, REQ-43). */
 export function PromptEditor({ file }: { file: PromptFile }) {
@@ -19,20 +21,21 @@ export function PromptEditor({ file }: { file: PromptFile }) {
     },
   });
   return (
-    <div className="flex flex-col gap-2">
-      <label className="flex flex-col gap-1 text-sm">
+    <div className="bg-card flex flex-col gap-3 rounded-lg shadow-xs p-4">
+      <label className="flex flex-col gap-1.5 text-sm font-medium">
         Content
-        <textarea
-          className="min-h-96 rounded-md border border-border bg-background p-2 font-mono text-sm"
+        <Textarea
+          className="min-h-[32rem] font-mono text-xs leading-relaxed"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
         />
       </label>
       <div className="flex items-center gap-3">
         <Button size="sm" disabled={save.isPending || draft === file.content} onClick={() => save.mutate()}>
+          <Save aria-hidden />
           Save
         </Button>
-        {save.isError && <span className="text-destructive text-sm">{save.error.message}</span>}
+        {save.isError && <span className="text-tone-danger-fg text-sm">{save.error.message}</span>}
       </div>
     </div>
   );
