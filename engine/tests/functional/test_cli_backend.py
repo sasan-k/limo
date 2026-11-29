@@ -71,6 +71,9 @@ def test_cli_run_is_an_isolated_claude_session(
     assert seen.request.cwd == settings.agent_cwd
     assert seen.request.max_budget_usd == 5.0
     assert seen.mcp["mcpServers"]["limo"]["url"] == f"{settings.engine_url}/mcp/runs/{run['id']}"
+    tool_ms = int((settings.command_timeout_s + 30) * 1000)
+    assert seen.mcp["mcpServers"]["limo"]["timeout"] == tool_ms
+    assert seen.request.tool_timeout_s == settings.command_timeout_s + 30
     assert seen.auth.startswith("Bearer ") and len(seen.auth) > 30
     assert seen.mcp_file_mode == 0o600
     assert not seen.request.mcp_config_file.exists()

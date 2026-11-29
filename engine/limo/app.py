@@ -128,7 +128,13 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     cli = CliRunner(
         deps.cli or ClaudeCli(settings.claude_bin),
         gateway,
-        CliConfig(settings.engine_url, settings.agent_cwd, settings.data_dir / "mcp", settings.run_timeout_s),
+        CliConfig(
+            settings.engine_url,
+            settings.agent_cwd,
+            settings.data_dir / "mcp",
+            settings.run_timeout_s,
+            settings.command_timeout_s,
+        ),
     )
     runs = RunService(
         RunStores(

@@ -47,6 +47,7 @@ class CliRequest:
     cwd: Path
     timeout_s: float
     max_budget_usd: float | None = None
+    tool_timeout_s: float | None = None  # MCP tool-call limit for the CLI (MCP_TOOL_TIMEOUT)
 
 
 @dataclass(frozen=True)

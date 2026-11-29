@@ -68,6 +68,8 @@ class ClaudeCli:
 
     def run(self, request: CliRequest, on_event: Callable[[dict[str, Any]], None]) -> CliResult:
         env = {"PATH": os.environ.get("PATH", ""), "HOME": os.environ.get("HOME", "")}
+        if request.tool_timeout_s is not None:
+            env["MCP_TOOL_TIMEOUT"] = str(int(request.tool_timeout_s * 1000))
         request.cwd.mkdir(parents=True, exist_ok=True)
         try:
             proc = subprocess.Popen(
