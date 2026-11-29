@@ -9,6 +9,7 @@ import { QueueButton } from "@/components/QueueButton";
 import { RunMeta } from "@/components/RunMeta";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
+import { formatUsd } from "@/lib/format";
 import { agentHue, HUE_TEXT } from "@/lib/hues";
 import { AgentIcon } from "@/lib/icons";
 import { cn } from "@/lib/utils";
@@ -55,10 +56,57 @@ function RunRow({ run }: { run: Run }) {
   );
 }
 
+/** Spend per agent on this ticket, from its runs, in the order each agent first ran; with the total. */
+function agentCosts(runs: Run[]): Array<{ agent: string; runs: number; micros: number }> {
+  const byAgent = new Map<string, { agent: string; runs: number; micros: number }>();
+  for (const run of [...runs].reverse()) {
+    const row = byAgent.get(run.agent) ?? { agent: run.agent, runs: 0, micros: 0 };
+    row.runs += 1;
+    row.micros += Math.round(Number(run.cost ?? 0) * 1e6);
+    byAgent.set(run.agent, row);
+  }
+  return [...byAgent.values()];
+}
+
+const usd = (micros: number) => formatUsd(String(micros / 1e6));
+
+function CostByAgent({ runs }: { runs: Run[] }) {
+  const rows = agentCosts(runs);
+  if (rows.length === 0) return null;
+  const total = rows.reduce((sum, r) => sum + r.micros, 0);
+  return (
+    <section aria-label="cost by agent" className="flex flex-col gap-2">
+      <h3 className="text-sm font-semibold">Cost by agent</h3>
+      <dl className="grid grid-cols-[1fr_max-content_max-content] items-center gap-x-4 gap-y-1 text-sm">
+        {rows.map((r) => (
+          <div key={r.agent} className="contents" data-testid={`cost-${r.agent}`}>
+            <dt className="flex items-center gap-2 capitalize">
+              <AgentIcon agent={r.agent} className={cn("size-4", HUE_TEXT[agentHue(r.agent)])} />
+              {r.agent}
+            </dt>
+            <dd className="text-muted-foreground text-xs">
+              {r.runs} {r.runs === 1 ? "run" : "runs"}
+            </dd>
+            <dd className="text-right font-mono text-xs tabular-nums">{usd(r.micros)}</dd>
+          </div>
+        ))}
+        <div className="contents font-semibold" data-testid="cost-total">
+          <dt className="border-border border-t pt-1">Total</dt>
+          <dd className="border-border border-t pt-1" />
+          <dd className="border-border border-t pt-1 text-right font-mono text-xs tabular-nums">
+            {usd(total)}
+          </dd>
+        </div>
+      </dl>
+    </section>
+  );
+}
+
 function Body({ detail }: { detail: TicketDetail }) {
   return (
     <>
       <Facts ticket={detail.ticket} />
+      <CostByAgent runs={detail.runs} />
       <section aria-label="scenarios" className="flex flex-col gap-2">
         <h3 className="text-sm font-semibold">Scenarios</h3>
         {detail.scenarios.length === 0 && <p className="text-muted-foreground text-sm">None found.</p>}
@@ -104,7 +152,7 @@ function useEscape(onClose: () => void): void {
   }, [onClose]);
 }
 
-/** One ticket's details beside the board: state, scenarios, plan and runs. Escape or Close dismisses it.
+/** One ticket's details beside the board: state, cost by agent, scenarios, plan and runs. Escape or Close dismisses it.
  * A todo ticket gets a Queue to plan button (`queued`: it is on the runner's queue). */
 export function TicketView(props: { project: string; id: string; queued: boolean; onClose: () => void }) {
   const { project, id, onClose } = props;

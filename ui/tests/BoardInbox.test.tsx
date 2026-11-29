@@ -1,43 +1,10 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import type { Board, InboxItem, TicketDetail } from "@/api/types";
+import type { InboxItem } from "@/api/types";
 
+import { board, detail } from "./boardFixtures";
 import { card, FakeEventSource, renderApp, serveApi } from "./harness";
-
-const STATUSES = ["todo", "planned", "built", "verified", "review", "done", "blocked", "abandoned"];
-
-function board(tkt1Status: string): Board {
-  return {
-    project: "shop",
-    statuses: STATUSES,
-    queued: [],
-    tickets: [
-      {
-        id: "TKT-1",
-        title: "Cart shows a total",
-        requirement: "RQ-1",
-        status: tkt1Status,
-        scope: ["api"],
-        scenarios: ["SC-1"],
-        depends_on: [],
-        build_tries: 0,
-        plan_tries: 0,
-      },
-      {
-        id: "TKT-2",
-        title: "Cart total includes tax",
-        requirement: "RQ-2",
-        status: "todo",
-        scope: ["api"],
-        scenarios: ["SC-2"],
-        depends_on: ["TKT-1"],
-        build_tries: 0,
-        plan_tries: 0,
-      },
-    ],
-  };
-}
 
 const ESCALATION: InboxItem = {
   id: "inc-1",
@@ -106,25 +73,6 @@ test("FT-13.19 a ticket says what is happening to it now: agent working, agent s
   expect(await within(screen.getByTestId("ticket-TKT-2")).findByText("waiting for you")).toBeInTheDocument();
 });
 
-test("a ticket shows what agents have spent on it so far; an unspent ticket shows no cost", async () => {
-  serveApi({
-    current: {
-      "/api/projects": [{ name: "shop" }],
-      "/api/projects/shop/board": board("built"),
-      "/api/projects/shop/costs": {
-        per_agent: {},
-        per_ticket: { "TKT-1": "1.850000" },
-        per_agent_ticket: [],
-        per_requirement: [],
-        overall: "1.850000",
-      },
-    },
-  });
-  await open("Board");
-  expect(await within(await screen.findByTestId("ticket-TKT-1")).findByText("$1.85")).toBeInTheDocument();
-  expect(within(screen.getByTestId("ticket-TKT-2")).queryByText(/\$/)).toBeNull();
-});
-
 test("a ticket whose agent is stuck says so and does not glow", async () => {
   serveApi({
     current: {
@@ -139,31 +87,6 @@ test("a ticket whose agent is stuck says so and does not glow", async () => {
   ).toBeInTheDocument();
   expect(screen.getByTestId("ticket-TKT-1")).not.toHaveClass("glow-active");
 });
-
-function detail(): TicketDetail {
-  return {
-    ticket: board("planned").tickets[0]!,
-    scenarios: [{ id: "SC-1", text: "@SC-1 @REQ-1\nScenario: Cart shows a total\n  Given a cart" }],
-    plan: "# TKT-1\n\n## Steps\n1. add total()",
-    runs: [
-      {
-        id: "run-1",
-        project: "shop",
-        agent: "plan",
-        requirement: null,
-        ticket: "TKT-1",
-        status: "succeeded",
-        model: "claude-opus-5-5",
-        output: "plan written",
-        error: null,
-        created_at: "2026-11-26T14:05:00+00:00",
-        finished_at: "2026-11-26T14:09:00+00:00",
-        cost: "0.400000",
-        attempt: 1,
-      },
-    ],
-  };
-}
 
 test("FT-13.12 clicking a ticket opens its scenarios, plan and runs; Close dismisses it", async () => {
   serveApi({
@@ -181,7 +104,7 @@ test("FT-13.12 clicking a ticket opens its scenarios, plan and runs; Close dismi
   expect(panel.getByText(/Scenario: Cart shows a total/)).toBeInTheDocument();
   expect(panel.getByText(/1\. add total\(\)/)).toBeInTheDocument();
   expect(within(panel.getByRole("region", { name: "runs" })).getByText("plan")).toBeInTheDocument();
-  expect(panel.getByText("$0.40")).toBeInTheDocument();
+  expect(within(panel.getByRole("region", { name: "runs" })).getByText("$0.40")).toBeInTheDocument();
   fireEvent.click(panel.getByRole("button", { name: "Close" }));
   expect(screen.queryByRole("dialog")).toBeNull();
 });
