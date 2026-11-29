@@ -55,6 +55,18 @@ TOOL_SPECS: dict[str, dict[str, Any]] = {
 }
 
 
+PYTHONS = frozenset({"python", "python3"})
+
+
+def factory_fx(argv: list[str]) -> list[str]:
+    """A project's own copy of fx (`scripts/fx.py`, `python3 scripts/fx.py`, ...) runs as the factory's `fx`:
+    the copy may be from an older factory and not know the current work/ layout."""
+    start = 1 if argv and argv[0] in PYTHONS else 0
+    if len(argv) > start and argv[start] != "fx" and Path(argv[start]).name in ("fx", "fx.py"):
+        return ["fx", *argv[start + 1 :]]
+    return argv
+
+
 @dataclass(frozen=True)
 class AccessScope:
     """Paths (workspace-relative; a trailing `/` means the whole directory) an agent may read and write,
@@ -299,6 +311,7 @@ class ToolBox:
         argv = tool_input.get("argv")
         if not isinstance(argv, list) or not all(isinstance(a, str) for a in argv):
             raise _InvalidInput("argv required")
+        argv = factory_fx(argv)
         target = " ".join(argv)
         if ctx.scope is not None and (not argv or not ctx.scope.can_run(argv[0])):
             allowed = ", ".join(ctx.scope.commands or ())

@@ -13,7 +13,7 @@ SELECT r.agent, r.id AS run_id, p.name AS project, r.requirement, r.ticket, r.st
      WHERE CASE WHEN r.ticket IS NULL THEN u.run_id = r.id
        ELSE u.project_id = r.project_id AND u.ticket = r.ticket AND u.agent = r.agent END) AS cost_micros,
   EXISTS (SELECT 1 FROM incidents i
-     WHERE i.project_id = r.project_id AND i.ticket = r.ticket
+     WHERE i.project_id = r.project_id AND i.ticket = r.ticket AND (i.run_id = r.id OR i.run_id IS NULL)
        AND (i.status = 'open' OR (i.status = 'needs_human' AND i.reply IS NULL))) AS has_incident
 FROM (SELECT runs.*, ROW_NUMBER() OVER (PARTITION BY agent ORDER BY created_at DESC, rowid DESC) AS rn
       FROM runs) r

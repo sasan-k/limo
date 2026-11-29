@@ -158,3 +158,19 @@ def test_no_agent_reads_adr_records(
     assert results[2]["is_error"] is True
     calls = client.get(f"/api/runs/{run['id']}/tool-calls").json()
     assert [c["status"] for c in calls] == ["rejected", "ok", "rejected"]
+
+
+def test_project_copy_of_fx_runs_as_factory_fx(
+    client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
+) -> None:
+    """A run of the project's own scripts/fx.py (maybe from an older factory) runs the factory's fx."""
+    add_cart_project(client, tmp_path)
+    write_workspace_file(settings, "shop", "scripts/fx.py", "raise SystemExit('old copy')\n")
+    llm.script = [
+        tool_use("run_command", {"argv": ["python3", "scripts/fx.py", "status", "work", "TKT-1"]}, "tu_1"),
+        tool_use("run_command", {"argv": ["./scripts/fx.py", "status", "work", "TKT-1"]}, "tu_2"),
+    ]
+    start_and_wait(client, "build")
+    results = [r.messages[-1]["content"][0] for r in llm.requests[1:3]]
+    assert [r["is_error"] for r in results] == [False, False]
+    assert all(r["content"].startswith("TKT-1: status=") for r in results)

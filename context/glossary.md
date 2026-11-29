@@ -6,7 +6,7 @@
 | Action | One allowlisted resolver decision: retry, answer, edit-ticket, escalate | `ResolverAction` | Tool call |
 | Agent | A configured role: prompt + reference files + model + tool allowlist | `Agent` | Run |
 | Agent card | UI tile for one agent: model, state, current ticket, cost, last run | `AgentCard` | Board |
-| Agent state | idle (no run), active (a run in progress), stuck (its ticket has an open incident) | `AgentState` | Ticket status |
+| Agent state | idle (no run), active (a run in progress), stuck (its latest run got stuck: an open incident on that run) | `AgentState` | Ticket status |
 | Allowlist | Tool names an agent may call; anything else is rejected | `allowlist` | Action |
 | Attempt | Number of a run for the same ticket and stage (1, 2, …) | `attempt` | Tries |
 | Board | UI view of tickets grouped by ticket status, with dependencies | `Board` | Agent card |
