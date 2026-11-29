@@ -13,6 +13,7 @@ MAX_MATCHES = 50
 MAX_LINE = 200  # chars per grep match line; results stay in the agent's context every later turn
 MAX_WRITE = 1_000_000
 MAX_STDERR = 2_000
+MAX_FAILED_STDOUT = 3_000  # tail of stdout on failure: pytest, mypy and tsc print their findings there
 # Records for humans that no agent ever reads (decisions live as rules in the snapshot); writes are allowed.
 NEVER_READ = ("context/adr/",)
 
@@ -321,10 +322,20 @@ class ToolBox:
         except ExecutorError as e:
             return ToolOutcome(f"command failed: {e}", "error", target)
         if result.code != 0:
-            text = f"command failed (exit {result.code}): {result.stderr[:MAX_STDERR]}"
+            text = f"command failed (exit {result.code}): {_failure_output(result.stdout, result.stderr)}"
             return ToolOutcome(text, "error", target)
         return ToolOutcome(result.stdout, "ok", target)
 
     def _host_query(self, ctx: ToolContext, tool_input: dict[str, Any]) -> ToolOutcome:
         query = _str(tool_input, "query")
         return ToolOutcome("host_query is not available yet", "error", query)
+
+
+def _failure_output(stdout: str, stderr: str) -> str:
+    """What a failed command said: the ends of stdout and stderr, where the findings and errors are."""
+    out, err = stdout.strip(), stderr.strip()
+    parts = [err[-MAX_STDERR:]] if err else []
+    if out:
+        cut = "…" if len(out) > MAX_FAILED_STDOUT else ""
+        parts.append(f"stdout:\n{cut}{out[-MAX_FAILED_STDOUT:]}")
+    return "\n".join(parts)

@@ -94,6 +94,23 @@ def test_ft_2_13_failing_command_is_an_error(client: TestClient, llm: FakeLlm, t
     assert result["content"].startswith("command failed (exit 1)")
 
 
+def test_failing_command_shows_the_end_of_its_stdout(
+    client: TestClient, llm: FakeLlm, tmp_path: Path
+) -> None:
+    """A failing command's result carries its stderr and the tail of its stdout, where test runners and type
+    checkers print why they failed; a long stdout is cut from the front."""
+    add_cart_project(client, tmp_path)
+    script = (
+        "import sys; print('x' * 5000); print('FAILED test_cart.py::test_total'); sys.exit('task failed')"
+    )
+    llm.script = [tool_use("run_command", {"argv": ["python3", "-c", script]})]
+    start_and_wait(client, "build")
+    content = _first_tool_result(llm)["content"]
+    assert content.startswith("command failed (exit 1): task failed\nstdout:\n…")
+    assert content.endswith("FAILED test_cart.py::test_total")
+    assert len(content) < 3_200
+
+
 def test_grep_results_are_capped_and_lines_shortened(
     client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
 ) -> None:
