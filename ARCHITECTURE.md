@@ -103,9 +103,9 @@ stateDiagram-v2
 flowchart LR
     subgraph APP["factory repo = the app (clone and run)"]
         AG[agents/&lt;name&gt;/prompt.md<br/>+ refs/ templates]
-        UI[ui/ — style guide context/ui.md · Radix Colors<br/>home dashboard · sidebar shell + total cost · project picker · runner switch<br/>agent cards: working now · model picker · one ticket board + ticket details · drag to plan next<br/>Plan: intake · RQ list · Create tickets · spec log<br/>Architecture: 3 run buttons · context/ docs · git history · run log<br/>prompt editor<br/>inbox: escalations · budgets · spec questions<br/>cost: per requirement · filters<br/>pipelines: per-ticket stage strip · node drawer]
+        UI[ui/ — style guide context/ui.md · Radix Colors<br/>home dashboard · sidebar shell + total cost · project picker · runner switch<br/>agent cards: working now · model picker · one ticket board + ticket details · drag to queue for planning<br/>Plan: intake · RQ list · Create tickets · spec log<br/>Architecture: 3 run buttons · context/ docs · git history · run log<br/>prompt editor<br/>inbox: escalations · budgets · spec questions<br/>cost: per requirement · filters<br/>pipelines: per-ticket stage strip · node drawer]
         subgraph ENG["engine/ (Python)"]
-            RUN[Runner<br/>dispatch by ticket status · picked ticket plans next · stuck guard<br/>manual mode: approval after each stage<br/>writes ticket_events<br/>never starts spec/architecture]
+            RUN[Runner<br/>dispatch by ticket status · plans only queued tickets · active-ticket cap · stuck guard<br/>manual mode: approval after each stage<br/>writes ticket_events<br/>never starts spec/architecture]
             RQS[Requirements<br/>RQ-n status · Create tickets]
             ARS[Architecture<br/>3 run buttons · push context/<br/>docs · git history]
             RT[Agent runtime<br/>claude -p per run · or Messages API loop]
@@ -128,7 +128,8 @@ flowchart LR
     RT -->|system = prompt.md| AG
     RT --> TOOLS
     TOOLS --> FX
-    TOOLS -->|read/write, run tests| WS[(Workspace:<br/>cloned target repo<br/>context/ + work/ + code)]
+    TOOLS -->|read/write, run tests| WT[(Ticket worktree per ticket:<br/>.factory/tickets/project/TKT-n<br/>branch limo/TKT-n · code)]
+    WT -->|work/ link| WS[(Project workspace:<br/>cloned target repo on default branch<br/>context/ + shared work/)]
     RT -->|claude -p, user login| CC[Claude Code CLI]
     CC -->|tool calls| MCP
     MCP --> TOOLS

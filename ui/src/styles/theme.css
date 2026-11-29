@@ -40,10 +40,22 @@
   --brand-mark: var(--tomato-9);
   /* app backdrop: soft shade, cool blue glow top-left, warm hint bottom-right, over slate-4 */
   --app-bg:
-    radial-gradient(60rem 40rem at 0% 0%, color-mix(in oklab, var(--blue-5) 55%, transparent), transparent 70%),
-    radial-gradient(50rem 35rem at 100% 100%, color-mix(in oklab, var(--tomato-4) 45%, transparent), transparent 70%),
+    radial-gradient(
+      60rem 40rem at 0% 0%,
+      color-mix(in oklab, var(--blue-5) 55%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      50rem 35rem at 100% 100%,
+      color-mix(in oklab, var(--tomato-4) 45%, transparent),
+      transparent 70%
+    ),
     linear-gradient(180deg, var(--slate-3), var(--slate-5));
-  --brand-gradient: linear-gradient(135deg, var(--slate-12), color-mix(in oklab, var(--slate-12), var(--blue-9) 25%));
+  --brand-gradient: linear-gradient(
+    135deg,
+    var(--slate-12),
+    color-mix(in oklab, var(--slate-12), var(--blue-9) 25%)
+  );
   /* status tones, three colors only: blue = info/progress, navy (slate-12) = success, tomato = warning/danger;
      bg step 3 · fg step 11 mixed 30% toward 12 (AA on step 3) · border 6 · solid 9 */
   --tone-neutral-bg: var(--slate-3);
@@ -139,10 +151,22 @@
   --secondary: var(--slate-5);
   --accent-soft: var(--slate-5);
   --app-bg:
-    radial-gradient(60rem 40rem at 0% 0%, color-mix(in oklab, var(--blue-3) 70%, transparent), transparent 70%),
-    radial-gradient(50rem 35rem at 100% 100%, color-mix(in oklab, var(--tomato-3) 50%, transparent), transparent 70%),
+    radial-gradient(
+      60rem 40rem at 0% 0%,
+      color-mix(in oklab, var(--blue-3) 70%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      50rem 35rem at 100% 100%,
+      color-mix(in oklab, var(--tomato-3) 50%, transparent),
+      transparent 70%
+    ),
     linear-gradient(180deg, var(--slate-1), var(--slate-2));
-  --brand-gradient: linear-gradient(135deg, var(--slate-5), color-mix(in oklab, var(--slate-5), var(--blue-9) 25%));
+  --brand-gradient: linear-gradient(
+    135deg,
+    var(--slate-5),
+    color-mix(in oklab, var(--slate-5), var(--blue-9) 25%)
+  );
 }
 
 @theme inline {

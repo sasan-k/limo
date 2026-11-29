@@ -11,6 +11,7 @@ class StepResult(BaseModel):
         "started",
         "run_active",
         "no_ready_ticket",
+        "ticket_limit",
         "shipped",
         "resolving",
         "resolved",

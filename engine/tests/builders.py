@@ -84,11 +84,19 @@ def make_skills_repo(root: Path) -> Path:
     return app / "skills"
 
 
+CART_TICKETS = ("TKT-1", "TKT-2", "TKT-3")
+
+
 def add_cart_project(
-    client: TestClient, root: Path, name: str = "shop", extra: dict[str, str] | None = None
+    client: TestClient,
+    root: Path,
+    name: str = "shop",
+    extra: dict[str, str] | None = None,
+    queue: bool = True,
 ) -> None:
     """Add project `name` whose repo has src/cart.py, src/payment.py, CLAUDE.md, the feature cart map, the
-    TKT-1 and TKT-3 plans, and any `extra` files."""
+    TKT-1 and TKT-3 plans, and any `extra` files. With `queue`, TKT-1..3 are queued so the runner plans
+    them."""
     url = make_git_repo(
         root,
         name,
@@ -106,6 +114,9 @@ def add_cart_project(
     )
     r = client.post("/api/projects", json={"name": name, "git_url": url, "host": "github"})
     assert r.status_code == 201
+    if queue:
+        for ticket in CART_TICKETS:
+            assert client.put(f"/api/projects/{name}/board/queue/{ticket}").status_code == 200
 
 
 def fx_env(settings: Settings, project: str) -> dict[str, str]:
@@ -136,6 +147,17 @@ def get_status(settings: Settings, project: str, ticket: str) -> str:
         text=True,
     ).stdout
     return out.split("status=", 1)[1].split()[0]
+
+
+def ticket_dir(settings: Settings, project: str, ticket: str) -> Path:
+    """The ticket's own worktree."""
+    return settings.tickets_dir / project / ticket
+
+
+def write_ticket_file(settings: Settings, project: str, ticket: str, rel: str, text: str) -> None:
+    path = ticket_dir(settings, project, ticket) / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
 
 
 def write_workspace_file(settings: Settings, project: str, rel: str, text: str) -> None:

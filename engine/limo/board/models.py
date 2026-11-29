@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel
 
 from limo.agents.models import Run
 
@@ -21,13 +21,7 @@ class Board(BaseModel):
     project: str
     statuses: list[str]
     tickets: list[BoardTicket]
-    next: str | None = None  # the todo ticket a human picked to plan next
-
-
-class NextIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    ticket: str = Field(pattern=r"^TKT-\d+$")
+    queued: list[str] = []  # todo tickets queued for the runner to plan, in board order
 
 
 class ScenarioText(BaseModel):

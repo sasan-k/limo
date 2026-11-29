@@ -39,24 +39,24 @@ function DependsOn({ ids }: { ids: string[] }) {
   );
 }
 
-/** Badge on the todo ticket picked to plan next. */
-function NextBadge() {
+/** Badge on a todo ticket queued for the runner to plan. */
+function QueuedBadge() {
   return (
     <span className="text-tone-progress-fg flex items-center gap-1 text-xs font-semibold">
       <ListStart aria-hidden className="size-3.5" />
-      next to plan
+      queued to plan
     </span>
   );
 }
 
 /** One ticket on the board: status icon, id, its requirement document (in that document's hue),
  * title and the tickets it depends on (REQ-40). It glows while an agent works on it. Clicking opens its details.
- * A todo ticket can be dragged onto Planned to plan it next. */
+ * A todo ticket can be dragged onto Planned to queue it for planning. */
 export function TicketCard(props: {
   ticket: BoardTicket;
   selected: boolean;
   active?: boolean;
-  next?: boolean;
+  queued?: boolean;
   onOpen: () => void;
 }) {
   const { ticket } = props;
@@ -68,7 +68,7 @@ export function TicketCard(props: {
       data-testid={`ticket-${ticket.id}`}
       data-tone={tone}
       data-active={props.active ? "true" : undefined}
-      data-next={props.next ? "true" : undefined}
+      data-queued={props.queued ? "true" : undefined}
       aria-pressed={props.selected}
       draggable={draggable}
       onDragStart={(e) => {
@@ -84,7 +84,7 @@ export function TicketCard(props: {
       )}
     >
       <IdLine ticket={ticket} />
-      {props.next && <NextBadge />}
+      {props.queued && <QueuedBadge />}
       <span className="line-clamp-2 text-sm font-medium">{ticket.title}</span>
       <DependsOn ids={ticket.depends_on} />
     </button>

@@ -16,7 +16,8 @@ class Settings(BaseSettings):
     scripts_dir: Path = REPO_ROOT / "scripts"
     command_timeout_s: float = 600.0
     run_timeout_s: float = 1800.0
-    max_concurrent_tickets: int = 1
+    max_concurrent_tickets: int = 1  # agent runs at the same time (ADR-11)
+    max_active_tickets: int = Field(default=1, ge=1)  # tickets planned, built or verified at the same time
     anthropic_api_key: SecretStr | None = Field(
         default=None, validation_alias=AliasChoices("ANTHROPIC_API_KEY", "anthropic_api_key")
     )
@@ -58,3 +59,8 @@ class Settings(BaseSettings):
     @property
     def workspaces_dir(self) -> Path:
         return self.data_dir / "workspaces"
+
+    @property
+    def tickets_dir(self) -> Path:
+        """One git worktree per active ticket: `<tickets_dir>/<project>/<ticket>`."""
+        return self.data_dir / "tickets"

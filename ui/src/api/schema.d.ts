@@ -90,7 +90,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/projects/{name}/board/next": {
+    "/api/projects/{name}/board/queue/{ticket}": {
         parameters: {
             query?: never;
             header?: never;
@@ -98,11 +98,11 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Pick Next */
-        put: operations["pick_next_api_projects__name__board_next_put"];
+        /** Enqueue */
+        put: operations["enqueue_api_projects__name__board_queue__ticket__put"];
         post?: never;
-        /** Unpick Next */
-        delete: operations["unpick_next_api_projects__name__board_next_delete"];
+        /** Dequeue */
+        delete: operations["dequeue_api_projects__name__board_queue__ticket__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -709,8 +709,11 @@ export interface components {
             statuses: string[];
             /** Tickets */
             tickets: components["schemas"]["BoardTicket"][];
-            /** Next */
-            next?: string | null;
+            /**
+             * Queued
+             * @default []
+             */
+            queued: string[];
         };
         /** BoardTicket */
         BoardTicket: {
@@ -909,11 +912,6 @@ export interface components {
         ModelIn: {
             /** Model */
             model: string;
-        };
-        /** NextIn */
-        NextIn: {
-            /** Ticket */
-            ticket: string;
         };
         /** PollResult */
         PollResult: {
@@ -1180,7 +1178,7 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "started" | "run_active" | "no_ready_ticket" | "shipped" | "resolving" | "resolved" | "needs_human" | "answered";
+            reason: "started" | "run_active" | "no_ready_ticket" | "ticket_limit" | "shipped" | "resolving" | "resolved" | "needs_human" | "answered";
         };
         /** TicketBudget */
         TicketBudget: {
@@ -1411,20 +1409,17 @@ export interface operations {
             };
         };
     };
-    pick_next_api_projects__name__board_next_put: {
+    enqueue_api_projects__name__board_queue__ticket__put: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 name: string;
+                ticket: string;
             };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["NextIn"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -1446,12 +1441,13 @@ export interface operations {
             };
         };
     };
-    unpick_next_api_projects__name__board_next_delete: {
+    dequeue_api_projects__name__board_queue__ticket__delete: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 name: string;
+                ticket: string;
             };
             cookie?: never;
         };

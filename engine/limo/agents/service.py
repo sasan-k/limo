@@ -24,6 +24,7 @@ from limo.inbox.service import InboxService
 from limo.llm.ports import LlmClient, LlmError, LlmRequest
 from limo.projects.repo import ProjectRepo
 from limo.requirements.paths import plan_rel
+from limo.vcs.worktrees import stage_workspace
 
 # Runs after a run of that agent succeeded; returns an error that fails the run, or None.
 AfterRun = Callable[[Run], str | None]
@@ -59,6 +60,9 @@ class RunConfig:
     max_turns: int
     fx_db: Path
     backend: str = "api"
+    tickets_root: Path | None = (
+        None  # ticket worktrees (limo.vcs.worktrees); None: always the project workspace
+    )
 
 
 @dataclass(frozen=True)
@@ -184,7 +188,7 @@ class RunService:
             self._stores.runs.finish(run.id, "failed", None, f"project not found: {run.project}")
             return
         ref = CallRef(run.id, project.id, run.agent, run.ticket)
-        workspace = Path(project.workspace)
+        workspace = stage_workspace(self._config.tickets_root, project, run.agent, run.ticket)
         readable: dict[str, tuple[int, int] | None] | None = None
         scope: AccessScope | None = None
         task = _task(run)

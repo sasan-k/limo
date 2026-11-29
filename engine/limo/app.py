@@ -68,12 +68,13 @@ from limo.requirements.repo import RequirementRepo
 from limo.requirements.service import RequirementService
 from limo.runner.loop import LoopConfig, RunnerLoop
 from limo.runner.recovery import RecoveryService
-from limo.runner.repo import NextTicketRepo
+from limo.runner.repo import QueueRepo
 from limo.runner.service import RunnerDeps, RunnerService
 from limo.runner.shipping import ShippingService
 from limo.runner.tickets import TicketBoard
 from limo.store.db import migrate
 from limo.vcs.git import GitOps
+from limo.vcs.worktrees import TicketWorkspaces
 
 
 @dataclass(frozen=True)
@@ -99,6 +100,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
         RunRepo(settings.db_path),
         ProjectRepo(settings.db_path),
         GitOps(deps.executor, settings.command_timeout_s),
+        settings.tickets_dir,
     ).recover()
     events = EventBus()
     projects = ProjectService(
@@ -145,12 +147,14 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             settings.max_turns,
             fx_db=settings.db_path,
             backend=settings.agent_backend,
+            tickets_root=settings.tickets_dir,
         ),
         events,
     )
     git = GitOps(deps.executor, settings.command_timeout_s)
     workspace_lock = threading.RLock()  # one git checkout per project: runner steps and architecture
-    shipping = ShippingService(git, host, MergeRequestRepo(settings.db_path), board)
+    worktrees = TicketWorkspaces(git, settings.tickets_dir)
+    shipping = ShippingService(git, host, MergeRequestRepo(settings.db_path), board, worktrees)
     incident_repo = IncidentRepo(settings.db_path)
     requirements = RequirementService(
         RequirementRepo(settings.db_path), ProjectRepo(settings.db_path), runs, board, events
@@ -163,7 +167,6 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             board,
             inbox,
             shipping,
-            git,
             IssueService(host, IssueRepo(settings.db_path), board),
             IncidentService(
                 IncidentDeps(
@@ -180,9 +183,10 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             ),
             issue_repo=IssueRepo(settings.db_path),
             requirements=requirements,
-            picks=NextTicketRepo(settings.db_path),
+            queue=QueueRepo(settings.db_path),
+            worktrees=worktrees,
         ),
-        settings.max_concurrent_tickets,
+        (settings.max_concurrent_tickets, settings.max_active_tickets),
         workspace_lock,
     )
     architecture = ArchitectureService(ProjectRepo(settings.db_path), runs, git, workspace_lock)
@@ -207,9 +211,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     )
     app.include_router(cards_router(AgentCardService(CardRepo(settings.db_path), agent_settings, models)))
     app.include_router(
-        board_router(
-            BoardService(ProjectRepo(settings.db_path), board, runs, NextTicketRepo(settings.db_path))
-        )
+        board_router(BoardService(ProjectRepo(settings.db_path), board, runs, QueueRepo(settings.db_path)))
     )
     app.include_router(
         prompts_router(PromptService(settings.skills_dir, git, PromptSaveRepo(settings.db_path), events))

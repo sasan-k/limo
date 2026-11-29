@@ -34,7 +34,7 @@ def build_app(seed: bool = True) -> FastAPI:
     app = create_app(settings, deps)
     if seed:
         client = TestClient(app)
-        add_cart_project(client, data_dir / "repos", extra=CONTEXT)
+        add_cart_project(client, data_dir / "repos", extra=CONTEXT, queue=False)
         client.post("/api/projects/shop/requirements", json={"body": "# Bulk import\nImport carts from CSV."})
     return app
 

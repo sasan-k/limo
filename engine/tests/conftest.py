@@ -1,6 +1,7 @@
 import os
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -23,8 +24,12 @@ def llm() -> FakeLlm:
 
 
 @pytest.fixture
-def settings(tmp_path: Path) -> Settings:
-    return Settings(data_dir=tmp_path / "data", anthropic_api_key="sk-canary-123", _env_file=None)
+def settings(tmp_path: Path, request: pytest.FixtureRequest) -> Settings:
+    """Test settings; parametrize `settings` indirectly with a dict to override fields."""
+    overrides: dict[str, Any] = getattr(request, "param", {})
+    return Settings(
+        data_dir=tmp_path / "data", anthropic_api_key="sk-canary-123", _env_file=None, **overrides
+    )
 
 
 @pytest.fixture

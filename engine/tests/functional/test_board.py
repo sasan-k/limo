@@ -135,34 +135,33 @@ def test_ft_13_14_unknown_ticket_is_not_found(client: TestClient, tmp_path: Path
     assert client.get("/api/projects/shop/board/bogus").status_code == 422
 
 
-def test_ft_13_15_pick_ready_ticket_as_next(client: TestClient, tmp_path: Path) -> None:
-    """FT-13.15 dropping a ready todo ticket on Planned marks it next; dropping it back clears it."""
-    add_cart_project(client, tmp_path)
-    assert client.get("/api/projects/shop/board").json()["next"] is None
-    r = client.put("/api/projects/shop/board/next", json={"ticket": "TKT-3"})
+def test_ft_13_15_queue_todo_tickets_and_dequeue(client: TestClient, tmp_path: Path) -> None:
+    """FT-13.15 todo tickets dropped on Planned are queued (several, even with open dependencies);
+    dragging one back to todo dequeues it. Their status stays todo."""
+    add_cart_project(client, tmp_path, queue=False)
+    assert client.get("/api/projects/shop/board").json()["queued"] == []
+    assert client.put("/api/projects/shop/board/queue/TKT-3").status_code == 200
+    r = client.put("/api/projects/shop/board/queue/TKT-2")
     assert r.status_code == 200
-    assert r.json()["next"] == "TKT-3"
-    assert _tickets(r.json())["TKT-3"]["status"] == "todo"
-    assert client.get("/api/projects/shop/board").json()["next"] == "TKT-3"
-    r = client.delete("/api/projects/shop/board/next")
+    assert r.json()["queued"] == ["TKT-2", "TKT-3"]
+    assert _tickets(r.json())["TKT-2"]["status"] == "todo"
+    assert client.put("/api/projects/shop/board/queue/TKT-2").json()["queued"] == ["TKT-2", "TKT-3"]
+    r = client.delete("/api/projects/shop/board/queue/TKT-3")
     assert r.status_code == 200
-    assert r.json()["next"] is None
+    assert r.json()["queued"] == ["TKT-2"]
+    assert client.get("/api/projects/shop/board").json()["queued"] == ["TKT-2"]
 
 
-def test_ft_13_16_pick_refuses_waiting_or_started_tickets(
+def test_ft_13_16_queue_refuses_started_or_unknown_tickets(
     client: TestClient, settings: Settings, tmp_path: Path
 ) -> None:
-    """FT-13.16 a ticket waiting on dependencies, past todo, unknown or malformed cannot go next."""
-    add_cart_project(client, tmp_path)
+    """FT-13.16 a ticket past todo, unknown, malformed or in an unknown project cannot be queued."""
+    add_cart_project(client, tmp_path, queue=False)
     set_status(settings, "shop", "TKT-3", "planned")
-    waiting = client.put("/api/projects/shop/board/next", json={"ticket": "TKT-2"})
-    assert waiting.status_code == 409
-    assert waiting.json()["error"]["code"] == "ticket_not_ready"
-    assert "TKT-1" in waiting.json()["error"]["message"]
-    started = client.put("/api/projects/shop/board/next", json={"ticket": "TKT-3"})
+    started = client.put("/api/projects/shop/board/queue/TKT-3")
     assert started.status_code == 409
     assert started.json()["error"]["code"] == "ticket_not_todo"
-    assert client.put("/api/projects/shop/board/next", json={"ticket": "TKT-9"}).status_code == 404
-    assert client.put("/api/projects/shop/board/next", json={"ticket": "x"}).status_code == 422
-    assert client.put("/api/projects/nope/board/next", json={"ticket": "TKT-1"}).status_code == 404
-    assert client.get("/api/projects/shop/board").json()["next"] is None
+    assert client.put("/api/projects/shop/board/queue/TKT-9").status_code == 404
+    assert client.put("/api/projects/shop/board/queue/x").status_code == 422
+    assert client.put("/api/projects/nope/board/queue/TKT-1").status_code == 404
+    assert client.get("/api/projects/shop/board").json()["queued"] == []

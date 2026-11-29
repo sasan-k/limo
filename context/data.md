@@ -4,7 +4,7 @@
 ## Stores
 - SQLite file `.factory/state.db` (path from config; passed to `fx` as `FX_DB`) — all app state
 - git: agent prompts in `skills/` (versioned by commits from the prompt editor); target code in workspaces
-- files: per-project `context/` + `work/` inside each workspace (factory artifacts, owned by agents)
+- files: per-project `context/` + `work/` inside each workspace (factory artifacts, owned by agents); one git worktree per active ticket in `.factory/tickets/<project>/<TKT-n>` whose `work/` links to the project's
 
 ## Conventions
 - table naming: snake_case plural; column naming: snake_case
@@ -36,6 +36,6 @@
 - `incidents` — project_id, feature, ticket, k, trigger, status (open|resolved|needs_human), run_id, resolver_run_id, action — `010_incidents.sql`; `incidents.note_pending`, `ask`, `reply`, `human_input`, `last_comment_id` (`012_escalations.sql`); `runs.ticket_status` (status at dispatch), `runs.note` (replan fix in the plan task); `runs` finish only while queued/running; `013_runs_interrupted.sql` rebuilt `runs` (status `interrupted`, `attempt`); index `runs_agent_created` (agent, created_at) — `014_runs_agent_index.sql`
 - `prompt_saves` — agent, path, version (git sha), action (save|rollback), created_at — `015_prompt_saves.sql` (audit)
 - `prices` — model (PK), input/output/cache_read/cache_write micros per MTok — `004_cost.sql`; no price → cost 0, `priced = 0`
-- `next_tickets` — project_id (PK), ticket, created_at — `017_next_tickets.sql`; the ticket picked to plan next, cleared when its plan run starts
+- `queued_tickets` — project_id + ticket (PK), created_at — `018_queued_tickets.sql` (replaces `017_next_tickets.sql`); tickets the runner may plan; an entry leaves when its ticket is done or abandoned
 - `agent_settings` — agent (PK), model, updated_at — `003_agent_settings.sql`
 - `settings` — caps, polling interval (planned)

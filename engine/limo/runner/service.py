@@ -16,13 +16,16 @@ from limo.projects.models import Project
 from limo.projects.repo import ProjectRepo
 from limo.requirements.service import RequirementService
 from limo.runner.models import PollResult, StepResult
-from limo.runner.repo import NextTicketRepo
-from limo.runner.shipping import ShippingService, ticket_branch
+from limo.runner.repo import QueueRepo
+from limo.runner.shipping import ShippingService
 from limo.runner.tickets import TicketBoard, TicketState
-from limo.vcs.git import GitError, GitOps
+from limo.vcs.git import GitError
+from limo.vcs.worktrees import TicketWorkspaces
 
 AgentName = Literal["plan", "build", "verify", "close"]
 NEXT_AGENT: dict[str, AgentName] = {"verified": "close", "built": "verify", "planned": "build"}
+FINISHED = frozenset({"done", "abandoned"})
+Target = tuple[AgentName, str, str]
 
 
 @dataclass(frozen=True)
@@ -32,28 +35,34 @@ class RunnerDeps:
     board: TicketBoard
     inbox: InboxService
     shipping: ShippingService
-    git: GitOps
     issues: IssueService
     incidents: IncidentService
     issue_repo: IssueRepo
     requirements: RequirementService
-    picks: NextTicketRepo
+    queue: QueueRepo
+    worktrees: TicketWorkspaces
 
 
 class RunnerService:
-    def __init__(self, deps: RunnerDeps, max_concurrent: int, lock: "threading.RLock | None" = None) -> None:
+    def __init__(
+        self,
+        deps: RunnerDeps,
+        limits: tuple[int, int],
+        lock: "threading.RLock | None" = None,
+    ) -> None:
+        """`limits` = (agent runs at a time across projects, active tickets per project)."""
         self._runs = deps.runs
         self._projects = deps.projects
         self._board = deps.board
         self._inbox = deps.inbox
         self._shipping = deps.shipping
-        self._git = deps.git
         self._issues = deps.issues
         self._incidents = deps.incidents
         self._issue_repo = deps.issue_repo
         self._requirements = deps.requirements
-        self._picks = deps.picks
-        self._max_concurrent = max_concurrent
+        self._queue = deps.queue
+        self._worktrees = deps.worktrees
+        self._max_concurrent, self._max_active = limits
         self._lock = lock or threading.RLock()  # shared with architecture runs (one workspace checkout)
 
     def step(self, project_name: str) -> StepResult:
@@ -74,20 +83,17 @@ class RunnerService:
         outcome = self._incidents.handle(project, states)
         if outcome is not None:
             return outcome
-        pick = self._current_pick(project, states)
+        queued = self._current_queue(project, states)
+        active = sum(1 for s in states if s.status in NEXT_AGENT)
         held = set(self._inbox.held_tickets(project.id))
         held |= self._incidents.open_tickets(project.id)
         states = [s for s in states if s.id not in held]
-        ready = [t for t in ready if t not in held]
+        ready = [t for t in ready if t not in held and t in queued]
         if self._ship_pending(project, states):
             return StepResult(run=None, reason="shipped")
-        target: tuple[AgentName, str, str] | None = next(
-            ((NEXT_AGENT[s.status], s.id, s.status) for s in states if s.status in NEXT_AGENT), None
-        )
-        if target is None and ready:
-            target = ("plan", pick if pick in ready else ready[0], "todo")
-        if target is None:
-            return StepResult(run=None, reason="no_ready_ticket")
+        target = self._target(states, ready, active)
+        if isinstance(target, str):
+            return StepResult(run=None, reason=target)
         agent, ticket, ticket_status = target
         self._start_branch(project, ticket)
         note = self._incidents.consume_note(project.id, ticket) if agent == "plan" else None
@@ -160,16 +166,43 @@ class RunnerService:
                 return True
         return False
 
-    def _current_pick(self, project: Project, states: list[TicketState]) -> str | None:
-        """The ticket picked to plan next; a pick whose ticket has left todo is used up and cleared."""
-        pick = self._picks.get(project.id)
-        if pick is not None and any(s.id == pick and s.status != "todo" for s in states):
-            self._picks.clear(project.id)
-            return None
-        return pick
+    def _target(
+        self, states: list[TicketState], ready: list[str], active: int
+    ) -> "Target | Literal['no_ready_ticket', 'ticket_limit']":
+        """Continue an active ticket; else plan the first queued ready ticket while under the limit.
+        Unqueued todo tickets are never planned."""
+        target: Target | None = next(
+            ((NEXT_AGENT[s.status], s.id, s.status) for s in states if s.status in NEXT_AGENT), None
+        )
+        if target is not None:
+            return target
+        if not ready:
+            return "no_ready_ticket"
+        if active >= self._max_active:
+            return "ticket_limit"
+        return ("plan", ready[0], "todo")
+
+    def _current_queue(self, project: Project, states: list[TicketState]) -> set[str]:
+        """Queued tickets; a ticket stays queued until done or abandoned, so one sent back to todo
+        (changes requested, replan) is planned again."""
+        queued = self._queue.list(project.id)
+        finished = {s.id for s in states if s.status in FINISHED}
+        if finished & queued:
+            self._queue.remove(project.id, finished & queued)
+        self._remove_worktrees(project, finished)
+        return queued - finished
+
+    def _remove_worktrees(self, project: Project, finished: set[str]) -> None:
+        """A done or abandoned ticket's worktree is deleted; its branch stays."""
+        for ticket in set(self._worktrees.tickets(project)) & finished:
+            try:
+                self._worktrees.remove(project, ticket)
+            except GitError as e:
+                raise ExternalError("git_failed", "git command failed") from e
 
     def _start_branch(self, project: Project, ticket: str) -> None:
+        """The ticket's own worktree (created on its first stage)."""
         try:
-            self._git.start_ticket(Path(project.workspace), ticket_branch(ticket), project.default_branch)
+            self._worktrees.ensure(project, ticket)
         except GitError as e:
             raise ExternalError("git_failed", "git command failed") from e

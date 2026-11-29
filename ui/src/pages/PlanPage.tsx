@@ -51,10 +51,7 @@ function PlanBody({ project }: { project: string }) {
   const current = list.data?.some((r) => r.id === selected) ? selected : null;
   return (
     <div className="grid gap-6 lg:grid-cols-[20rem_minmax(0,1fr)] lg:items-start">
-      <section
-        aria-label="requirement documents"
-        className="bg-card overflow-hidden rounded-lg shadow-xs"
-      >
+      <section aria-label="requirement documents" className="bg-card overflow-hidden rounded-lg shadow-xs">
         <div className="flex items-center justify-between border-b border-border px-3 py-2">
           <h2 className="text-sm font-semibold">Requirements</h2>
           <Button size="sm" variant="ghost" onClick={() => setSelected(null)}>

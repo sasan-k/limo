@@ -171,15 +171,16 @@ class RunRepo:
             conn.close()
         return int(row[0])
 
-    def active_runs(self) -> list[tuple[str, str]]:
+    def active_runs(self) -> list[tuple[str, str, str | None]]:
+        """(run id, project id, ticket) of every queued or running run."""
         conn = connect(self._db_path)
         try:
             rows = conn.execute(
-                "SELECT id, project_id FROM runs WHERE status IN ('queued', 'running')"
+                "SELECT id, project_id, ticket FROM runs WHERE status IN ('queued', 'running')"
             ).fetchall()
         finally:
             conn.close()
-        return [(str(row["id"]), str(row["project_id"])) for row in rows]
+        return [(str(row["id"]), str(row["project_id"]), row["ticket"]) for row in rows]
 
     def interrupt(self, run_id: str) -> None:
         conn = connect(self._db_path)

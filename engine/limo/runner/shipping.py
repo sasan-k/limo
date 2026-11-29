@@ -8,10 +8,7 @@ from limo.requirements.paths import reports_dir
 from limo.runner.models import PollResult
 from limo.runner.tickets import TicketBoard, TicketRef
 from limo.vcs.git import GitError, GitOps
-
-
-def ticket_branch(ticket: str) -> str:
-    return f"limo/{ticket}"
+from limo.vcs.worktrees import TicketWorkspaces, ticket_branch
 
 
 def _new_since(comments: list[ReviewComment], last_review_id: str) -> list[ReviewComment]:
@@ -31,8 +28,16 @@ def _write_review(workspace: Path, ticket: str, comments: list[ReviewComment]) -
 
 
 class ShippingService:
-    def __init__(self, git: GitOps, host: RepoHost, mrs: MergeRequestRepo, board: TicketBoard) -> None:
+    def __init__(
+        self,
+        git: GitOps,
+        host: RepoHost,
+        mrs: MergeRequestRepo,
+        board: TicketBoard,
+        worktrees: TicketWorkspaces,
+    ) -> None:
         self._git = git
+        self._worktrees = worktrees
         self._host = host
         self._mrs = mrs
         self._board = board
@@ -46,8 +51,8 @@ class ShippingService:
         title = self._board.titles(Path(project.workspace), project.name).get(ticket, "")
         subject = f"{ticket}: {title}" if title else ticket
         try:
-            self._git.start_ticket(Path(project.workspace), branch, project.default_branch)
-            self._git.commit_and_push(Path(project.workspace), branch, subject)
+            workspace = self._worktrees.ensure(project, ticket)
+            self._git.commit_and_push(workspace, branch, subject)
         except GitError as e:
             raise ExternalError("git_failed", "git command failed") from e
         mr = self._mrs.open_for_ticket(project.id, ticket)

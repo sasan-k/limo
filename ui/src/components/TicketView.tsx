@@ -5,7 +5,7 @@ import { useEffect } from "react";
 import { getJson } from "@/api/client";
 import type { Run, TicketDetail } from "@/api/types";
 import { ErrorNote, Loading } from "@/components/Notice";
-import { PlanNextButton } from "@/components/PlanNextButton";
+import { QueueButton } from "@/components/QueueButton";
 import { RunMeta } from "@/components/RunMeta";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
@@ -105,8 +105,8 @@ function useEscape(onClose: () => void): void {
 }
 
 /** One ticket's details beside the board: state, scenarios, plan and runs. Escape or Close dismisses it.
- * A todo ticket gets a Plan next button (`next` is the project's picked ticket). */
-export function TicketView(props: { project: string; id: string; next: string | null; onClose: () => void }) {
+ * A todo ticket gets a Queue to plan button (`queued`: it is on the runner's queue). */
+export function TicketView(props: { project: string; id: string; queued: boolean; onClose: () => void }) {
   const { project, id, onClose } = props;
   const detail = useQuery({
     queryKey: ["board", project, "ticket", id],
@@ -135,7 +135,7 @@ export function TicketView(props: { project: string; id: string; next: string | 
       </header>
       {detail.isPending && <Loading label={`Loading ${id}`} />}
       {detail.isError && <ErrorNote message={detail.error.message} />}
-      {d?.ticket.status === "todo" && <PlanNextButton project={project} id={id} picked={props.next === id} />}
+      {d?.ticket.status === "todo" && <QueueButton project={project} id={id} queued={props.queued} />}
       {d && <Body detail={d} />}
     </aside>
   );

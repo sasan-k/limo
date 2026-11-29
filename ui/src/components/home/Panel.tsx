@@ -19,10 +19,7 @@ export function Panel(props: {
   return (
     <section
       aria-label={props.title}
-      className={cn(
-        "bg-card flex flex-col gap-4 rounded-lg p-4 shadow-xs",
-        props.className,
-      )}
+      className={cn("bg-card flex flex-col gap-4 rounded-lg p-4 shadow-xs", props.className)}
     >
       <header className="flex items-center gap-2.5">
         <span className={cn("grid size-7 place-items-center rounded-md", HUE_SOFT[props.hue])}>

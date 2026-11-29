@@ -44,6 +44,27 @@ class GitOps:
         if checkout.code != 0:
             raise GitError(checkout.stderr)
 
+    def add_worktree(self, repo: Path, path: Path, branch: str, base: str) -> None:
+        """Check out `branch` in a new worktree at `path`: the local branch, else origin's, else a new
+        branch from origin's `base`."""
+        self.fetch(repo)
+        if self._has_ref(repo, f"refs/heads/{branch}"):
+            args: tuple[str, ...] = ("worktree", "add", str(path), branch)
+        elif self._has_ref(repo, f"refs/remotes/origin/{branch}"):
+            args = ("worktree", "add", "-b", branch, str(path), f"origin/{branch}")
+        else:
+            args = ("worktree", "add", "-b", branch, str(path), f"origin/{base}")
+        added = self._git(repo, *args)
+        if added.code != 0:
+            raise GitError(added.stderr)
+
+    def remove_worktree(self, repo: Path, path: Path) -> None:
+        """Delete the worktree at `path` (and its uncommitted changes); its branch stays."""
+        removed = self._git(repo, "worktree", "remove", "--force", str(path))
+        if removed.code != 0:
+            raise GitError(removed.stderr)
+        self._git(repo, "worktree", "prune")
+
     def reset_workspace(self, workspace: Path) -> None:
         """Drop an interrupted run's code changes. Never touches work/ (requirements, plans, reports),
         even where the repo tracks files under it."""
@@ -61,9 +82,10 @@ class GitOps:
         if added.code != 0:
             raise GitError(added.stderr)
         self._git(workspace, "reset", "-q", "--", "work")
-        committed = self._git(workspace, *IDENTITY, "commit", "-m", message)
-        if committed.code != 0 and "nothing to commit" not in committed.stdout:
-            raise GitError(committed.stderr or committed.stdout)
+        if self._git(workspace, "diff", "--cached", "--quiet").code != 0:
+            committed = self._git(workspace, *IDENTITY, "commit", "-m", message)
+            if committed.code != 0:
+                raise GitError(committed.stderr or committed.stdout)
         pushed = self._git(workspace, "push", "-u", "origin", branch)
         if pushed.code != 0:
             raise GitError(pushed.stderr)

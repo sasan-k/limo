@@ -10,7 +10,7 @@ from limo.common.errors import Conflict, NotFound
 from limo.projects.models import Project
 from limo.projects.repo import ProjectRepo
 from limo.requirements.paths import plan_rel, rq_dir
-from limo.runner.repo import NextTicketRepo
+from limo.runner.repo import QueueRepo
 from limo.runner.tickets import TicketBoard
 
 SC_TAG = re.compile(r"@(SC-\d+)\b")
@@ -42,45 +42,40 @@ def scenario_blocks(feature: str) -> dict[str, str]:
 
 class BoardService:
     def __init__(
-        self, projects: ProjectRepo, tickets: TicketBoard, runs: RunService, picks: NextTicketRepo
+        self, projects: ProjectRepo, tickets: TicketBoard, runs: RunService, queue: QueueRepo
     ) -> None:
         self._projects = projects
         self._tickets = tickets
         self._runs = runs
-        self._picks = picks
+        self._queue = queue
 
     def board(self, project_name: str) -> Board:
         project = self._project(project_name)
         tickets = self._board(project)
-        pick = self._picks.get(project.id)
-        todo = {t.id for t in tickets if t.status == "todo"}
+        queued = self._queue.list(project.id)
         return Board(
             project=project.name,
             statuses=list(TICKET_STATUSES),
             tickets=tickets,
-            next=pick if pick in todo else None,
+            queued=[t.id for t in tickets if t.id in queued and t.status == "todo"],
         )
 
-    def pick_next(self, project_name: str, ticket_id: str) -> Board:
-        """Mark a ready todo ticket as the one the runner plans next (dropped on Planned)."""
+    def enqueue(self, project_name: str, ticket_id: str) -> Board:
+        """Queue a todo ticket for the runner to plan (dropped on Planned); it waits for its dependencies."""
         project = self._project(project_name)
         ticket = next((t for t in self._board(project) if t.id == ticket_id), None)
         if ticket is None:
             raise NotFound("ticket_not_found", f"ticket {ticket_id} not found")
         if ticket.status != "todo":
             raise Conflict(
-                "ticket_not_todo", f"{ticket_id} is {ticket.status}; only a todo ticket can go next"
+                "ticket_not_todo", f"{ticket_id} is {ticket.status}; only a todo ticket can be queued"
             )
-        _, ready = self._tickets.read(Path(project.workspace), project.name)
-        if ticket_id not in ready:
-            waiting = ", ".join(ticket.depends_on)
-            raise Conflict("ticket_not_ready", f"{ticket_id} waits on {waiting}")
-        self._picks.set(project.id, ticket_id)
+        self._queue.add(project.id, ticket_id)
         return self.board(project_name)
 
-    def unpick_next(self, project_name: str) -> Board:
+    def dequeue(self, project_name: str, ticket_id: str) -> Board:
         project = self._project(project_name)
-        self._picks.clear(project.id)
+        self._queue.remove(project.id, {ticket_id})
         return self.board(project_name)
 
     def ticket(self, project_name: str, ticket_id: str) -> TicketDetail:

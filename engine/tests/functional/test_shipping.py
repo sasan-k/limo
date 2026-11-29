@@ -5,7 +5,14 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from limo.config import Settings
-from tests.builders import add_cart_project, drive_to_review, get_status, write_workspace_file
+from tests.builders import (
+    add_cart_project,
+    drive_to_review,
+    get_status,
+    ticket_dir,
+    write_ticket_file,
+    write_workspace_file,
+)
 from tests.fakes.llm import FakeLlm
 
 S = "/api/projects/shop/step"
@@ -39,7 +46,7 @@ def test_ft_7_1_ship_pushes_ticket_branch_without_work(client, llm, settings, ho
     """FT-7.1 SC-24 OP-1:happy"""
     add_cart_project(client, tmp_path)
     drive_to_review(client, llm, settings)
-    write_workspace_file(settings, "shop", "src/cart.py", "def total() -> int:\n    return 1\n")
+    write_ticket_file(settings, "shop", "TKT-1", "src/cart.py", "def total() -> int:\n    return 1\n")
     write_workspace_file(settings, "shop", "work/reports/x.md", "local")
     r = client.post(S)
     assert r.status_code == 200
@@ -93,8 +100,10 @@ def test_ft_7_5_next_ticket_branches_from_merged_base(client, llm, settings, hos
     run = r.json()["run"]
     assert (run["agent"], run["ticket"]) == ("plan", "TKT-2")
     _wait_run(client, run)
-    ws = _workspace(settings)
+    assert not ticket_dir(settings, "shop", "TKT-1").exists()
+    ws = ticket_dir(settings, "shop", "TKT-2")
     assert _git(ws, "rev-parse", "--abbrev-ref", "HEAD").strip() == "limo/TKT-2"
+    assert _git(_workspace(settings), "rev-parse", "--abbrev-ref", "HEAD").strip() == "main"
     main_sha = _git(tmp_path / "shop.git", "rev-parse", "main").strip()
     check = subprocess.run(["git", "-C", str(ws), "merge-base", "--is-ancestor", main_sha, "HEAD"])
     assert check.returncode == 0
@@ -114,7 +123,10 @@ def test_ft_7_6_requested_changes_return_ticket_to_todo(client, llm, settings, h
     run = r.json()["run"]
     assert (run["agent"], run["ticket"]) == ("plan", "TKT-1")
     _wait_run(client, run)
-    assert _git(_workspace(settings), "rev-parse", "--abbrev-ref", "HEAD").strip() == "limo/TKT-1"
+    assert (
+        _git(ticket_dir(settings, "shop", "TKT-1"), "rev-parse", "--abbrev-ref", "HEAD").strip()
+        == "limo/TKT-1"
+    )
 
 
 def test_ft_7_7_reship_updates_existing_mr(client, llm, settings, host, tmp_path):
@@ -126,7 +138,7 @@ def test_ft_7_7_reship_updates_existing_mr(client, llm, settings, host, tmp_path
     r = client.post(S)
     _wait_run(client, r.json()["run"])
     drive_to_review(client, llm, settings)
-    write_workspace_file(settings, "shop", "src/cart.py", "def total() -> int:\n    return 2\n")
+    write_ticket_file(settings, "shop", "TKT-1", "src/cart.py", "def total() -> int:\n    return 2\n")
     r = client.post(S)
     assert r.json()["reason"] == "shipped"
     assert len(host.mrs) == 1

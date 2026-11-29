@@ -132,10 +132,23 @@ def _opt_int(tool_input: dict[str, Any], key: str, default: int) -> int:
     return value
 
 
+SHARED_WORK = "work"  # in a ticket worktree, a link to the project's shared work/ dir
+
+
+def _bases(root: Path) -> list[tuple[Path, str]]:
+    """Real dirs a path under `root` may resolve into, with the prefix it has under `root`: `root` itself
+    and, in a ticket worktree, the shared work/ dir its `work` link points to."""
+    bases = [(root.resolve(), "")]
+    link = root / SHARED_WORK
+    if link.is_symlink():
+        bases.append((link.resolve(), f"{SHARED_WORK}/"))
+    return bases
+
+
 def _confine(root: Path, rel: str) -> Path | None:
-    """Resolve `rel` under `root`; None when it escapes `root`."""
+    """Resolve `rel` under `root`; None when it escapes `root` (and a worktree's shared work/ dir)."""
     target = (root / rel).resolve()
-    return target if target.is_relative_to(root.resolve()) else None
+    return target if any(target.is_relative_to(base) for base, _ in _bases(root)) else None
 
 
 def _outside(rel: str, label: str) -> ToolOutcome:
@@ -143,8 +156,12 @@ def _outside(rel: str, label: str) -> ToolOutcome:
 
 
 def _rel(ctx: ToolContext, path: Path) -> str:
-    rel = path.relative_to(ctx.workspace.resolve()).as_posix()
-    return rel or "."
+    """Workspace-relative path of a resolved path (from `_confine`)."""
+    for base, prefix in reversed(_bases(ctx.workspace)):
+        if path.is_relative_to(base):
+            rel = path.relative_to(base).as_posix()
+            return f"{prefix}{rel}".rstrip("/") if prefix else rel or "."
+    raise ValueError(f"{path} is outside the workspace")
 
 
 def _out_of_scope(scope: AccessScope, rel: str, what: str) -> ToolOutcome:
@@ -152,12 +169,22 @@ def _out_of_scope(scope: AccessScope, rel: str, what: str) -> ToolOutcome:
     return ToolOutcome(f"{what} not allowed: {rel} (allowed: {', '.join(allowed)})", "rejected", rel)
 
 
-def _grep_lines(file: Path, base: Path, regex: re.Pattern[str]) -> list[str]:
+def _grep_name(ctx: ToolContext, file: Path) -> str | None:
+    """Workspace-relative name of a file grep may search; None for dirs, .git, hidden ADRs and links out."""
+    if not file.is_file():
+        return None
+    try:
+        name = _rel(ctx, file.resolve())
+    except ValueError:
+        return None
+    return None if ".git" in name.split("/") or _never_read(name) else name
+
+
+def _grep_lines(file: Path, name: str, regex: re.Pattern[str]) -> list[str]:
     try:
         lines = file.read_text().splitlines()
     except UnicodeDecodeError:
         return []
-    name = file.relative_to(base).as_posix()
     return [f"{name}:{n}: {line[:MAX_LINE]}" for n, line in enumerate(lines, 1) if regex.search(line)]
 
 
@@ -234,16 +261,12 @@ class ToolBox:
             regex = re.compile(pattern)
         except re.error as e:
             raise _InvalidInput(f"pattern is not a valid regex: {e}") from e
-        base = ctx.workspace.resolve()
         files = [root] if root.is_file() else sorted(root.rglob("*"))
         matches: list[str] = []
         for file in files:
-            if (
-                file.is_file()
-                and ".git" not in file.relative_to(base).parts
-                and not _never_read(_rel(ctx, file))
-            ):
-                matches.extend(_grep_lines(file, base, regex))
+            name = _grep_name(ctx, file)
+            if name is not None:
+                matches.extend(_grep_lines(file, name, regex))
         shown = matches[:MAX_MATCHES]
         if len(matches) > MAX_MATCHES:
             shown.append(f"... {len(matches) - MAX_MATCHES} more matches; narrow the pattern or path")

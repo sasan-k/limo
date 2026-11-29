@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useState, type DragEvent } from "react";
 
-import { TICKET_DRAG, useNextPick } from "@/api/board";
+import { TICKET_DRAG, useQueue } from "@/api/board";
 import { getJson } from "@/api/client";
 import type { AgentCard, Board, BoardTicket } from "@/api/types";
 import { ErrorNote, Loading } from "@/components/Notice";
@@ -57,7 +57,7 @@ function Column(props: {
   tickets: BoardTicket[];
   selected: string | null;
   active: ReadonlySet<string>;
-  next: string | null;
+  queued: ReadonlySet<string>;
   onOpen: (id: string) => void;
   onDrop?: (id: string) => void;
 }) {
@@ -79,7 +79,7 @@ function Column(props: {
           ticket={ticket}
           selected={ticket.id === props.selected}
           active={props.active.has(ticket.id)}
-          next={ticket.id === props.next}
+          queued={props.queued.has(ticket.id)}
           onOpen={() => props.onOpen(ticket.id)}
         />
       ))}
@@ -87,17 +87,17 @@ function Column(props: {
   );
 }
 
-/** The column a ticket shows in: the picked todo ticket sits in Planned until it is planned. */
-function shownIn(ticket: BoardTicket, next: string | null): string {
-  return ticket.id === next ? "planned" : ticket.status;
+/** The column a ticket shows in: a queued todo ticket sits in Planned until it is planned. */
+function shownIn(ticket: BoardTicket, queued: ReadonlySet<string>): string {
+  return queued.has(ticket.id) ? "planned" : ticket.status;
 }
 
-/** Drop handlers per column: Planned picks a ticket to plan next, todo clears the pick. */
-function dropFor(status: string, board: Board, pick: (id: string | null) => void) {
-  if (status === "planned") return (id: string) => pick(id);
+/** Drop handlers per column: Planned queues a ticket for planning, todo takes it off the queue. */
+function dropFor(status: string, queued: ReadonlySet<string>, set: (id: string, queued: boolean) => void) {
+  if (status === "planned") return (id: string) => set(id, true);
   if (status === "todo")
     return (id: string) => {
-      if (id === board.next) pick(null);
+      if (queued.has(id)) set(id, false);
     };
   return undefined;
 }
@@ -121,22 +121,23 @@ function Columns(props: {
   onOpen: (id: string) => void;
 }) {
   const active = useActiveTickets(props.project);
-  const pick = useNextPick(props.project);
-  const { statuses, tickets, next = null } = props.board;
+  const queue = useQueue(props.project);
+  const { statuses, tickets } = props.board;
+  const queued = new Set(props.board.queued);
   return (
     <>
-      {pick.isError && <ErrorNote message={pick.error.message} />}
+      {queue.isError && <ErrorNote message={queue.error.message} />}
       <div className="flex gap-3 overflow-x-auto pb-2">
         {statuses.map((status) => (
           <Column
             key={status}
             status={status}
-            tickets={tickets.filter((t) => shownIn(t, next) === status)}
+            tickets={tickets.filter((t) => shownIn(t, queued) === status)}
             selected={props.selected}
             active={active}
-            next={next}
+            queued={queued}
             onOpen={props.onOpen}
-            onDrop={dropFor(status, props.board, (id) => pick.mutate(id))}
+            onDrop={dropFor(status, queued, (id, q) => queue.mutate({ id, queued: q }))}
           />
         ))}
       </div>
@@ -157,22 +158,27 @@ function BoardBody({ project }: { project: string }) {
     <>
       <Columns project={project} board={board.data} selected={selected} onOpen={setSelected} />
       {selected !== null && (
-        <TicketView project={project} id={selected} next={board.data.next ?? null} onClose={close} />
+        <TicketView
+          project={project}
+          id={selected}
+          queued={board.data.queued.includes(selected)}
+          onClose={close}
+        />
       )}
     </>
   );
 }
 
 /** Every ticket of one project, from all its requirement documents, in one column per status (REQ-40).
- * Clicking a ticket opens its details beside the board. Dragging a ready todo ticket onto Planned (or Plan next in
- * its details) makes the runner plan it next; it shows in Planned until then. Dragging it back to todo clears the pick. */
+ * Clicking a ticket opens its details beside the board. Dragging a todo ticket onto Planned (or Queue to plan in
+ * its details) queues it: the runner plans only queued tickets, in dependency order. Dragging it back to todo dequeues it. */
 export function BoardPage() {
   return (
     <>
       <PageHeader
         icon={PAGE_ICON.Board}
         title="Board"
-        description="Every ticket of this project, by status. Drag a todo ticket onto planned to plan it next."
+        description="Every ticket of this project, by status. Drag a todo ticket onto planned to queue it for the runner."
       />
       <ProjectGate>{(project) => <BoardBody project={project} />}</ProjectGate>
     </>
