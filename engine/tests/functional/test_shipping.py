@@ -1,10 +1,13 @@
 import subprocess
 import time
 from pathlib import Path
+from unittest.mock import patch
 
+import pytest
 from fastapi.testclient import TestClient
 
 from limo.config import Settings
+from limo.hosts.repo import MergeRequestRepo
 from tests.builders import (
     add_cart_project,
     drive_to_review,
@@ -206,3 +209,30 @@ def test_ft_7_14_poll_host_failure(client, llm, settings, host, tmp_path):
     assert r.status_code == 502
     assert r.json()["error"]["code"] == "host_error"
     assert get_status(settings, "shop", "TKT-1") == "review"
+
+
+def test_auto_merge_failure_still_records_the_mr(client, llm, settings, host, tmp_path):
+    """Auto-merge off in the repo: the MR is still recorded, so merging it by hand finishes the ticket."""
+    add_cart_project(client, tmp_path)
+    drive_to_review(client, llm, settings)
+    host.fail_next.add("enable_auto_merge")
+    assert client.post(S).json()["reason"] == "shipped"
+    host.merge(1)
+    assert client.post(P).json()["merged"] == ["TKT-1"]
+    assert get_status(settings, "shop", "TKT-1") == "done"
+
+
+def test_ship_adopts_an_mr_opened_but_not_recorded(client, llm, settings, host, tmp_path):
+    """An MR already open for the ticket branch (an earlier ship failed before recording it) is adopted, not
+    opened again; once merged, the next poll finishes the ticket."""
+    add_cart_project(client, tmp_path)
+    drive_to_review(client, llm, settings)
+    host.fail_next.add("enable_auto_merge")
+    crash = patch.object(MergeRequestRepo, "add", side_effect=RuntimeError("crash before recording"))
+    with crash, pytest.raises(RuntimeError):
+        client.post(S)
+    host.merge(1)
+    assert client.post(S).json()["reason"] == "shipped"
+    assert len(host.mrs) == 1
+    assert client.post(P).json()["merged"] == ["TKT-1"]
+    assert get_status(settings, "shop", "TKT-1") == "done"

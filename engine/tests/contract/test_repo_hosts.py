@@ -306,6 +306,25 @@ def test_ft_18_9_file_url_is_rejected(respx_mock, host_kind):
         parse_repo("file:///tmp/shop.git")
 
 
+@pytest.mark.parametrize("host_kind", HOSTS)
+def test_find_merge_request_by_branch(respx_mock, host_kind):
+    """find_merge_request returns the MR/PR whose source is the branch (any state), or None."""
+    if host_kind == "github":
+        url, item = f"{GH_REPO}/pulls", fx("github", "pull")
+        expected = MergeRequestRef(7, item["html_url"])
+        query = {"head": "acme:limo/TKT-1", "state": "all"}
+    else:
+        url, item = f"{GL_PROJECT}/merge_requests", fx("gitlab", "mr")
+        expected = MergeRequestRef(item["iid"], item["web_url"])
+        query = {"source_branch": "limo/TKT-1"}
+    found = respx_mock.get(url, params=query).mock(return_value=httpx.Response(200, json=[item]))
+    host = make_host(host_kind)
+    assert host.find_merge_request(project_for(host_kind), "limo/TKT-1") == expected
+    assert found.called
+    respx_mock.get(url, params=query).mock(return_value=httpx.Response(200, json=[]))
+    assert host.find_merge_request(project_for(host_kind), "limo/TKT-1") is None
+
+
 def test_ft_18_10_router_picks_adapter_by_kind():
     """FT-18.10 RoutedHost delegates by project kind; unknown kinds are rejected."""
     github_fake = FakeHost()

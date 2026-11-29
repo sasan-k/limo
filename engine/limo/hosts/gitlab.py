@@ -25,6 +25,11 @@ class GitLabHost(HttpHost):
         )
         return MergeRequestRef(number=data["iid"], url=data["web_url"])
 
+    def find_merge_request(self, project: HostProject, branch: str) -> MergeRequestRef | None:
+        path = f"/projects/{self._project(project)}/merge_requests"
+        mrs = self._request("GET", f"{path}?source_branch={quote(branch, safe='')}")
+        return MergeRequestRef(number=mrs[0]["iid"], url=mrs[0]["web_url"]) if mrs else None
+
     def enable_auto_merge(self, project: HostProject, number: int) -> None:
         self._request(
             "PUT",

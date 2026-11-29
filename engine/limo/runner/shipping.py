@@ -1,3 +1,4 @@
+import logging
 from pathlib import Path
 
 from limo.common.errors import ExternalError
@@ -9,6 +10,8 @@ from limo.runner.models import PollResult
 from limo.runner.tickets import TicketBoard, TicketRef
 from limo.vcs.git import GitError, GitOps
 from limo.vcs.worktrees import TicketWorkspaces, ticket_branch
+
+log = logging.getLogger(__name__)
 
 
 def _new_since(comments: list[ReviewComment], last_review_id: str) -> list[ReviewComment]:
@@ -61,11 +64,18 @@ class ShippingService:
             return
         host_project = HostProject(project.name, project.git_url, project.host)
         try:
+            ref = self._host.find_merge_request(host_project, branch)
+            if ref is not None:  # opened by an earlier ship that failed before recording it
+                self._mrs.add(NewMr(project.id, ticket, branch), ref)
+                return
             ref = self._host.open_merge_request(host_project, branch, project.default_branch, subject)
-            self._host.enable_auto_merge(host_project, ref.number)
         except HostError as e:
             raise ExternalError("host_error", "repo host call failed") from e
         self._mrs.add(NewMr(project.id, ticket, branch), ref)
+        try:
+            self._host.enable_auto_merge(host_project, ref.number)
+        except HostError:  # e.g. auto-merge off in the repo: the MR stays open for a human to merge
+            log.warning("auto-merge not enabled for %s MR %s", ticket, ref.number)
 
     def poll(self, project: Project) -> PollResult:
         workspace = Path(project.workspace)

@@ -28,6 +28,12 @@ class GitHubHost(HttpHost):
         )
         return MergeRequestRef(number=data["number"], url=data["html_url"])
 
+    def find_merge_request(self, project: HostProject, branch: str) -> MergeRequestRef | None:
+        owner = self._repo(project).split("/")[0]
+        head = quote(f"{owner}:{branch}", safe="")
+        pulls = self._request("GET", f"/repos/{self._repo(project)}/pulls?head={head}&state=all")
+        return MergeRequestRef(number=pulls[0]["number"], url=pulls[0]["html_url"]) if pulls else None
+
     def enable_auto_merge(self, project: HostProject, number: int) -> None:
         pull = self._request("GET", f"/repos/{self._repo(project)}/pulls/{number}")
         query = (
