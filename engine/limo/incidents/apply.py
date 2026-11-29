@@ -142,4 +142,4 @@ class ActionApplier:
                 issue.number,
                 f"Limo needs a human.\n\n{summary}\n\nQuestion: {ask}",
             )
-        self._repo.set_ask(ctx.incident.id, ask)
+        self._repo.set_ask(ctx.incident.id, ask, summary or None)

@@ -152,9 +152,48 @@ def test_context_pack_line_ranges_inside_or_after_backticks(
     start_and_wait(client, "build")
     results = [r.messages[-1]["content"][0] for r in llm.requests[1:4]]
     assert [r["is_error"] for r in results] == [False, False, False]
-    assert results[0]["content"] == "    return 0\n"
+    assert results[0]["content"] == (
+        "[src/cart.py: lines 2-2 of 2; the context pack allows only lines 2-2]\n    return 0\n"
+    )
     assert results[1]["content"] == "SECRET = 1\n"
-    assert results[2]["content"] == "line 2\nline 3\nline 4\nline 5\nline 6\n"
+    assert results[2]["content"] == (
+        "[notes.txt: lines 2-6 of 8; the context pack allows only lines 2-6]\n"
+        "line 2\nline 3\nline 4\nline 5\nline 6\n"
+    )
+
+
+EDIT_PLAN = """# TKT-1
+
+## Context pack
+- `src/cart.py:2-2` — function to edit
+- `notes.txt:2-6` — imitated
+
+## Steps
+### STEP-1 Edit
+- file: `src/cart.py` (edit)
+"""
+
+
+def test_step_file_reads_whole_and_ranges_stay_in_pack(
+    client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
+) -> None:
+    """A file a step edits is readable whole despite its pack range; a ranged read inside the pack range
+    returns those lines, one outside it returns the pack range, both marked as a part of the file."""
+    add_cart_project(client, tmp_path)
+    write_workspace_file(settings, "shop", "work/plans/TKT-1.md", EDIT_PLAN)
+    write_workspace_file(settings, "shop", "notes.txt", "".join(f"line {n}\n" for n in range(1, 9)))
+    llm.script = [
+        tool_use("read_file", {"path": "src/cart.py"}, "tu_1"),
+        tool_use("read_file", {"path": "notes.txt", "start_line": 3, "end_line": 4}, "tu_2"),
+        tool_use("read_file", {"path": "notes.txt", "start_line": 7, "end_line": 8}, "tu_3"),
+    ]
+    start_and_wait(client, "build")
+    results = [r.messages[-1]["content"][0]["content"] for r in llm.requests[1:4]]
+    assert results[0] == "def total() -> int:\n    return 0\n"
+    assert results[1] == (
+        "[notes.txt: lines 3-4 of 8; the context pack allows only lines 2-6]\nline 3\nline 4\n"
+    )
+    assert results[2].startswith("[notes.txt: lines 2-6 of 8;")
 
 
 def test_no_agent_reads_adr_records(

@@ -89,7 +89,7 @@ Diagrams: [ARCHITECTURE.md](ARCHITECTURE.md) — update it with any change here.
 4. **Snapshot size:** ~60 lines per file, split beyond; Close edits as diffs; drift scan prunes.
 5. **Plan terseness:** fixed sections, no prose; snippets only for non-obvious code.
 6. **Caching:** `INDEX.md` + `code-rules.md` small and stable, placed first in prompts.
-7. **Build isolation:** reads only the context pack; needing more = plan defect → stop.
+7. **Build isolation:** reads only the context pack; needing more = plan defect → stop. A pack entry with a line range limits reads to that range, except for files a step creates or edits (`- file:` lines), which are always readable whole; a read that returns part of a file starts with `[path: lines a-b of n]` so the builder never mistakes a part for the whole file (2026-11-29).
 8. **Skill size:** each `SKILL.md` < ~60 lines; templates loaded only when writing.
 9. **Model tiering:** high model for Architecture/Spec/Plan/Verify (review); light model for Build and mechanical Close edits.
 10. **Metrics:** log tokens per stage per ticket from day one.
@@ -161,6 +161,7 @@ An FT covers `SC-n` and/or `OP-n:<category>`.
 - **Pipeline view (2026-11-28):** a `ticket_events` table records every status change (ticket, from, to, at, actor: runner/human/resolver, run id, note). Ticket detail shows a pipeline strip built from events + runs: stages in order, retries and resolver runs branching off their stage, approvals as their own nodes (auto or human), then MR → merged. Clicking a node opens a drawer: log, preloaded/on-demand reads, tokens, cost, report, diff, approver and time. A **Pipelines** page lists every ticket's pipeline newest first (ticket, status, one dot per stage, duration, cost); a row opens the same strip.
 - **Budgets:** every ticket and every agent (per ticket) has a USD budget from configurable defaults. Reaching one stops work on the ticket and lists it in the inbox (no resolver); the user raises it and presses Continue.
 - **Inbox Continue:** on an escalated ticket the user can type a response in Limo; it is posted on the issue and the resolver runs (not counted toward the limit). Issues carry status label `limo:<status>`.
+- **Resolver limit (2026-11-29):** a stuck ticket goes straight to a human (no resolver run) once the resolver has tried 2 times since the ticket's latest plan revision and since the latest human reply; earlier attempts do not count, so a ticket that made progress gets the resolver again. Every escalation stores a summary that the inbox shows as its detail: the resolver's own, or for a limit escalation the trigger, status and a digest of the ticket's latest stage report (result, findings/stop reason, routing), with a trigger-specific question. Incident bundles name the latest report.
 - **Human only when really needed:** escalation = issue label `factory:needs-human` + diagnosis comment; runner continues other ready tickets.
 
 ## Build order

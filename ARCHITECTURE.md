@@ -19,6 +19,7 @@ flowchart LR
     S4 -->|build failure<br/>build_tries < 2| S3
     S4 -->|plan failure<br/>plan_tries < 1| S2
     S4 -->|spec failure / limits hit<br/>blocked| R
+    S4 -->|blocked, resolver tried 2×<br/>since last plan revision / reply:<br/>inbox with report digest| H2
     R{{Resolver<br/>high model}}
     R -->|high confidence:<br/>retry / answer Q / edit ticket| S2
     R -.->|gitlab-query| GL[(GitLab<br/>issue + MR per ticket)]

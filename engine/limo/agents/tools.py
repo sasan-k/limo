@@ -29,7 +29,7 @@ _INT = {"type": "integer"}
 TOOL_SPECS: dict[str, dict[str, Any]] = {
     "read_file": _tool(
         "read_file",
-        "Read a text file in the workspace.",
+        "Read a text file in the workspace. A partial read starts with a `[path: lines a-b of n]` line.",
         {"path": _STR, "start_line": _INT, "end_line": _INT},
         ["path"],
     ),
@@ -138,6 +138,17 @@ def _opt_str(tool_input: dict[str, Any], key: str, default: str) -> str:
     return value
 
 
+def _read_span(tool_input: dict[str, Any], pack: tuple[int, int] | None, total: int) -> tuple[int, int]:
+    """The asked lines, kept inside the context pack's range (the whole range if they miss it)."""
+    start = max(_opt_int(tool_input, "start_line", 1), 1)
+    end = min(_opt_int(tool_input, "end_line", total), total)
+    if pack is not None:
+        start, end = max(start, pack[0]), min(end, pack[1], total)
+        if start > end:
+            start, end = pack[0], min(pack[1], total)
+    return start, end
+
+
 def _opt_int(tool_input: dict[str, Any], key: str, default: int) -> int:
     value = tool_input.get(key, default)
     if not isinstance(value, int) or isinstance(value, bool):
@@ -242,11 +253,12 @@ class ToolBox:
             return ToolOutcome(f"file not found: {rel}", "error", rel)
         lines = path.read_text().splitlines(keepends=True)
         pack = ctx.readable.get(rel) if ctx.readable is not None else None
-        start, end = pack or (
-            _opt_int(tool_input, "start_line", 1),
-            _opt_int(tool_input, "end_line", len(lines)),
-        )
-        return ToolOutcome("".join(lines[start - 1 : end]), "ok", rel)
+        start, end = _read_span(tool_input, pack, len(lines))
+        text = "".join(lines[start - 1 : end])
+        if start > 1 or end < len(lines):
+            limit = f"; the context pack allows only lines {pack[0]}-{pack[1]}" if pack else ""
+            text = f"[{rel}: lines {start}-{end} of {len(lines)}{limit}]\n{text}"
+        return ToolOutcome(text, "ok", rel)
 
     def _list_files(self, ctx: ToolContext, tool_input: dict[str, Any]) -> ToolOutcome:
         rel = _str(tool_input, "path")

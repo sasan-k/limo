@@ -14,6 +14,8 @@ Follow the plan exactly. You do not design, explore, or improve.
   - file only imitated (`like:`) → read only its line range; no range given → read the whole file
   - file marked `read` → read it whole; it may show routes, helpers and signatures your steps need
   - files any step of this plan creates or edits (`file:` lines) are always yours to read and fix
+  - a read that returns only part of a file starts with `[path: lines a-b of n]`: the rest of the
+    file exists, you just cannot read it; never treat that part as the whole file
 - `context/INDEX.md` → **Commands** section only
 - Tools: issue independent reads, lists and searches together in one turn; read line ranges when you
   know where to look. Every tool result stays in your context for every later turn.

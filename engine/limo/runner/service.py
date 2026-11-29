@@ -130,6 +130,7 @@ class RunnerService:
                     ticket=e.row.ticket,
                     kind="escalation",
                     reason=e.row.ask or "needs a human",
+                    detail=e.row.detail,
                     created_at=e.created_at,
                     link=None if issue is None else issue.url,
                 )

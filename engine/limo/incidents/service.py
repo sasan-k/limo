@@ -13,6 +13,7 @@ from limo.hosts.ports import HostError, HostProject, RepoHost
 from limo.incidents.actions import parse_action
 from limo.incidents.apply import ActionApplier, ApplyContext
 from limo.incidents.detect import trigger_for, write_bundle
+from limo.incidents.digest import forced_escalation, latest_report
 from limo.incidents.models import Incident, IncidentRow
 from limo.incidents.repo import Escalation, IncidentRepo
 from limo.projects.models import Project
@@ -22,11 +23,18 @@ from limo.requirements.questions import blocking_questions
 from limo.runner.models import StepResult
 from limo.runner.tickets import TicketBoard, TicketState
 
+_RESOLVER_LIMIT = 2
+
 
 def _latest_line(latest: Run | None) -> str:
     if latest is None:
         return "-"
     return f"{latest.agent} {latest.status} {latest.error or '-'}"
+
+
+def _report_line(workspace: Path, ticket: str) -> list[str]:
+    digest = latest_report(workspace, ticket)
+    return [] if digest is None else [f"- latest report: {digest.path}"]
 
 
 def _host_project(project: Project) -> HostProject:
@@ -125,7 +133,9 @@ class IncidentService:
             f"- latest run: {_latest_line(latest)}",
             f"- human reply: {incident.reply}",
         ]
-        write_bundle(Path(project.workspace), incident.ticket, k, lines)
+        workspace = Path(project.workspace)
+        lines += _report_line(workspace, incident.ticket)
+        write_bundle(workspace, incident.ticket, k, lines)
         row = IncidentRow(
             id=uuid4().hex,
             ticket=incident.ticket,
@@ -213,8 +223,12 @@ class IncidentService:
             f"- ticket status: {state.status}",
             f"- latest run: {_latest_line(latest)}",
         ]
-        write_bundle(Path(project.workspace), state.id, k, lines)
-        stuck = self._repo.resolver_count(project.id, state.id) >= 2
+        workspace = Path(project.workspace)
+        lines += _report_line(workspace, state.id)
+        write_bundle(workspace, state.id, k, lines)
+        since = self._runs.last_plan_at(project.id, state.id)
+        attempts = self._repo.resolver_count(project.id, state.id, since)
+        stuck = attempts >= _RESOLVER_LIMIT
         row = IncidentRow(
             id=uuid4().hex,
             ticket=state.id,
@@ -227,13 +241,9 @@ class IncidentService:
         )
         self._record(project, row)
         if stuck:
-            ticket = state.id
+            summary, ask = forced_escalation(workspace, state.id, trigger, state.status, attempts)
             try:
-                self._applier.escalate(
-                    ApplyContext(project, row),
-                    f"{ticket} is still stuck after 2 resolver attempts",
-                    f"What should Limo do with {ticket}?",
-                )
+                self._applier.escalate(ApplyContext(project, row), summary, ask)
             except HostError as e:
                 raise ExternalError("host_error", "repo host call failed") from e
             return StepResult(run=None, reason="needs_human")

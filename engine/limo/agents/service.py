@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from limo.agents.architecture_context import ARCHITECTURE_SCOPE, architecture_preloads, architecture_task
 from limo.agents.cli_runner import CliRunner
-from limo.agents.context_pack import parse_context_pack
+from limo.agents.context_pack import parse_context_pack, step_files
 from limo.agents.models import Run, RunIn, ToolCall
 from limo.agents.preload import Preload
 from limo.agents.repo import RunRepo
@@ -141,6 +141,11 @@ class RunService:
     def latest_for_ticket(self, project_id: str, ticket: str) -> Run | None:
         return self._stores.runs.latest_for_ticket(project_id, ticket)
 
+    def last_plan_at(self, project_id: str, ticket: str) -> str | None:
+        """When the ticket's newest plan run started (its latest plan revision), or None."""
+        runs = self._stores.runs.for_ticket(project_id, ticket)
+        return next((run.created_at for run in runs if run.agent == "plan"), None)
+
     def fail_timed_out(self, project_id: str, cutoff_iso: str) -> int:
         run_ids = self._stores.runs.active_older_than(project_id, cutoff_iso)
         for run_id in run_ids:
@@ -198,8 +203,10 @@ class RunService:
             if not (workspace / plan).is_file():
                 self._stores.runs.finish(run.id, "failed", None, f"plan not found: {plan}")
                 return
-            pack = parse_context_pack((workspace / plan).read_text())
-            readable = {**pack, plan: None, "context/INDEX.md": None}
+            plan_text = (workspace / plan).read_text()
+            pack = parse_context_pack(plan_text)
+            edited = dict.fromkeys(step_files(plan_text))
+            readable = {**pack, **edited, plan: None, "context/INDEX.md": None}
         if run.agent == "spec" and run.requirement is not None:
             scope = spec_scope(run.requirement)
             preloads = spec_preloads(workspace, run.requirement)
