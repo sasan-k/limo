@@ -5,7 +5,7 @@ import type { DragEvent } from "react";
 import { TICKET_DRAG } from "@/api/board";
 
 import type { BoardTicket } from "@/api/types";
-import { HUE_SOFT, HUE_STRIPE, HUE_TEXT, PAGE_HUE, requirementHue } from "@/lib/hues";
+import { HUE_SOFT, HUE_TEXT, PAGE_HUE, requirementHue } from "@/lib/hues";
 import { statusLook, TONE_SURFACE, TONE_TEXT } from "@/lib/status";
 import { formatUsd } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -99,10 +99,8 @@ function startDrag(e: DragEvent, id: string): void {
 }
 
 /** One ticket on the board: status icon, id, its requirement document (in that document's hue),
- * title, the tickets it depends on (REQ-40) and what it has cost so far; a left stripe in the requirement's hue. It says what is happening to it now and glows while an agent works on it. Clicking opens its details.
+ * title, the tickets it depends on (REQ-40) and what it has cost so far. It says what is happening to it now and glows while an agent works on it. Clicking opens its details.
  * A todo ticket can be dragged onto Planned to queue it for planning. */
-const STRIPE = "border-l-4"; // left stripe in the requirement document's hue
-
 export function TicketCard(props: {
   ticket: BoardTicket;
   selected: boolean;
@@ -129,8 +127,6 @@ export function TicketCard(props: {
       className={cn(
         "text-card-foreground hover:border-ring focus-visible:ring-ring aria-pressed:border-ring aria-pressed:ring-ring flex flex-col gap-2 rounded-md border border-transparent p-3 shadow-2xs text-left outline-none focus-visible:ring-2 aria-pressed:ring-1",
         TONE_SURFACE[tone],
-        STRIPE,
-        HUE_STRIPE[requirementHue(ticket.requirement)],
         active && "glow-active",
         draggable && "cursor-grab",
       )}

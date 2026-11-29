@@ -10,7 +10,7 @@ import { RunMeta } from "@/components/RunMeta";
 import { StatusBadge } from "@/components/StatusBadge";
 import { TicketSpend } from "@/components/TicketSpend";
 import { Button } from "@/components/ui/button";
-import { agentHue, HUE_SOFT, HUE_STRIPE, requirementHue } from "@/lib/hues";
+import { agentHue, HUE_SOFT, requirementHue } from "@/lib/hues";
 import { AgentIcon } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 
@@ -50,12 +50,7 @@ function Facts({ ticket }: { ticket: TicketDetail["ticket"] }) {
 
 function RunRow({ run }: { run: Run }) {
   return (
-    <li
-      className={cn(
-        "flex flex-col gap-2 rounded-md border border-l-4 border-border p-3 text-sm",
-        HUE_STRIPE[agentHue(run.agent)],
-      )}
-    >
+    <li className="flex flex-col gap-2 rounded-md border border-border p-3 text-sm">
       <span
         className={cn(
           "flex w-fit items-center gap-1.5 rounded-md px-1.5 leading-6 font-medium capitalize",

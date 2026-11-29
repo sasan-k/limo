@@ -38,18 +38,6 @@ export const HUE_SOLID: Record<Hue, string> = {
   8: "bg-hue-8-solid",
 };
 
-/** Hue left stripe (rows tied to one agent, e.g. runs). */
-export const HUE_STRIPE: Record<Hue, string> = {
-  1: "border-l-hue-1-solid",
-  2: "border-l-hue-2-solid",
-  3: "border-l-hue-3-solid",
-  4: "border-l-hue-4-solid",
-  5: "border-l-hue-5-solid",
-  6: "border-l-hue-6-solid",
-  7: "border-l-hue-7-solid",
-  8: "border-l-hue-8-solid",
-};
-
 const AGENT_HUE: Record<string, Hue> = {
   architecture: 1,
   spec: 2,
