@@ -37,6 +37,7 @@ class ApprovalGate:
                 stage=cast(Stage, run.agent),
                 result_status=result,
                 created_at=datetime.now(UTC).isoformat(),
+                attempt=run.attempt,
             ),
             project.id,
         )

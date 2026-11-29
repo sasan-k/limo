@@ -5,6 +5,8 @@ from typing import Literal
 
 from limo.agents.models import RunIn
 from limo.agents.service import RunService
+from limo.approvals.models import STAGE_INPUT
+from limo.approvals.service import ApprovalService
 from limo.common.errors import ExternalError, NotFound, Unprocessable
 from limo.features.phases import PhaseService
 from limo.hosts.issue_repo import IssueRepo
@@ -36,6 +38,7 @@ class RunnerDeps:
     issues: IssueService
     incidents: IncidentService
     issue_repo: IssueRepo
+    approvals: ApprovalService
 
 
 class RunnerService:
@@ -50,6 +53,7 @@ class RunnerService:
         self._issues = deps.issues
         self._incidents = deps.incidents
         self._issue_repo = deps.issue_repo
+        self._approvals = deps.approvals
         self._max_concurrent = max_concurrent
         self._lock = threading.RLock()
 
@@ -75,10 +79,27 @@ class RunnerService:
         outcome = self._incidents.handle(project, feature, states)
         if outcome is not None:
             return outcome
+        return self._dispatch_next(project, feature, states, ready)
+
+    def _dispatch_next(
+        self, project: Project, feature: str, states: list[TicketState], ready: list[str]
+    ) -> StepResult:
+        """Skip held tickets; rerun a rejected stage first, then ship, then dispatch by ticket status."""
         held = set(self._inbox.held_tickets(project.id, feature))
         held |= self._incidents.open_tickets(project.id, feature)
         states = [s for s in states if s.id not in held]
         ready = [t for t in ready if t not in held]
+        rerun = self._approvals.take_rerun(project, feature, held)
+        if rerun is not None:
+            status = STAGE_INPUT[rerun.stage]
+            data = RunIn(
+                agent=rerun.stage,
+                feature=feature,
+                ticket=rerun.ticket,
+                ticket_status=status,
+                note=rerun.note,
+            )
+            return self._dispatch(project, data)
         if self._ship_pending(project, feature, states):
             return StepResult(run=None, reason="shipped")
         target: tuple[AgentName, str, str] | None = next(
@@ -89,13 +110,32 @@ class RunnerService:
         if target is None:
             return StepResult(run=None, reason="no_ready_ticket")
         agent, ticket, ticket_status = target
-        self._start_branch(project, feature, ticket)
         note = self._incidents.consume_note(project.id, feature, ticket) if agent == "plan" else None
-        run = self._runs.start(
-            project.name,
-            RunIn(agent=agent, feature=feature, ticket=ticket, ticket_status=ticket_status, note=note),
-        )
-        return StepResult(run=run, reason="started")
+        data = RunIn(agent=agent, feature=feature, ticket=ticket, ticket_status=ticket_status, note=note)
+        return self._dispatch(project, data)
+
+    def _dispatch(self, project: Project, data: RunIn) -> StepResult:
+        """Check out the ticket branch and start the stage run."""
+        self._start_branch(project, data.feature, data.ticket or "")
+        return StepResult(run=self._runs.start(project.name, data), reason="started")
+
+    def approve(self, project_name: str, feature: str, ticket: str) -> StepResult:
+        """Approve a held stage (ticket → its result status), then take a runner step."""
+        with self._lock:
+            self._approvals.approve(project_name, feature, ticket)
+            return self._step(project_name, feature)
+
+    def reject(self, project_name: str, feature: str, ticket: str, note: str) -> StepResult:
+        """Reject a held stage: rerun it with the note on the next step, or escalate at the attempt limit."""
+        with self._lock:
+            rejection = self._approvals.reject(project_name, feature, ticket, note)
+            if not rejection.escalate:
+                return self._step(project_name, feature)
+            a = rejection.approval
+            summary = (
+                f"{ticket} was rejected after {a.stage} attempt {a.attempt} (attempt limit reached): {note}"
+            )
+            return self._incidents.escalate_ticket(rejection.project, feature, ticket, a.run_id, summary)
 
     def continue_hold(self, hold_id: str) -> StepResult:
         hold = self._inbox.take(hold_id)
