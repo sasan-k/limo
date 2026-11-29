@@ -33,8 +33,8 @@ async function open(page: string): Promise<void> {
 test("FT-13.5 one board puts tickets of every requirement in their status column", async () => {
   serveApi({ current: { "/api/projects": [{ name: "shop" }], "/api/projects/shop/board": board("review") } });
   await open("Board");
-  await screen.findByRole("region", { name: "review" });
-  expect(column("review").getByText("TKT-1")).toBeInTheDocument();
+  await screen.findByRole("region", { name: "in review" });
+  expect(column("in review").getByText("TKT-1")).toBeInTheDocument();
   expect(column("todo").getByText("TKT-2")).toBeInTheDocument();
   expect(within(screen.getByTestId("ticket-TKT-2")).getByText("RQ-2")).toBeInTheDocument();
   expect(within(screen.getByTestId("ticket-TKT-2")).getByText("depends on TKT-1")).toBeInTheDocument();
@@ -195,7 +195,7 @@ test("FT-13.9 run.finished event refetches the board without reload", async () =
   await vi.waitFor(() => expect(column("todo").getByText("TKT-1")).toBeInTheDocument());
   routes.current["/api/projects/shop/board"] = board("planned");
   act(() => FakeEventSource.last?.emit("run.finished"));
-  await vi.waitFor(() => expect(column("planned").getByText("TKT-1")).toBeInTheDocument());
+  await vi.waitFor(() => expect(column("building").getByText("TKT-1")).toBeInTheDocument());
 });
 
 test("FT-13.10 board without projects says so", async () => {

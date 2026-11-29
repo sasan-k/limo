@@ -10,7 +10,8 @@ import { ProjectGate } from "@/components/ProjectGate";
 import { TicketCard, type Activity } from "@/components/TicketCard";
 import { TicketView } from "@/components/TicketView";
 import { PAGE_ICON } from "@/lib/icons";
-import { statusLook, TONE_BADGE, TONE_SOLID } from "@/lib/status";
+import { boardStages, stageLook, stageOf, type Stage } from "@/lib/stages";
+import { TONE_BADGE, TONE_SOLID } from "@/lib/status";
 import { cn } from "@/lib/utils";
 
 /** Drop target props for a column: a ticket card dropped here calls `onDrop` with its id. */
@@ -34,12 +35,12 @@ function useDropTarget(onDrop: ((id: string) => void) | undefined) {
   return { over, handlers };
 }
 
-function ColumnHeader({ status, count }: { status: string; count: number }) {
-  const { tone } = statusLook("ticket", status);
+function ColumnHeader({ stage, count }: { stage: Stage; count: number }) {
+  const { tone } = stageLook(stage);
   return (
     <h2 className="flex items-center gap-2 px-1 pt-1 text-sm font-semibold">
       <span aria-hidden className={cn("size-2 rounded-full", TONE_SOLID[tone])} />
-      {status}
+      {stage.label}
       <span
         className={cn(
           "ml-auto rounded-full border px-2 text-xs leading-5 font-semibold tabular-nums",
@@ -53,7 +54,7 @@ function ColumnHeader({ status, count }: { status: string; count: number }) {
 }
 
 function Column(props: {
-  status: string;
+  stage: Stage;
   tickets: BoardTicket[];
   selected: string | null;
   activity: ReadonlyMap<string, Activity>;
@@ -65,7 +66,7 @@ function Column(props: {
   const { over, handlers } = useDropTarget(props.onDrop);
   return (
     <section
-      aria-label={props.status}
+      aria-label={props.stage.label}
       data-drop-over={over ? "true" : undefined}
       className={cn(
         "bg-muted flex w-64 shrink-0 flex-col gap-2 rounded-lg p-2.5 outline-2 outline-transparent outline-dashed",
@@ -73,7 +74,7 @@ function Column(props: {
       )}
       {...handlers}
     >
-      <ColumnHeader status={props.status} count={props.tickets.length} />
+      <ColumnHeader stage={props.stage} count={props.tickets.length} />
       {props.tickets.map((ticket) => (
         <TicketCard
           key={ticket.id}
@@ -89,15 +90,15 @@ function Column(props: {
   );
 }
 
-/** The column a ticket shows in: a queued todo ticket sits in Planned until it is planned. */
-function shownIn(ticket: BoardTicket, queued: ReadonlySet<string>): string {
-  return queued.has(ticket.id) ? "planned" : ticket.status;
+/** The stage column a ticket shows in: a todo ticket is planning once queued or while its plan runs. */
+function shownIn(ticket: BoardTicket, queued: ReadonlySet<string>, activity: ReadonlyMap<string, Activity>) {
+  return stageOf(ticket, queued.has(ticket.id) || activity.get(ticket.id)?.kind === "working");
 }
 
-/** Drop handlers per column: Planned queues a ticket for planning, todo takes it off the queue. */
-function dropFor(status: string, queued: ReadonlySet<string>, set: (id: string, queued: boolean) => void) {
-  if (status === "planned") return (id: string) => set(id, true);
-  if (status === "todo")
+/** Drop handlers per column: Planning queues a ticket for planning, todo takes it off the queue. */
+function dropFor(stage: string, queued: ReadonlySet<string>, set: (id: string, queued: boolean) => void) {
+  if (stage === "planning") return (id: string) => set(id, true);
+  if (stage === "todo")
     return (id: string) => {
       if (queued.has(id)) set(id, false);
     };
@@ -152,21 +153,22 @@ function Columns(props: {
   });
   const { statuses, tickets } = props.board;
   const queued = new Set(props.board.queued);
+  const shown = new Map(tickets.map((t) => [t.id, shownIn(t, queued, activity)]));
   return (
     <>
       {queue.isError && <ErrorNote message={queue.error.message} />}
       <div className="flex gap-3 overflow-x-auto pb-2">
-        {statuses.map((status) => (
+        {boardStages(statuses).map((stage) => (
           <Column
-            key={status}
-            status={status}
-            tickets={tickets.filter((t) => shownIn(t, queued) === status)}
+            key={stage.id}
+            stage={stage}
+            tickets={tickets.filter((t) => shown.get(t.id) === stage.id)}
             selected={props.selected}
             activity={activity}
             queued={queued}
             costs={costs.data?.per_ticket ?? {}}
             onOpen={props.onOpen}
-            onDrop={dropFor(status, queued, (id, q) => queue.mutate({ id, queued: q }))}
+            onDrop={dropFor(stage.id, queued, (id, q) => queue.mutate({ id, queued: q }))}
           />
         ))}
       </div>
@@ -199,7 +201,8 @@ function BoardBody({ project }: { project: string }) {
 }
 
 /** Every ticket of one project, from all its requirement documents, in one column per status (REQ-40).
- * Clicking a ticket opens its details beside the board. Dragging a todo ticket onto Planned (or Queue to plan in
+ * Clicking a ticket opens its details beside the board. Columns are stages: a ticket sits in the stage it is in now (planned → building until build
+ * finishes) and moves on as each stage ends. Dragging a todo ticket onto Planning (or Queue to plan in
  * its details) queues it: the runner plans only queued tickets, in dependency order. Dragging it back to todo dequeues it. */
 export function BoardPage() {
   return (
@@ -207,7 +210,7 @@ export function BoardPage() {
       <PageHeader
         icon={PAGE_ICON.Board}
         title="Board"
-        description="Every ticket of this project, by status. Drag a todo ticket onto planned to queue it for the runner."
+        description="Every ticket of this project, by stage: each column is the stage a ticket is in now. Drag a todo ticket onto planning to queue it for the runner."
       />
       <ProjectGate>{(project) => <BoardBody project={project} />}</ProjectGate>
     </>
