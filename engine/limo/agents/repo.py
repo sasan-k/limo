@@ -196,6 +196,17 @@ class RunRepo:
         finally:
             conn.close()
 
+    def last_tool_seq(self, run_id: str) -> int:
+        """The run's highest tool-call number so far (0: none); a run's later sessions count on from it."""
+        conn = connect(self._db_path)
+        try:
+            row = conn.execute(
+                "SELECT COALESCE(MAX(seq), 0) FROM tool_calls WHERE run_id = ?", (run_id,)
+            ).fetchone()
+        finally:
+            conn.close()
+        return int(row[0])
+
     def add_tool_call(self, run_id: str, call: ToolCall) -> None:
         conn = connect(self._db_path)
         try:

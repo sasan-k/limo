@@ -7,6 +7,7 @@ from typing import Any
 from uuid import uuid4
 
 from limo.agents.architecture_context import ARCHITECTURE_SCOPE, architecture_preloads, architecture_task
+from limo.agents.build_windows import Window, progress_rel, window_passed, windows
 from limo.agents.cli_runner import CliRunner
 from limo.agents.context_pack import parse_context_pack, step_files
 from limo.agents.models import Run, RunIn, ToolCall
@@ -44,6 +45,15 @@ def _task(run: Run) -> str:
 
 
 @dataclass(frozen=True)
+class _Outcome:
+    """How one agent session ended."""
+
+    ok: bool
+    text: str | None
+    error: str | None
+
+
+@dataclass(frozen=True)
 class RunStores:
     runs: RunRepo
     projects: ProjectRepo
@@ -63,6 +73,7 @@ class RunConfig:
     tickets_root: Path | None = (
         None  # ticket worktrees (limo.vcs.worktrees); None: always the project workspace
     )
+    build_window: int = 0  # plan steps per build session; 0: the whole build in one session
 
 
 @dataclass(frozen=True)
@@ -198,6 +209,7 @@ class RunService:
         readable: dict[str, tuple[int, int] | None] | None = None
         scope: AccessScope | None = None
         task = _task(run)
+        wins: list[Window] = []
         if run.agent == "build" and run.ticket is not None:
             plan = plan_rel(run.ticket)
             if not (workspace / plan).is_file():
@@ -206,7 +218,9 @@ class RunService:
             plan_text = (workspace / plan).read_text()
             pack = parse_context_pack(plan_text)
             edited = dict.fromkeys(step_files(plan_text))
-            readable = {**pack, **edited, plan: None, "context/INDEX.md": None}
+            progress = {progress_rel(run.ticket): None}
+            readable = {**pack, **edited, **progress, plan: None, "context/INDEX.md": None}
+            wins = windows(plan_text, self._config.build_window)
         if run.agent == "spec" and run.requirement is not None:
             scope = spec_scope(run.requirement)
             preloads = spec_preloads(workspace, run.requirement)
@@ -220,10 +234,34 @@ class RunService:
         env = {"FX_DB": str(self._config.fx_db), "FX_SCOPE": project.name}
         agent_dir = self._config.skills_dir / run.agent
         ctx = ToolContext(run.agent, workspace, agent_dir, readable, env=env, scope=scope)
-        if self._config.backend == "claude-cli" and self._cli is not None:
-            self._cli_session(run, ctx, ref, self._cli, task)
+        if wins and run.ticket is not None:
+            outcome = self._windowed(run, ctx, ref, task, wins)
         else:
-            self._loop(run, ctx, ref, task)
+            outcome = self._session(run, ctx, ref, task, 1)
+        if outcome.ok:
+            self._finish(run, True, outcome.text, None)
+        else:
+            self._stores.runs.finish(run.id, "failed", outcome.text, outcome.error)
+
+    def _session(self, run: Run, ctx: ToolContext, ref: CallRef, task: str, n: int) -> _Outcome:
+        if self._config.backend == "claude-cli" and self._cli is not None:
+            return self._cli_session(run, ctx, ref, task, n)
+        return self._loop(run, ctx, ref, task)
+
+    def _windowed(self, run: Run, ctx: ToolContext, ref: CallRef, task: str, wins: list[Window]) -> _Outcome:
+        """A fresh session per window of plan steps; the next starts only if this one passed its last step."""
+        progress = progress_rel(run.ticket or "")
+        (ctx.workspace / progress).unlink(missing_ok=True)
+        outcome = _Outcome(False, None, "no build window ran")
+        for n, window in enumerate(wins, start=1):
+            summary = "final window" if window.final else "fresh session"
+            target = f"{window.first}..{window.last}"
+            mark = ToolCall(seq=0, name="window", target=target, status="ok", summary=summary)
+            self._stores.runs.add_tool_call(run.id, mark)
+            outcome = self._session(run, ctx, ref, f"{task}\n{window.task(progress)}", n)
+            if not outcome.ok or window.final or not window_passed(ctx.workspace / progress, window):
+                return outcome
+        return outcome
 
     def _record_preloads(self, run: Run, preloads: list[Preload]) -> None:
         """Each file put into the prompt shows in the run's log as a `preload` call."""
@@ -233,28 +271,27 @@ class RunService:
             call = ToolCall(seq=0, name="preload", target=preload.path, status="ok", summary=summary)
             self._stores.runs.add_tool_call(run.id, call)
 
-    def _cli_session(self, run: Run, ctx: ToolContext, ref: CallRef, cli: CliRunner, task: str) -> None:
+    def _cli_session(self, run: Run, ctx: ToolContext, ref: CallRef, task: str, n: int) -> _Outcome:
+        cli = self._cli
+        if cli is None:
+            return _Outcome(False, None, "no claude-cli backend")
         budget = self._stores.budget.remaining_usd(ref)
         if budget is not None and budget <= 0:
-            self._stop_for_budget(run, ref, self._stores.budget.exceeded(ref) or "budget reached")
-            return
+            return self._stop_for_budget(ref, self._stores.budget.exceeded(ref) or "budget reached")
 
         def on_event(event: dict[str, Any]) -> None:
             if event.get("type") == "assistant":
                 self._events.publish("run.updated", ref.project_id, _payload(run))
 
         result = cli.run(run, ctx, task, budget, on_event)
-        self._stores.cost.record_billed(ref, 1, run.model, result.usage, result.cost_micros)
+        self._stores.cost.record_billed(ref, n, run.model, result.usage, result.cost_micros)
         self._events.publish("cost.updated", ref.project_id, {"run_id": run.id})
-        if result.ok:
-            self._finish(run, True, result.text, None)
-        else:
-            self._stores.runs.finish(run.id, "failed", result.text, result.error)
+        return _Outcome(result.ok, result.text, None if result.ok else result.error)
 
-    def _loop(self, run: Run, ctx: ToolContext, ref: CallRef, task: str) -> None:
+    def _loop(self, run: Run, ctx: ToolContext, ref: CallRef, task: str) -> _Outcome:
         system = (self._config.skills_dir / run.agent / "SKILL.md").read_text()
         messages: list[dict[str, Any]] = [{"role": "user", "content": task}]
-        seq = 0
+        seq = self._stores.runs.last_tool_seq(run.id)
         call_no = 0
         for _ in range(self._config.max_turns):
             request = LlmRequest(run.model, system, list(messages), self._tools.specs(run.agent))
@@ -264,27 +301,24 @@ class RunService:
             self._events.publish("cost.updated", ref.project_id, {"run_id": run.id})
             reason = self._stores.budget.exceeded(ref)
             if reason:
-                self._stop_for_budget(run, ref, reason)
-                return
+                return self._stop_for_budget(ref, reason)
             messages.append({"role": "assistant", "content": resp.content})
             uses = [b for b in resp.content if b.get("type") == "tool_use"]
             if resp.stop_reason != "tool_use" or not uses:
                 text = "\n".join(b["text"] for b in resp.content if b.get("type") == "text")
                 ok = resp.stop_reason == "end_turn"
-                error = None if ok else f"stop: {resp.stop_reason}"
-                self._finish(run, ok, text, error)
-                return
+                return _Outcome(ok, text, None if ok else f"stop: {resp.stop_reason}")
             results: list[dict[str, Any]] = []
             for use in uses:
                 seq += 1
                 results.append(self._tool_result(run, ctx, use, seq))
             messages.append({"role": "user", "content": results})
-        self._stores.runs.finish(run.id, "failed", None, "max turns reached")
+        return _Outcome(False, None, "max turns reached")
 
-    def _stop_for_budget(self, run: Run, ref: CallRef, reason: str) -> None:
+    def _stop_for_budget(self, ref: CallRef, reason: str) -> _Outcome:
         if ref.ticket is not None:
             self._stores.inbox.hold(NewHold(ref.project_id, ref.ticket, "budget", reason))
-        self._stores.runs.finish(run.id, "failed", None, f"budget: {reason}")
+        return _Outcome(False, None, f"budget: {reason}")
 
     def _tool_result(self, run: Run, ctx: ToolContext, use: dict[str, Any], seq: int) -> dict[str, Any]:
         outcome: ToolOutcome = self._tools.call(ctx, use["name"], use["input"])

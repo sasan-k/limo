@@ -39,7 +39,9 @@ Never reuse or renumber an ID.
   (auth, validation, not-found…) are NOT scenarios — Plan covers them in its operation matrix.
 
 ## Ticket rules
-- Ticket = smallest set of scenarios that delivers an observable outcome. ≤ 6 scenarios.
+- Ticket = smallest set of scenarios that delivers an observable outcome. ≤ 4 scenarios.
+- One layer per ticket where you can: a UI scenario that needs data or an action the API in `context/` does not
+  list gets a separate engine ticket first (the UI ticket `depends_on` it). A ticket should fit a plan of ≤ 15 steps.
 - Each scenario in exactly one ticket. `depends_on` only when a ticket truly needs another's behavior;
   it may name tickets of earlier requirement documents.
 - `scope` from INDEX.md tags. New tickets start `todo` automatically.

@@ -59,6 +59,7 @@ flowchart TB
     Plan -->|writes proposed ADR record<br/>+ rule as doc update| ADR
     Build[Build] -->|reads only context pack| PLAN
     Build -->|writes| CODE & REP
+    Build -->|long build: one fresh session per window of steps,<br/>hand-over via build-progress file| REP
     Verify[Verify] -->|runs tests, reviews diff| CODE
     Verify -->|writes| REP
     Close[Close] -->|applies doc updates,<br/>code wins| CTX
@@ -109,7 +110,7 @@ flowchart LR
             RUN[Runner<br/>dispatch by ticket status · plans only queued tickets · active-ticket cap · stuck guard<br/>manual mode: approval after each stage<br/>writes ticket_events<br/>never starts spec/architecture]
             RQS[Requirements<br/>RQ-n status · Create tickets]
             ARS[Architecture<br/>3 run buttons · push context/<br/>docs · git history]
-            RT[Agent runtime<br/>claude -p per run · or Messages API loop]
+            RT[Agent runtime<br/>claude -p per run · or Messages API loop<br/>build of > 10 steps: one session per step window]
             MCP[Per-run MCP endpoint<br/>run token · allowlist]
             TOOLS[Tools per agent<br/>allowlist enforced]
             FX[fx<br/>checks · status flips]

@@ -13,7 +13,8 @@ You are the only stage that designs. Build follows your plan literally and reads
 2. Always: `context/INDEX.md`, `code-rules.md`, `security.md`, `performance.md`, `testing.md`
 3. Context files the INDEX routing table names for this ticket's scope
 4. Plans of `depends_on` tickets — Design section only
-5. Code: reference files from layout.md first; grep + line ranges; ≤ 15 code files
+5. Code: reference files from layout.md first; grep + line ranges; ≤ 15 code files. Count them: past 15, stop
+   reading and plan from what you have; a file you only need for one signature is a grep, not a read.
 Revision (plan exists): read the latest `work/reports/TKT-n-verify-*.md` or `TKT-n-build-*.md`; change only what it
   requires; `revision` +1; set `run: all` (the engine resets the worktree first, so Build never resumes on code a
   failed try left half-done or out of order).
@@ -47,6 +48,8 @@ New decision (pattern, lib, protocol, data ownership, or an `nfr.md` row it touc
 ## Rules — steps
 - Context pack: every file a step edits or imitates (line ranges for imitated). Nothing else.
 - Ordered, one file/concern each; exact names, signatures, types; snippet only when non-obvious.
+- Every function and file a step writes stays within code-rules.md's size limits after the formatter runs;
+  plan a component with many parts as several small ones from the start.
 - Every step has `verify` with expected result. Tests before the code they test (`FAIL: <reason>`).
 - Each verify must pass with only steps ≤ n applied: a verify that starts the app or runs tests comes only after
   the wiring step that makes it start (until then verify with `types`, naming the errors expected).

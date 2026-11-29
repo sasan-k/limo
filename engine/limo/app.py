@@ -154,6 +154,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             fx_db=settings.db_path,
             backend=settings.agent_backend,
             tickets_root=settings.tickets_dir,
+            build_window=settings.build_window_steps,
         ),
         events,
     )

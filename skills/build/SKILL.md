@@ -45,6 +45,17 @@ After the last step:
 2. Run the ticket's functional tests (test-one command per FT file).
 3. A failure here → stop with the last step = `final check`.
 
+## Windows (long builds)
+The engine runs a long build as several fresh sessions. A task with `window=STEP-a..STEP-b`:
+- Run only STEP-a to STEP-b. Earlier steps passed in an earlier session: trust their files.
+- Read the `progress:` file first if it exists; it lists the earlier sessions' steps.
+- Each time a step passes, rewrite the progress file with one more line at its end:
+  `- STEP-n ✅ verify passed — files: <paths this step created or edited>`. The engine checks the last one.
+- Without `final`: after STEP-b passes, end at once with `window done: STEP-b`. No final check, no report, no `fx set`.
+- With `final`: after STEP-b, do the after-last-step checks, then write the report for all steps (earlier ones and
+  their files from the progress file) and Finish.
+- A stop in any window: write the report (the progress file's steps plus yours) and Finish as stopped.
+
 ## Stop (write report with result `stopped`) when
 - A step needs a file not in the context pack
 - An instruction is impossible, ambiguous, or conflicts with the code
