@@ -1,9 +1,11 @@
-import { CircleAlert, Hand, Link2, ListStart, LoaderCircle } from "lucide-react";
+import { CircleAlert, Coins, Hand, Link2, ListStart, LoaderCircle } from "lucide-react";
+
+import type { DragEvent } from "react";
 
 import { TICKET_DRAG } from "@/api/board";
 
 import type { BoardTicket } from "@/api/types";
-import { HUE_SOFT, requirementHue } from "@/lib/hues";
+import { HUE_SOFT, HUE_STRIPE, HUE_TEXT, PAGE_HUE, requirementHue } from "@/lib/hues";
 import { statusLook, TONE_SURFACE, TONE_TEXT } from "@/lib/status";
 import { formatUsd } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -51,8 +53,9 @@ function FootLine({ ids, cost }: { ids: string[]; cost?: string }) {
         <span
           data-field="cost"
           title="spent on this ticket"
-          className="font-mono text-xs font-medium tabular-nums"
+          className="bg-background/70 flex items-center gap-1 rounded-md px-1.5 font-mono text-xs leading-5 font-medium tabular-nums"
         >
+          <Coins aria-hidden className={cn("size-3", HUE_TEXT[PAGE_HUE.Cost!])} />
           {formatUsd(cost)}
         </span>
       )}
@@ -90,9 +93,16 @@ function ActivityLine({ activity }: { activity: Activity }) {
   );
 }
 
+function startDrag(e: DragEvent, id: string): void {
+  e.dataTransfer.setData(TICKET_DRAG, id);
+  e.dataTransfer.effectAllowed = "move";
+}
+
 /** One ticket on the board: status icon, id, its requirement document (in that document's hue),
- * title, the tickets it depends on (REQ-40) and what it has cost so far. It says what is happening to it now and glows while an agent works on it. Clicking opens its details.
+ * title, the tickets it depends on (REQ-40) and what it has cost so far; a left stripe in the requirement's hue. It says what is happening to it now and glows while an agent works on it. Clicking opens its details.
  * A todo ticket can be dragged onto Planned to queue it for planning. */
+const STRIPE = "border-l-4"; // left stripe in the requirement document's hue
+
 export function TicketCard(props: {
   ticket: BoardTicket;
   selected: boolean;
@@ -114,14 +124,13 @@ export function TicketCard(props: {
       data-queued={props.queued ? "true" : undefined}
       aria-pressed={props.selected}
       draggable={draggable}
-      onDragStart={(e) => {
-        e.dataTransfer.setData(TICKET_DRAG, ticket.id);
-        e.dataTransfer.effectAllowed = "move";
-      }}
+      onDragStart={(e) => startDrag(e, ticket.id)}
       onClick={props.onOpen}
       className={cn(
         "text-card-foreground hover:border-ring focus-visible:ring-ring aria-pressed:border-ring aria-pressed:ring-ring flex flex-col gap-2 rounded-md border border-transparent p-3 shadow-2xs text-left outline-none focus-visible:ring-2 aria-pressed:ring-1",
         TONE_SURFACE[tone],
+        STRIPE,
+        HUE_STRIPE[requirementHue(ticket.requirement)],
         active && "glow-active",
         draggable && "cursor-grab",
       )}

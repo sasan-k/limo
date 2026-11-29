@@ -42,7 +42,13 @@ test("ticket details sum the cost of its runs per agent, with the total", async 
       "/api/projects/shop/board/TKT-1": {
         ...detail(),
         runs: [
-          { ...run, id: "run-3", agent: "build", cost: "1.250000" },
+          {
+            ...run,
+            id: "run-3",
+            agent: "build",
+            cost: "1.250000",
+            tokens: { input: 1000, output: 2000, cache_read: 40000, cache_write: 7000 },
+          },
           { ...run, id: "run-2", agent: "build", cost: "0.500000" },
           run,
         ],
@@ -59,4 +65,8 @@ test("ticket details sum the cost of its runs per agent, with the total", async 
   expect(build.getByText("2 runs")).toBeInTheDocument();
   expect(build.getByText("$1.75")).toBeInTheDocument();
   expect(within(panel.getByTestId("cost-total")).getByText("$2.15")).toBeInTheDocument();
+  expect(within(panel.getByTestId("tokens-total")).getByText("50,000 tokens")).toBeInTheDocument();
+  expect(within(panel.getByTestId("cost-build")).getByText("50k tok")).toBeInTheDocument();
+  const kinds = within(panel.getByRole("list", { name: "tokens by kind" }));
+  expect(kinds.getByText("cache read").nextSibling).toHaveTextContent("40k");
 });
