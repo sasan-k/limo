@@ -24,7 +24,7 @@
 - `<module>/repo.py` repositories (+ `store/db.py` migrator) are the only code that runs SQL; ticket state only via `fx` (`FX_DB` = this db, rows keyed `<project>/<feature>` via `FX_SCOPE`)
 
 ## Main entities
-- `projects` — id, name (unique), git_url, host (github|gitlab), status, default_branch, workspace, created_at — `001_projects.sql`
+- `projects` — id, name (unique), git_url, host (github|gitlab), status, default_branch, workspace, created_at, approval_mode (auto|manual, default auto; `016_approval_mode.sql`) — `001_projects.sql`
 - `tickets` — status + tries per (feature, ticket) — `scripts/fx.py`
 - `runs` — id, project_id, agent, feature, ticket, status (queued|running|succeeded|failed), model, output, error, created_at, finished_at — `002_runs.sql` (attempt, heartbeat: planned)
 - `usage` — one row per Messages API call: run_id, project_id, agent, feature, ticket, seq, model, 4 token kinds, cost_micros, priced — `004_cost.sql`; cost fixed when recorded (Q-7)
@@ -34,6 +34,7 @@
 - `features` — project_id, name (unique per project), phase (architecture|spec|nfr|tickets) — `008_features.sql`; `runs.args` added there
 - `merge_requests` — project_id, feature, ticket, number, url, branch, state (open|merged|closed), last_review_id, needs_push — `007_merge_requests.sql`
 - `incidents` — project_id, feature, ticket, k, trigger, status (open|resolved|needs_human), run_id, resolver_run_id, action — `010_incidents.sql`; `incidents.note_pending`, `ask`, `reply`, `human_input`, `last_comment_id` (`012_escalations.sql`); `runs.ticket_status` (status at dispatch), `runs.note` (replan fix in the plan task); `runs` finish only while queued/running; `013_runs_interrupted.sql` rebuilt `runs` (status `interrupted`, `attempt`); index `runs_agent_created` (agent, created_at) — `014_runs_agent_index.sql`
+- `approvals` — run_id (PK), project_id, feature, ticket, stage (plan|build|verify|close), result_status, created_at, decided_at (NULL = pending) — `016_approval_mode.sql`; index `approvals_ticket`
 - `prompt_saves` — agent, path, version (git sha), action (save|rollback), created_at — `015_prompt_saves.sql` (audit)
 - `prices` — model (PK), input/output/cache_read/cache_write micros per MTok — `004_cost.sql`; no price → cost 0, `priced = 0`
 - `agent_settings` — agent (PK), model, updated_at — `003_agent_settings.sql`

@@ -8,6 +8,7 @@ from uuid import uuid4
 from limo.agents.cli_runner import CliRunner
 from limo.agents.context_pack import parse_context_pack
 from limo.agents.models import Run, RunIn, ToolCall
+from limo.agents.ports import StageGate
 from limo.agents.repo import RunRepo
 from limo.agents.settings_repo import AgentSettingsRepo
 from limo.agents.tools import ToolBox, ToolContext, ToolOutcome
@@ -45,6 +46,7 @@ class RunStores:
     cost: CostService
     budget: BudgetService
     inbox: InboxService
+    gate: StageGate
 
 
 @dataclass(frozen=True)
@@ -169,6 +171,11 @@ class RunService:
         else:
             self._loop(run, ctx, ref)
 
+    def _succeed(self, run: Run, text: str | None) -> None:
+        """The stage gate may hold the ticket (Manual mode) before the run counts as finished."""
+        self._stores.gate.before_success(run)
+        self._stores.runs.finish(run.id, "succeeded", text, None)
+
     def _cli_session(self, run: Run, ctx: ToolContext, ref: CallRef, cli: CliRunner) -> None:
         budget = self._stores.budget.remaining_usd(ref)
         if budget is not None and budget <= 0:
@@ -183,7 +190,7 @@ class RunService:
         self._stores.cost.record_billed(ref, 1, run.model, result.usage, result.cost_micros)
         self._events.publish("cost.updated", ref.project_id, {"run_id": run.id})
         if result.ok:
-            self._stores.runs.finish(run.id, "succeeded", result.text, None)
+            self._succeed(run, result.text)
         else:
             self._stores.runs.finish(run.id, "failed", result.text, result.error)
 
@@ -208,7 +215,10 @@ class RunService:
                 text = "\n".join(b["text"] for b in resp.content if b.get("type") == "text")
                 ok = resp.stop_reason == "end_turn"
                 error = None if ok else f"stop: {resp.stop_reason}"
-                self._stores.runs.finish(run.id, "succeeded" if ok else "failed", text, error)
+                if ok:
+                    self._succeed(run, text)
+                else:
+                    self._stores.runs.finish(run.id, "failed", text, error)
                 return
             results: list[dict[str, Any]] = []
             for use in uses:
