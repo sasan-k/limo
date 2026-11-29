@@ -3,11 +3,11 @@ import { useCallback, useState, type DragEvent } from "react";
 
 import { TICKET_DRAG, useQueue } from "@/api/board";
 import { getJson } from "@/api/client";
-import type { AgentCard, Board, BoardTicket } from "@/api/types";
+import type { AgentCard, Board, BoardTicket, InboxItem } from "@/api/types";
 import { ErrorNote, Loading } from "@/components/Notice";
 import { PageHeader } from "@/components/PageHeader";
 import { ProjectGate } from "@/components/ProjectGate";
-import { TicketCard } from "@/components/TicketCard";
+import { TicketCard, type Activity } from "@/components/TicketCard";
 import { TicketView } from "@/components/TicketView";
 import { PAGE_ICON } from "@/lib/icons";
 import { statusLook, TONE_BADGE, TONE_SOLID } from "@/lib/status";
@@ -56,7 +56,7 @@ function Column(props: {
   status: string;
   tickets: BoardTicket[];
   selected: string | null;
-  active: ReadonlySet<string>;
+  activity: ReadonlyMap<string, Activity>;
   queued: ReadonlySet<string>;
   onOpen: (id: string) => void;
   onDrop?: (id: string) => void;
@@ -78,7 +78,7 @@ function Column(props: {
           key={ticket.id}
           ticket={ticket}
           selected={ticket.id === props.selected}
-          active={props.active.has(ticket.id)}
+          activity={props.activity.get(ticket.id)}
           queued={props.queued.has(ticket.id)}
           onOpen={() => props.onOpen(ticket.id)}
         />
@@ -102,16 +102,38 @@ function dropFor(status: string, queued: ReadonlySet<string>, set: (id: string, 
   return undefined;
 }
 
-function useActiveTickets(project: string): ReadonlySet<string> {
+const DOING: Record<string, string> = {
+  plan: "planning",
+  build: "building",
+  verify: "verifying",
+  close: "closing",
+  resolver: "resolving",
+};
+
+/** An agent working on a ticket, or stuck on it. */
+function agentActivity(card: AgentCard): Activity {
+  const doing = DOING[card.agent] ?? card.agent;
+  return card.state === "active"
+    ? { kind: "working", label: `${doing}…` }
+    : { kind: "stuck", label: `stuck ${doing}` };
+}
+
+/** What is happening to each ticket of the project right now: an agent working on it, an agent stuck on it,
+ * or a hold waiting for a human in the inbox. An agent beats a hold. */
+function useTicketActivity(project: string): ReadonlyMap<string, Activity> {
   const agents = useQuery({
     queryKey: ["agent-cards"],
     queryFn: () => getJson<AgentCard[]>("/api/agent-cards"),
   });
-  return new Set(
-    (agents.data ?? []).flatMap((a) =>
-      a.state === "active" && a.project === project && a.ticket ? [a.ticket] : [],
-    ),
+  const inbox = useQuery({ queryKey: ["inbox"], queryFn: () => getJson<InboxItem[]>("/api/inbox") });
+  const holds = (Array.isArray(inbox.data) ? inbox.data : []).filter(
+    (i) => i.project === project && i.ticket,
   );
+  const busy = (agents.data ?? []).filter((a) => a.project === project && a.ticket && a.state !== "idle");
+  return new Map<string, Activity>([
+    ...holds.map((i): [string, Activity] => [i.ticket!, { kind: "waiting", label: "waiting for you" }]),
+    ...busy.map((a): [string, Activity] => [a.ticket!, agentActivity(a)]),
+  ]);
 }
 
 function Columns(props: {
@@ -120,7 +142,7 @@ function Columns(props: {
   selected: string | null;
   onOpen: (id: string) => void;
 }) {
-  const active = useActiveTickets(props.project);
+  const activity = useTicketActivity(props.project);
   const queue = useQueue(props.project);
   const { statuses, tickets } = props.board;
   const queued = new Set(props.board.queued);
@@ -134,7 +156,7 @@ function Columns(props: {
             status={status}
             tickets={tickets.filter((t) => shownIn(t, queued) === status)}
             selected={props.selected}
-            active={active}
+            activity={activity}
             queued={queued}
             onOpen={props.onOpen}
             onDrop={dropFor(status, queued, (id, q) => queue.mutate({ id, queued: q }))}

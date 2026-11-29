@@ -91,6 +91,36 @@ test("a ticket glows while an agent of its project works on it", async () => {
   expect(screen.getByTestId("ticket-TKT-2")).not.toHaveAttribute("data-active");
 });
 
+test("FT-13.19 a ticket says what is happening to it now: agent working, agent stuck, waiting for you", async () => {
+  serveApi({
+    current: {
+      "/api/projects": [{ name: "shop" }],
+      "/api/projects/shop/board": board("built"),
+      "/api/agent-cards": [card({ agent: "verify", state: "active", ticket: "TKT-1" })],
+      "/api/inbox": [{ ...ESCALATION, ticket: "TKT-2" }],
+    },
+  });
+  await open("Board");
+  const tkt1 = within(await screen.findByTestId("ticket-TKT-1"));
+  expect(await tkt1.findByText("verifying…")).toBeInTheDocument();
+  expect(await within(screen.getByTestId("ticket-TKT-2")).findByText("waiting for you")).toBeInTheDocument();
+});
+
+test("a ticket whose agent is stuck says so and does not glow", async () => {
+  serveApi({
+    current: {
+      "/api/projects": [{ name: "shop" }],
+      "/api/projects/shop/board": board("planned"),
+      "/api/agent-cards": [card({ state: "stuck", ticket: "TKT-1" })],
+    },
+  });
+  await open("Board");
+  expect(
+    await within(await screen.findByTestId("ticket-TKT-1")).findByText("stuck building"),
+  ).toBeInTheDocument();
+  expect(screen.getByTestId("ticket-TKT-1")).not.toHaveClass("glow-active");
+});
+
 function detail(): TicketDetail {
   return {
     ticket: board("planned").tickets[0]!,

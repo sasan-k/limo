@@ -1,4 +1,4 @@
-import { Link2, ListStart } from "lucide-react";
+import { CircleAlert, Hand, Link2, ListStart, LoaderCircle } from "lucide-react";
 
 import { TICKET_DRAG } from "@/api/board";
 
@@ -49,25 +49,46 @@ function QueuedBadge() {
   );
 }
 
+/** What is happening to a ticket right now. */
+export type Activity = { kind: "working" | "stuck" | "waiting"; label: string };
+
+const ACTIVITY_LOOK = {
+  working: { icon: LoaderCircle, text: "text-tone-progress-fg", spin: true },
+  stuck: { icon: CircleAlert, text: "text-tone-danger-fg", spin: false },
+  waiting: { icon: Hand, text: "text-tone-warning-fg", spin: false },
+} as const;
+
+function ActivityLine({ activity }: { activity: Activity }) {
+  const look = ACTIVITY_LOOK[activity.kind];
+  const Icon = look.icon;
+  return (
+    <span data-field="activity" className={cn("flex items-center gap-1 text-xs font-semibold", look.text)}>
+      <Icon aria-hidden className={cn("size-3.5", look.spin && "motion-safe:animate-spin")} />
+      {activity.label}
+    </span>
+  );
+}
+
 /** One ticket on the board: status icon, id, its requirement document (in that document's hue),
- * title and the tickets it depends on (REQ-40). It glows while an agent works on it. Clicking opens its details.
+ * title and the tickets it depends on (REQ-40). It says what is happening to it now and glows while an agent works on it. Clicking opens its details.
  * A todo ticket can be dragged onto Planned to queue it for planning. */
 export function TicketCard(props: {
   ticket: BoardTicket;
   selected: boolean;
-  active?: boolean;
+  activity?: Activity;
   queued?: boolean;
   onOpen: () => void;
 }) {
   const { ticket } = props;
   const { tone } = statusLook("ticket", ticket.status);
   const draggable = ticket.status === "todo";
+  const active = props.activity?.kind === "working";
   return (
     <button
       type="button"
       data-testid={`ticket-${ticket.id}`}
       data-tone={tone}
-      data-active={props.active ? "true" : undefined}
+      data-active={active ? "true" : undefined}
       data-queued={props.queued ? "true" : undefined}
       aria-pressed={props.selected}
       draggable={draggable}
@@ -79,12 +100,12 @@ export function TicketCard(props: {
       className={cn(
         "text-card-foreground hover:border-ring focus-visible:ring-ring aria-pressed:border-ring aria-pressed:ring-ring flex flex-col gap-2 rounded-md border border-transparent p-3 shadow-2xs text-left outline-none focus-visible:ring-2 aria-pressed:ring-1",
         TONE_SURFACE[tone],
-        props.active && "glow-active",
+        active && "glow-active",
         draggable && "cursor-grab",
       )}
     >
       <IdLine ticket={ticket} />
-      {props.queued && <QueuedBadge />}
+      {props.activity ? <ActivityLine activity={props.activity} /> : props.queued && <QueuedBadge />}
       <span className="line-clamp-2 text-sm font-medium">{ticket.title}</span>
       <DependsOn ids={ticket.depends_on} />
     </button>
