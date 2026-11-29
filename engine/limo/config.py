@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     command_timeout_s: float = 600.0
     run_timeout_s: float = 1800.0
     max_concurrent_tickets: int = 1
+    approval_attempt_limit: int = 3
     anthropic_api_key: SecretStr | None = Field(
         default=None, validation_alias=AliasChoices("ANTHROPIC_API_KEY", "anthropic_api_key")
     )

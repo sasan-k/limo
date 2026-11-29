@@ -1,6 +1,7 @@
+from datetime import UTC, datetime
 from pathlib import Path
 
-from limo.approvals.models import Approval
+from limo.approvals.models import Approval, Decision, Rejected
 from limo.store.db import connect
 
 
@@ -13,8 +14,8 @@ class ApprovalRepo:
         try:
             conn.execute(
                 "INSERT OR IGNORE INTO approvals"
-                " (run_id, project_id, feature, ticket, stage, result_status, created_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                " (run_id, project_id, feature, ticket, stage, result_status, created_at, attempt)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     approval.run_id,
                     project_id,
@@ -23,6 +24,7 @@ class ApprovalRepo:
                     approval.stage,
                     approval.result_status,
                     approval.created_at,
+                    approval.attempt,
                 ),
             )
             conn.commit()
@@ -33,7 +35,7 @@ class ApprovalRepo:
         conn = connect(self._db_path)
         try:
             row = conn.execute(
-                "SELECT run_id, feature, ticket, stage, result_status, created_at FROM approvals"
+                "SELECT run_id, feature, ticket, stage, result_status, created_at, attempt FROM approvals"
                 " WHERE project_id = ? AND feature = ? AND ticket = ? AND decided_at IS NULL"
                 " ORDER BY created_at DESC LIMIT 1",
                 (project_id, feature, ticket),
@@ -41,3 +43,38 @@ class ApprovalRepo:
         finally:
             conn.close()
         return None if row is None else Approval(**dict(row))
+
+    def decide(self, run_id: str, decision: Decision, note: str | None) -> None:
+        conn = connect(self._db_path)
+        try:
+            conn.execute(
+                "UPDATE approvals SET decision = ?, note = ?, decided_at = ?"
+                " WHERE run_id = ? AND decided_at IS NULL",
+                (decision, note, datetime.now(UTC).isoformat(), run_id),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def rejected(self, project_id: str, feature: str) -> list[Rejected]:
+        conn = connect(self._db_path)
+        try:
+            rows = conn.execute(
+                "SELECT run_id, ticket, stage, note FROM approvals"
+                " WHERE project_id = ? AND feature = ? AND decision = 'rejected' ORDER BY decided_at",
+                (project_id, feature),
+            ).fetchall()
+        finally:
+            conn.close()
+        return [Rejected(**dict(r)) for r in rows]
+
+    def mark_rerun(self, run_id: str) -> None:
+        conn = connect(self._db_path)
+        try:
+            conn.execute(
+                "UPDATE approvals SET decision = 'rerun' WHERE run_id = ? AND decision = 'rejected'",
+                (run_id,),
+            )
+            conn.commit()
+        finally:
+            conn.close()

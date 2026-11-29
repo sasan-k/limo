@@ -41,7 +41,7 @@
 | Stuck | Ticket blocked / no status change / crash / timeout / limits / question | `is_stuck` | Blocked |
 | Task | What a run is asked to do: agent, feature, ticket | `Task` | Ticket |
 | Ticket | Smallest shippable set of scenarios (`TKT-n`) | `Ticket` | Issue |
-| Ticket status | todo, planned, built, verified, review, done, blocked, abandoned | `status` | Agent state |
+| Ticket status | todo, planned, built, verified, review, done, blocked, abandoned, awaiting_approval | `status` | Agent state |
 | Trigger | Why an incident opened: blocked, no-transition, crash, timeout, limits, question | `trigger` | Action |
 | Usage | Tokens of one Messages API call and their cost | `Usage` | Run |
 | Workspace | Local clone of a project the agents work in | `workspace` | Project |

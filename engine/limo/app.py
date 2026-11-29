@@ -151,6 +151,9 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     shipping = ShippingService(git, host, MergeRequestRepo(settings.db_path), board)
     incident_repo = IncidentRepo(settings.db_path)
     applier = ActionApplier(board, host, IssueRepo(settings.db_path), incident_repo)
+    approvals = ApprovalService(
+        approval_repo, ProjectRepo(settings.db_path), board, settings.approval_attempt_limit
+    )
     runner = RunnerService(
         RunnerDeps(
             runs,
@@ -175,6 +178,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
                 settings.run_timeout_s,
             ),
             issue_repo=IssueRepo(settings.db_path),
+            approvals=approvals,
         ),
         settings.max_concurrent_tickets,
     )
@@ -214,7 +218,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     app.include_router(incidents_router(runner))
     app.include_router(budget_router(budget))
     app.include_router(inbox_router(runner))
-    app.include_router(approvals_router(ApprovalService(approval_repo, ProjectRepo(settings.db_path))))
+    app.include_router(approvals_router(approvals, runner))
     app.include_router(features_router(features))
     return app
 
