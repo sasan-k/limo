@@ -9,6 +9,8 @@ WORK = "work"
 DEPENDENCY_DIRS = ("node_modules", "ui/node_modules")
 # Links in a worktree that are never committed.
 LINKED = (WORK, *DEPENDENCY_DIRS)
+# Kept when a worktree is reset for a full rebuild: the links, and ADR records the plan wrote.
+KEEP_ON_RESET = (*LINKED, "context/adr")
 
 
 def ticket_workspace(root: Path, project: str, ticket: str) -> Path:
@@ -61,6 +63,14 @@ class TicketWorkspaces:
         if not link.is_symlink():
             (repo / WORK).mkdir(exist_ok=True)
             link.symlink_to(repo / WORK, target_is_directory=True)
+
+    def reset(self, project: Project, ticket: str) -> None:
+        """Drop the worktree's uncommitted code (left by earlier build tries) so a full rebuild starts from
+        the branch; committed work, work/, ADR records and dependency links stay."""
+        path = self.path(project, ticket)
+        if path.is_dir():
+            self._git.reset_workspace(path, KEEP_ON_RESET)
+            _link_dependencies(Path(project.workspace), path)
 
     def remove(self, project: Project, ticket: str) -> None:
         path = self.path(project, ticket)

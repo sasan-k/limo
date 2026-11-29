@@ -121,3 +121,42 @@ def test_worktree_links_installed_dependencies_and_removal_keeps_them(
     trees.remove(project, "TKT-1")
     assert not worktree.exists()
     assert (installed / ".bin" / "tsc").is_file()
+
+
+def _leftover_build(client: TestClient, settings: Settings, tmp_path: Path, run_mode: str) -> Path:
+    """TKT-1 planned with `run: <run_mode>`, its worktree holding an earlier try's edit and the plan's ADR."""
+    add_cart_project(client, tmp_path)
+    project = ProjectRepo(settings.db_path).get_by_name("shop")
+    assert project is not None
+    worktree = _worktrees(settings).ensure(project, "TKT-1")
+    (worktree / "src/cart.py").write_text("left by an earlier try\n")
+    (worktree / "src/ahead.py").write_text("a later step, written early\n")
+    (worktree / "context/adr").mkdir(parents=True, exist_ok=True)
+    (worktree / "context/adr/ADR-9.md").write_text("# ADR-9\nstatus: proposed\n")
+    plan = settings.workspaces_dir / "shop" / "work/plans/TKT-1.md"
+    plan.write_text(f"---\nticket: TKT-1\nrun: {run_mode}\n---\n{CART_PLAN}")
+    set_status(settings, "shop", "TKT-1", "planned")
+    return worktree
+
+
+def test_full_rebuild_starts_from_clean_code(
+    client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
+) -> None:
+    """A build whose plan says `run: all` starts from the branch: earlier tries' uncommitted code is dropped;
+    the plan's ADR record and the shared work/ stay."""
+    worktree = _leftover_build(client, settings, tmp_path, "all")
+    assert _step(client)["run"]["agent"] == "build"
+    assert "return 0" in (worktree / "src/cart.py").read_text()
+    assert not (worktree / "src/ahead.py").exists()
+    assert (worktree / "context/adr/ADR-9.md").is_file()
+    assert (worktree / "work/plans/TKT-1.md").is_file()
+
+
+def test_resumed_build_keeps_earlier_steps(
+    client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
+) -> None:
+    """A build resuming mid-plan (`run: from-STEP-n`) keeps what earlier steps wrote."""
+    worktree = _leftover_build(client, settings, tmp_path, "from-STEP-2")
+    assert _step(client)["run"]["agent"] == "build"
+    assert (worktree / "src/cart.py").read_text() == "left by an earlier try\n"
+    assert (worktree / "src/ahead.py").is_file()

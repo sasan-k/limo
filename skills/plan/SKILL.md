@@ -14,8 +14,9 @@ You are the only stage that designs. Build follows your plan literally and reads
 3. Context files the INDEX routing table names for this ticket's scope
 4. Plans of `depends_on` tickets — Design section only
 5. Code: reference files from layout.md first; grep + line ranges; ≤ 15 code files
-Revision (plan exists): read latest `work/reports/TKT-n-verify-*.md`; change only what it requires; `revision` +1.
-  Steps before the first changed step passed and are untouched → set `run: from-STEP-n` (n = first changed step); else `run: all`.
+Revision (plan exists): read the latest `work/reports/TKT-n-verify-*.md` or `TKT-n-build-*.md`; change only what it
+  requires; `revision` +1; set `run: all` (the engine resets the worktree first, so Build never resumes on code a
+  failed try left half-done or out of order).
 Review (`work/reports/TKT-n-review-<k>.md` newer than the plan):
 - **Fix pass** if every comment can be met by editing files already in the Context pack, with no change to
   Design contracts/data or the operation matrix → append `## Fix <k>` (template), set `run: fix-<k>`.
@@ -47,6 +48,8 @@ New decision (pattern, lib, protocol, data ownership, or an `nfr.md` row it touc
 - Context pack: every file a step edits or imitates (line ranges for imitated). Nothing else.
 - Ordered, one file/concern each; exact names, signatures, types; snippet only when non-obvious.
 - Every step has `verify` with expected result. Tests before the code they test (`FAIL: <reason>`).
+- Each verify must pass with only steps ≤ n applied: a verify that starts the app or runs tests comes only after
+  the wiring step that makes it start (until then verify with `types`, naming the errors expected).
 - Wiring (routes, DI, registration, migrations) as explicit steps.
 - Doc updates: every snapshot change, as exact lines; `none` where nothing changes.
 - No prose beyond the template.

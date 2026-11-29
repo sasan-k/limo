@@ -1,3 +1,4 @@
+import re
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,6 +15,7 @@ from limo.incidents.models import Incident
 from limo.incidents.service import IncidentService
 from limo.projects.models import Project
 from limo.projects.repo import ProjectRepo
+from limo.requirements.paths import plan_rel
 from limo.requirements.service import RequirementService
 from limo.runner.models import PollResult, StepResult
 from limo.runner.repo import QueueRepo
@@ -102,7 +104,7 @@ class RunnerService:
         if isinstance(target, str):
             return StepResult(run=None, reason=target)
         agent, ticket, ticket_status = target
-        self._start_branch(project, ticket)
+        self._start_branch(project, ticket, fresh=agent == "build" and full_rebuild(project, ticket))
         note = self._incidents.consume_note(project.id, ticket) if agent == "plan" else None
         run = self._runs.start(
             project.name, RunIn(agent=agent, ticket=ticket, ticket_status=ticket_status, note=note)
@@ -207,9 +209,22 @@ class RunnerService:
             except GitError as e:
                 raise ExternalError("git_failed", "git command failed") from e
 
-    def _start_branch(self, project: Project, ticket: str) -> None:
-        """The ticket's own worktree (created on its first stage)."""
+    def _start_branch(self, project: Project, ticket: str, fresh: bool = False) -> None:
+        """The ticket's own worktree (created on its first stage); `fresh` drops uncommitted code first."""
         try:
             self._worktrees.ensure(project, ticket)
+            if fresh:
+                self._worktrees.reset(project, ticket)
         except GitError as e:
             raise ExternalError("git_failed", "git command failed") from e
+
+
+RUN_LINE = re.compile(r"^run:\s*(\S+)", re.M)
+
+
+def full_rebuild(project: Project, ticket: str) -> bool:
+    """The ticket's plan asks Build to run every step (`run: all`), so it must start from clean code:
+    a resumed run (`from-STEP-n`, `fix-k`) builds on what earlier tries left."""
+    plan = Path(project.workspace) / plan_rel(ticket)
+    found = RUN_LINE.search(plan.read_text()) if plan.is_file() else None
+    return found is not None and found.group(1) == "all"

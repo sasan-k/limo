@@ -9,6 +9,7 @@ import { QueueButton } from "@/components/QueueButton";
 import { RichText } from "@/components/RichText";
 import { RunMeta } from "@/components/RunMeta";
 import { StatusBadge } from "@/components/StatusBadge";
+import { TicketHold } from "@/components/TicketHold";
 import { TicketSpend } from "@/components/TicketSpend";
 import { Button } from "@/components/ui/button";
 import { agentHue, HUE_SOFT, requirementHue } from "@/lib/hues";
@@ -93,9 +94,10 @@ function RunRow({ run }: { run: Run }) {
   );
 }
 
-function Body({ detail }: { detail: TicketDetail }) {
+function Body({ project, detail }: { project: string; detail: TicketDetail }) {
   return (
     <>
+      <TicketHold project={project} ticket={detail.ticket.id} runs={detail.runs} />
       <Facts ticket={detail.ticket} />
       <TicketSpend runs={detail.runs} />
       <section aria-label="scenarios" className="flex flex-col gap-2">
@@ -175,7 +177,7 @@ export function TicketView(props: { project: string; id: string; queued: boolean
       {detail.isPending && <Loading label={`Loading ${id}`} />}
       {detail.isError && <ErrorNote message={detail.error.message} />}
       {d?.ticket.status === "todo" && <QueueButton project={project} id={id} queued={props.queued} />}
-      {d && <Body detail={d} />}
+      {d && <Body project={project} detail={d} />}
     </aside>
   );
 }

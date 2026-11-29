@@ -50,3 +50,51 @@ test("ticket details link to the PR with its state", async () => {
   expect(link).toHaveAttribute("href", MR.url);
   expect(link).toHaveAttribute("target", "_blank");
 });
+
+test("a ticket waiting on a human says so in its details, with the ask and what its latest stage said", async () => {
+  const run = detail().runs[0]!;
+  serveApi({
+    current: {
+      "/api/projects": [{ name: "shop" }],
+      "/api/projects/shop/board": board("planned"),
+      "/api/projects/shop/board/TKT-1": {
+        ...detail(),
+        runs: [
+          { ...run, id: "r2", agent: "resolver", output: "escalating" },
+          { ...run, id: "r1", agent: "build", output: "Build stopped at STEP-8: mypy fails." },
+        ],
+      },
+      "/api/inbox": [
+        {
+          id: "inc-9",
+          project: "shop",
+          ticket: "TKT-1",
+          kind: "escalation",
+          reason: "What should Limo do with TKT-1?",
+          created_at: "2026-11-29T05:57:59+00:00",
+          link: "https://github.com/acme/shop/issues/48",
+        },
+      ],
+    },
+  });
+  renderApp();
+  fireEvent.click(screen.getByRole("button", { name: "Board" }));
+  fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
+  const hold = within(await screen.findByRole("region", { name: "waiting for you" }));
+  expect(hold.getByText("What should Limo do with TKT-1?")).toBeInTheDocument();
+  expect(hold.getByText("build")).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "waiting for you" })).toHaveTextContent(
+    "Build stopped at STEP-8: mypy fails.",
+  );
+  expect(hold.getByRole("link", { name: /Open issue/ })).toHaveAttribute(
+    "href",
+    "https://github.com/acme/shop/issues/48",
+  );
+});
+
+test("a ticket waiting on no one shows no hold", async () => {
+  await openBoard();
+  fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
+  await screen.findByRole("dialog", { name: "ticket TKT-1" });
+  expect(screen.queryByRole("region", { name: "waiting for you" })).toBeNull();
+});

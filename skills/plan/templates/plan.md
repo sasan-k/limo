@@ -4,7 +4,7 @@ requirement: RQ-<n>
 scenarios: [SC-<n>, …]
 scope: [<tags>]
 revision: <0 = first plan; n = after nth escalation>
-run: <all | from-STEP-<n> | fix-<k>>  # which steps Build runs
+run: <all | fix-<k>>  # which steps Build runs; all = from clean code
 read: [<every file read while planning, e.g. context/api.md, src/orders/OrderService.ts:10-60>]
 ---
 # TKT-<n>: <title>

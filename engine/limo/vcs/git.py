@@ -65,13 +65,15 @@ class GitOps:
             raise GitError(removed.stderr)
         self._git(repo, "worktree", "prune")
 
-    def reset_workspace(self, workspace: Path) -> None:
-        """Drop an interrupted run's code changes. Never touches work/ (requirements, plans, reports),
-        even where the repo tracks files under it."""
+    def reset_workspace(self, workspace: Path, keep: tuple[str, ...] = ("work",)) -> None:
+        """Drop uncommitted code changes (an interrupted run's, or a failed build try's). Never touches the
+        `keep` paths (work/: requirements, plans, reports), even where the repo tracks files under them."""
+        excludes = tuple(f":(exclude){path}" for path in keep)
+        ignores = tuple(arg for path in keep for arg in ("-e", path))
         for args in (
             ("reset", "-q"),
-            ("checkout", "--", ".", ":(exclude)work"),
-            ("clean", "-fd", "-e", "work", "--", ".", ":(exclude)work"),
+            ("checkout", "--", ".", *excludes),
+            ("clean", "-fd", *ignores, "--", ".", *excludes),
         ):
             result = self._git(workspace, *args)
             if result.code != 0:
