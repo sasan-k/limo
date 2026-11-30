@@ -22,6 +22,8 @@ from limo.requirements.paths import plan_rel, reports_dir
 from limo.requirements.questions import blocking_questions
 from limo.runner.models import StepResult
 from limo.runner.tickets import TicketBoard, TicketState
+from limo.vcs.git import GitError
+from limo.vcs.worktrees import TicketWorkspaces
 
 _RESOLVER_LIMIT = 2
 
@@ -74,6 +76,7 @@ class IncidentDeps:
     issues: IssueRepo
     projects: ProjectRepo
     events: EventBus
+    worktrees: TicketWorkspaces | None = None  # resolver checkouts catch up with the default branch first
 
 
 class IncidentService:
@@ -86,7 +89,20 @@ class IncidentService:
         self._issues = deps.issues
         self._projects = deps.projects
         self._events = deps.events
+        self._worktrees = deps.worktrees
         self._timeout_s = timeout_s
+
+    def _branch_lines(self, project: Project, ticket: str) -> list[str]:
+        """Bring the ticket's checkout (where the resolver reads code) up to the default branch, as before
+        a stage, and say how it stands: a resolver on a stale checkout doubts replies about merged code."""
+        if self._worktrees is None:
+            return []
+        try:
+            self._worktrees.catch_up(project, ticket)
+            line = self._worktrees.freshness(project, ticket)
+        except GitError:
+            return ["- branch: could not be updated (git failed); code merged since may be missing"]
+        return [] if line is None else [f"- branch: {line}"]
 
     def sweep_timeouts(self, project: Project) -> int:
         cutoff = datetime.now(UTC) - timedelta(seconds=self._timeout_s)
@@ -157,7 +173,7 @@ class IncidentService:
             f"- human reply: {incident.reply}",
         ]
         workspace = Path(project.workspace)
-        lines += _report_lines(workspace, incident.ticket)
+        lines += _report_lines(workspace, incident.ticket) + self._branch_lines(project, incident.ticket)
         write_bundle(workspace, incident.ticket, k, lines)
         row = IncidentRow(
             id=uuid4().hex,
@@ -247,7 +263,7 @@ class IncidentService:
             f"- latest run: {_latest_line(latest)}",
         ]
         workspace = Path(project.workspace)
-        lines += _report_lines(workspace, state.id)
+        lines += _report_lines(workspace, state.id) + self._branch_lines(project, state.id)
         write_bundle(workspace, state.id, k, lines)
         since = self._runs.last_plan_at(project.id, state.id)
         attempts = self._repo.resolver_count(project.id, state.id, since)

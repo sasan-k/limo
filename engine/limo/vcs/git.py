@@ -150,6 +150,11 @@ class GitOps:
     def has_tracked(self, workspace: Path, path: str) -> bool:
         return bool(self._git(workspace, "ls-files", "--", path).stdout.strip())
 
+    def behind_count(self, workspace: Path, base: str) -> int | None:
+        """Commits on origin's `base` (as last fetched) that the checked-out branch lacks; None if unknown."""
+        result = self._git(workspace, "rev-list", "--count", f"HEAD..origin/{base}")
+        return int(result.stdout.strip()) if result.code == 0 and result.stdout.strip().isdigit() else None
+
     def restore(self, workspace: Path, path: str) -> None:
         """Check `path` out again as committed (e.g. tracked files hidden behind a link)."""
         restored = self._git(workspace, "checkout", "--", path)

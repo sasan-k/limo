@@ -142,7 +142,7 @@ flowchart LR
     RT -->|system = prompt.md| AG
     RT --> TOOLS
     TOOLS --> FX
-    TOOLS -->|read/write, run tests| WT[(Ticket worktree per ticket:<br/>.factory/tickets/project/TKT-n<br/>branch limo/TKT-n · code<br/>default branch merged in before each stage)]
+    TOOLS -->|read/write, run tests| WT[(Ticket worktree per ticket:<br/>.factory/tickets/project/TKT-n<br/>branch limo/TKT-n · code<br/>default branch merged in before each stage and resolver run)]
     WT -->|work/ link| WS[(Project workspace:<br/>cloned target repo on default branch<br/>context/ + shared work/)]
     RT -->|claude -p, user login| CC[Claude Code CLI]
     CC -->|tool calls| MCP

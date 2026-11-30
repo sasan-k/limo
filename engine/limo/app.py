@@ -199,6 +199,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
                     IssueRepo(settings.db_path),
                     ProjectRepo(settings.db_path),
                     events=events,
+                    worktrees=worktrees,
                 ),
                 settings.run_timeout_s,
             ),
