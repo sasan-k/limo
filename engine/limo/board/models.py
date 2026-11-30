@@ -1,5 +1,9 @@
 from pydantic import BaseModel
 
+REQUIREMENT_PATTERN = r"^[A-Za-z0-9._-]+$"
+REQUIREMENT_MAX_LENGTH = 100
+TEXT_MAX_LENGTH = 200
+
 
 class BoardTicket(BaseModel):
     id: str
@@ -18,4 +22,5 @@ class BoardFeature(BaseModel):
 class Board(BaseModel):
     project: str
     statuses: list[str]
+    requirements: list[str]
     features: list[BoardFeature]

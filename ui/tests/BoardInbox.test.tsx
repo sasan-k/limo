@@ -11,6 +11,7 @@ function board(tkt1Status: string): Board {
   return {
     project: "shop",
     statuses: STATUSES,
+    requirements: ["cart"],
     features: [
       {
         name: "cart",

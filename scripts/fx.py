@@ -52,7 +52,7 @@ def load_map(work):
         s = line.split(" #")[0].rstrip() if not line.lstrip().startswith("#") else ""
         if not s.strip():
             continue
-        if s.startswith("feature:"):
+        if s.startswith(("feature:", "requirement:")):
             feature = s.split(":", 1)[1].strip()
         elif s.strip() == "tickets:":
             continue
@@ -211,8 +211,8 @@ def cmd_tickets(work):
 
 def cmd_board(work):
     _, tickets = load_tickets(work)
-    keys = ["id", "title", "status", "depends_on", "build_tries", "plan_tries"]
-    print(json.dumps([{k: t.get(k, [] if k == "depends_on" else "") for k in keys} for t in tickets]))
+    keys = ["id", "title", "status", "depends_on", "scenarios", "build_tries", "plan_tries"]
+    print(json.dumps([{k: t.get(k, [] if k in LIST_KEYS else "") for k in keys} for t in tickets]))
 
 
 def cmd_retitle(work, ticket, title):
