@@ -25,7 +25,7 @@ Entry points: HTTP API + SSE (`engine`), web UI (`ui`), `mise` tasks, `fx` CLI (
 - `engine/limo/store` — SQLite; `fx` owns the `tickets` table (file)
 - `engine/limo/events` — in-process `EventBus`; services publish, `api/events.py` streams SSE
 - `engine/limo/prompts` — prompt editor: read/save/history/rollback of `skills/<agent>/` files as git commits → `vcs`, `store`
-- `engine/limo/board` — project board: features in `work/*/map.yaml` + tickets via `fx board` → `runner/tickets`
+- `engine/limo/board` — project board: features in `work/*/map.yaml` + tickets via `fx board` → `runner/tickets`; filters by requirement (map name) and text (title, scenario blocks, plan — `board/search.py`)
 - `engine/limo/cards` — agent card read model (one SQL query) → `store`
 - `ui` — React SPA → `engine/limo/api` via REST + SSE (react-query, invalidated by SSE); header "Runner controls" group = Runner switch + Approval mode switch (chosen project); Board ticket Details → TicketDetail
 real GitHub/GitLab adapters (TKT-18); see layout.md.
