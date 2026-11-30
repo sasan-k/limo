@@ -4,7 +4,6 @@ import { useState } from "react";
 import { getJson } from "@/api/client";
 import { useChosenProject } from "@/api/projects";
 import type { Board, BoardTicket } from "@/api/types";
-import { Select } from "@/components/Select";
 import { TicketCard } from "@/components/TicketCard";
 import { TicketDetail } from "@/components/TicketDetail";
 import { statusLabel } from "@/lib/format";
@@ -50,7 +49,7 @@ function FeatureBoard({ board, onOpen }: { board: Board; onOpen: (opened: Opened
 
 /** Tickets of every feature of one project, in one column per ticket status (REQ-40); a ticket's Details opens its detail (REQ-77, REQ-83). */
 export function BoardPage() {
-  const { projects, names, project, setProject } = useChosenProject();
+  const { projects, project } = useChosenProject();
   const [open, setOpen] = useState<Opened | null>(null);
   const board = useQuery({
     queryKey: ["board", project],
@@ -63,7 +62,6 @@ export function BoardPage() {
   const selected = findTicket(board.data, open);
   return (
     <div className="flex flex-col gap-4">
-      <Select label="Project" value={project} options={names} onChange={setProject} />
       {board.isError && <p className="text-destructive">{board.error.message}</p>}
       {selected && open && (
         <TicketDetail

@@ -40,7 +40,7 @@ mise.toml  .env.example                # tools, tasks, config template
 ## Wiring
 - `engine/limo/app.py` — app factory `create_app(settings, deps)`: builds adapters, injects into services, mounts routers
 - `engine/limo/agents/registry.py` — agent → prompt + reference paths (model, tool allowlist: planned)
-- `ui/src/main.tsx` — query client + app; `ui/src/App.tsx` switches pages (Agents · Board · Inbox · Prompts · Cost) by nav state, no router; shared: `components/Select.tsx`, `api/projects.ts` (`useChosenProject`); header group "Runner controls" (RunnerSwitch, ApprovalModeSwitch); shared: components/ApprovalPanel.tsx (RunLinks + ApprovalActions), lib/format.ts statusLabel
+- `ui/src/main.tsx` — query client + app; `ui/src/App.tsx` switches pages (Agents · Board · Inbox · Prompts · Cost) by nav state, no router; shared: `components/Select.tsx`, `api/projects.ts` (`ChosenProjectProvider` wraps App; `useChosenProject` reads the header's choice, ADR-22); header right side in order: ThemeToggle, group "Runner controls" (ApprovalModeSwitch, RunnerSwitch), `components/ProjectSwitcher.tsx` (top right corner; pages have no own Project select); shared: components/ApprovalPanel.tsx (RunLinks + ApprovalActions), lib/format.ts statusLabel
 
 ## Do not touch
 - `ui/src/components/ui/` — shadcn/ui sources; regenerate instead of editing

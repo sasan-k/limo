@@ -4,7 +4,7 @@
 ## Paradigm
 - Ports & adapters: services depend on Protocols in `ports.py`; adapters implement them (ADR-4)
 - Constructor injection; all wiring in `engine/limo/app.py`; no module-level singletons or globals
-- UI: function components + hooks; server state only via react-query; no global store
+- UI: function components + hooks; server state only via react-query; no global store — the only shared UI state is the chosen project, in `ChosenProjectProvider` (React context, `ui/src/api/projects.ts`, ADR-22)
 
 ## Structure (SOLID as project rules)
 - SRP: `routes.py` only maps HTTP ↔ service; no logic, no SQL

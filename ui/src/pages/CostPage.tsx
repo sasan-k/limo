@@ -4,7 +4,6 @@ import { getJson } from "@/api/client";
 import { useChosenProject } from "@/api/projects";
 import type { CostTotals } from "@/api/types";
 import { CostTable } from "@/components/CostTable";
-import { Select } from "@/components/Select";
 import { formatUsd } from "@/lib/format";
 
 function Totals({ costs }: { costs: CostTotals }) {
@@ -27,7 +26,7 @@ function Totals({ costs }: { costs: CostTotals }) {
 
 /** The four cost totals of one project: per agent, per ticket, per agent on ticket, overall (REQ-44). */
 export function CostPage() {
-  const { projects, names, project, setProject } = useChosenProject();
+  const { projects, project } = useChosenProject();
   const costs = useQuery({
     queryKey: ["costs", project],
     queryFn: () => getJson<CostTotals>(`/api/projects/${encodeURIComponent(project ?? "")}/costs`),
@@ -38,7 +37,6 @@ export function CostPage() {
   if (project === null) return <p className="text-muted-foreground">No projects yet.</p>;
   return (
     <div className="flex flex-col gap-4">
-      <Select label="Project" value={project} options={names} onChange={setProject} />
       {costs.isError && <p className="text-destructive">{costs.error.message}</p>}
       {costs.data && <Totals costs={costs.data} />}
     </div>
