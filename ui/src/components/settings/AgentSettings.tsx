@@ -1,0 +1,40 @@
+import { useQuery } from "@tanstack/react-query";
+
+import { getJson } from "@/api/client";
+import type { AgentCard } from "@/api/types";
+import { ContextAuditSwitch } from "@/components/ContextAuditSwitch";
+import { ModelPicker } from "@/components/ModelPicker";
+import { ErrorNote, Loading } from "@/components/Notice";
+import { SettingsSection } from "@/components/settings/SettingsSection";
+import { AgentIcon } from "@/lib/icons";
+
+/** Every agent's model (saved at once, used from its next run) and the context-audit switch. */
+export function AgentSettings() {
+  const cards = useQuery({
+    queryKey: ["agent-cards"],
+    queryFn: () => getJson<AgentCard[]>("/api/agent-cards"),
+  });
+  return (
+    <SettingsSection
+      title="Agents"
+      description="The model each agent runs on, from its next run. The context audit records every session."
+      actions={<ContextAuditSwitch />}
+    >
+      {cards.isPending && <Loading label="Loading agents" />}
+      {cards.isError && <ErrorNote message="Could not load agents." onRetry={() => void cards.refetch()} />}
+      {cards.isSuccess && (
+        <ul aria-label="agent models" className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
+          {cards.data.map((c) => (
+            <li key={c.agent} className="flex items-center justify-between gap-3 py-1">
+              <span className="flex items-center gap-2 text-sm font-medium capitalize">
+                <AgentIcon agent={c.agent} className="text-muted-foreground size-4" />
+                {c.agent}
+              </span>
+              <ModelPicker agent={c.agent} model={c.model} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </SettingsSection>
+  );
+}

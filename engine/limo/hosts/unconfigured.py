@@ -1,4 +1,12 @@
-from limo.hosts.ports import HostError, HostProject, IssueComment, IssueRef, MergeRequestRef, MrStatus
+from limo.hosts.ports import (
+    HostError,
+    HostProject,
+    IssueComment,
+    IssueRef,
+    MergeRequestRef,
+    MrStatus,
+    RepoPermissions,
+)
 
 
 class UnconfiguredHost:
@@ -30,4 +38,7 @@ class UnconfiguredHost:
         raise HostError("repo host adapter not configured")
 
     def issue_comments(self, project: HostProject, number: int) -> list[IssueComment]:
+        raise HostError("repo host adapter not configured")
+
+    def repo_access(self, project: HostProject) -> RepoPermissions:
         raise HostError("repo host adapter not configured")

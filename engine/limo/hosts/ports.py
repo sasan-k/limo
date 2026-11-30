@@ -39,6 +39,11 @@ class IssueComment:
 
 
 @dataclass(frozen=True)
+class RepoPermissions:
+    can_push: bool
+
+
+@dataclass(frozen=True)
 class MrStatus:
     state: Literal["open", "merged", "closed"]
     approved: bool
@@ -69,3 +74,9 @@ class RepoHost(Protocol):
     def comment_issue(self, project: HostProject, number: int, body: str) -> None: ...
 
     def issue_comments(self, project: HostProject, number: int) -> list[IssueComment]: ...
+
+
+class RepoAccess(Protocol):
+    def repo_access(self, project: HostProject) -> RepoPermissions:
+        """What the configured token may do on the project's repo; HostError when it cannot see it."""
+        ...

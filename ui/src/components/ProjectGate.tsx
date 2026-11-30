@@ -10,7 +10,8 @@ export function ProjectGate({ children }: { children: (project: string) => React
   if (projects.isPending) return <Loading label="Loading projects" />;
   if (projects.isError)
     return <ErrorNote message="Could not load projects." onRetry={() => void projects.refetch()} />;
-  if (project === null) return <EmptyState icon={FolderGit2}>No projects yet.</EmptyState>;
+  if (project === null)
+    return <EmptyState icon={FolderGit2}>No projects yet. Add one in Settings.</EmptyState>;
   return (
     <div key={project} className="contents">
       {children(project)}

@@ -22,6 +22,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove Project */
+        delete: operations["remove_project_api_projects__name__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{name}/approval-mode": {
         parameters: {
             query?: never;
@@ -33,6 +50,74 @@ export interface paths {
         get: operations["get_approval_mode_api_projects__name__approval_mode_get"];
         /** Set Approval Mode */
         put: operations["set_approval_mode_api_projects__name__approval_mode_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{name}/connection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Check Connection */
+        get: operations["check_connection_api_projects__name__connection_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{name}/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sync Workspace */
+        post: operations["sync_workspace_api_projects__name__sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{name}/default-branch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Default Branch */
+        put: operations["set_default_branch_api_projects__name__default_branch_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/engine-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Engine Settings */
+        get: operations["engine_settings_api_engine_settings_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -918,6 +1003,25 @@ export interface components {
             /** Agent */
             agent?: ("architecture" | "spec" | "plan" | "build" | "verify" | "close" | "resolver") | null;
         };
+        /** ConnectionCheck */
+        ConnectionCheck: {
+            /**
+             * Name
+             * @enum {string}
+             */
+            name: "git" | "host" | "push";
+            /** Ok */
+            ok: boolean;
+            /** Detail */
+            detail: string;
+        };
+        /** ConnectionReport */
+        ConnectionReport: {
+            /** Ok */
+            ok: boolean;
+            /** Checks */
+            checks: components["schemas"]["ConnectionCheck"][];
+        };
         /** ContextDiff */
         ContextDiff: {
             /** Version */
@@ -1003,6 +1107,11 @@ export interface components {
             /** Overall */
             overall: string;
         };
+        /** DefaultBranchBody */
+        DefaultBranchBody: {
+            /** Branch */
+            branch: string;
+        };
         /** Defaults */
         Defaults: {
             /** Ticket */
@@ -1016,6 +1125,32 @@ export interface components {
             ticket: number;
             /** Agent */
             agent: number;
+        };
+        /**
+         * EngineSettings
+         * @description Engine settings from `.env` / `LIMO_*` (read-only; a change needs an engine restart).
+         */
+        EngineSettings: {
+            /** Github Token Set */
+            github_token_set: boolean;
+            /** Gitlab Token Set */
+            gitlab_token_set: boolean;
+            /** Anthropic Key Set */
+            anthropic_key_set: boolean;
+            /** Agent Backend */
+            agent_backend: string;
+            /** Max Concurrent Tickets */
+            max_concurrent_tickets: number;
+            /** Max Active Tickets */
+            max_active_tickets: number;
+            /** Max Turns */
+            max_turns: number;
+            /** Command Timeout S */
+            command_timeout_s: number;
+            /** Run Timeout S */
+            run_timeout_s: number;
+            /** Data Dir */
+            data_dir: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1455,6 +1590,13 @@ export interface components {
              */
             reason: "started" | "run_active" | "no_ready_ticket" | "ticket_limit" | "shipped" | "resolving" | "resolved" | "needs_human" | "answered";
         };
+        /** SyncResult */
+        SyncResult: {
+            /** Default Branch */
+            default_branch: string;
+            /** Pulled */
+            pulled: number;
+        };
         /** TicketBudget */
         TicketBudget: {
             ticket: components["schemas"]["Line"];
@@ -1631,6 +1773,35 @@ export interface operations {
             };
         };
     };
+    remove_project_api_projects__name__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_approval_mode_api_projects__name__approval_mode_get: {
         parameters: {
             query?: never;
@@ -1693,6 +1864,123 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_connection_api_projects__name__connection_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sync_workspace_api_projects__name__sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_default_branch_api_projects__name__default_branch_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DefaultBranchBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    engine_settings_api_engine_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngineSettings"];
                 };
             };
         };

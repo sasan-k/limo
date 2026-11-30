@@ -111,7 +111,7 @@ stateDiagram-v2
 flowchart LR
     subgraph APP["factory repo = the app (clone and run)"]
         AG[agents/&lt;name&gt;/prompt.md<br/>+ refs/ templates]
-        UI[ui/ — style guide context/ui.md · Radix Colors<br/>home dashboard · sidebar shell + total cost · project picker · runner switch<br/>agent cards in agent hues: working now · model picker · runs list (agent, ticket, result, cost) · Context audit switch · one ticket board + ticket details (per run: Context report) · drag to queue for planning<br/>Plan: intake · RQ list · Create tickets · spec log<br/>Architecture: 3 run buttons · context/ docs · git history · run log<br/>prompt editor<br/>inbox: escalations · budgets · spec questions · approvals (approve / reject with note)<br/>top bar: runner switch + Approval mode (Auto / Manual)<br/>cost: per requirement · filters<br/>pipelines: per-ticket stage strip · node drawer]
+        UI[ui/ — style guide context/ui.md · Radix Colors<br/>home dashboard · sidebar shell + total cost · project picker · runner switch<br/>agent cards in agent hues: working now · model picker · runs list (agent, ticket, result, cost) · one ticket board + ticket details (per run: Context report) · drag to queue for planning<br/>Plan: intake · RQ list · Create tickets · spec log<br/>Architecture: 3 run buttons · context/ docs · git history · run log<br/>prompt editor<br/>inbox: escalations · budgets · spec questions · approvals (approve / reject with note)<br/>top bar: runner switch + Approval mode (Auto / Manual)<br/>cost: per requirement · filters<br/>settings: projects · add project · repo (test connection · sync · default branch · remove) · agent models · context audit · budgets · engine (read-only)<br/>pipelines: per-ticket stage strip · node drawer]
         subgraph ENG["engine/ (Python)"]
             RUN[Runner<br/>dispatch by ticket status · plans only queued tickets · active-ticket cap · stuck guard<br/>manual mode: approval after each stage<br/>writes ticket_events<br/>never starts spec/architecture]
             RQS[Requirements<br/>RQ-n status · Create tickets]
@@ -123,6 +123,7 @@ flowchart LR
             TOOLS[Tools per agent<br/>allowlist enforced]
             FX[fx<br/>checks · status flips]
             RH[RepoHost<br/>GitLab · GitHub]
+            ADM[ProjectAdmin<br/>connection check · sync workspace<br/>default branch · remove project<br/>409 project_busy while a run is active]
             LOG[(Event log<br/>runs · tokens · incidents)]
         end
     end
@@ -150,6 +151,9 @@ flowchart LR
     RT -->|backend api: Anthropic SDK| API[Claude API]
     RUN --> LOG
     RUN --> RH
+    UI -->|settings: repo actions| ADM
+    ADM -->|fetch · ff · checkout · rm| WS
+    ADM -->|RepoAccess: token may push?| RH
     RH -->|issues · MR/PR · labels ·<br/>approvals · CI| HOST[(GitLab / GitHub)]
 ```
 The agent context is built only from its prompt, the task and its tools: nothing from `~/.claude`.

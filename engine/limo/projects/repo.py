@@ -33,6 +33,33 @@ class ProjectRepo:
         finally:
             conn.close()
 
+    def set_default_branch(self, name: str, branch: str) -> None:
+        conn = connect(self._db_path)
+        try:
+            conn.execute("UPDATE projects SET default_branch = ? WHERE name = ?", (branch, name))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def delete(self, project_id: str) -> None:
+        """The project and every row that belongs to it (its runs' rows first), in one transaction."""
+        conn = connect(self._db_path)
+        try:
+            run_tables = _referencing(conn, "runs")
+            for table in _referencing(conn, "projects"):
+                if table != "runs" and table not in run_tables:
+                    conn.execute(f"DELETE FROM {table} WHERE project_id = ?", (project_id,))  # noqa: S608
+            for table in run_tables:
+                conn.execute(
+                    f"DELETE FROM {table} WHERE run_id IN (SELECT id FROM runs WHERE project_id = ?)",  # noqa: S608
+                    (project_id,),
+                )
+            conn.execute("DELETE FROM runs WHERE project_id = ?", (project_id,))
+            conn.execute("DELETE FROM projects WHERE id = ?", (project_id,))
+            conn.commit()
+        finally:
+            conn.close()
+
     def get_by_id(self, project_id: str) -> Project | None:
         conn = connect(self._db_path)
         try:
@@ -56,3 +83,13 @@ class ProjectRepo:
         finally:
             conn.close()
         return [Project(**dict(row)) for row in rows]
+
+
+def _referencing(conn: sqlite3.Connection, parent: str) -> list[str]:
+    """Tables with a foreign key to `parent` (names come from the schema, never from input)."""
+    tables = [str(row[0]) for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+    return [
+        table
+        for table in tables
+        if any(fk[2] == parent for fk in conn.execute(f"PRAGMA foreign_key_list({table})"))
+    ]

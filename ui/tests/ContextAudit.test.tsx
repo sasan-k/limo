@@ -66,16 +66,17 @@ async function openRunContext() {
   return panel;
 }
 
-test("the Agents page switch turns the context audit on", async () => {
+test("the Settings page switch turns the context audit on", async () => {
   const routes = {
     current: {
       "/api/agent-cards": [],
+      "/api/projects": [],
       "/api/context-audit": { enabled: false },
       "PUT /api/context-audit": { status: 200, body: { enabled: true } },
     } as Record<string, unknown>,
   };
   const calls = serveApi(routes);
-  renderApp("Agents");
+  renderApp("Settings");
   const off = await screen.findByRole("button", { name: "Context audit: Off" });
   await vi.waitFor(() => expect(off).toBeEnabled());
   fireEvent.click(off);

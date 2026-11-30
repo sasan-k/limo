@@ -2,10 +2,25 @@ import tempfile
 from pathlib import Path
 from typing import Literal
 
-from pydantic import AliasChoices, Field, SecretStr
+from pydantic import AliasChoices, BaseModel, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+class EngineSettings(BaseModel):
+    """Engine settings from `.env` / `LIMO_*` (read-only; a change needs an engine restart)."""
+
+    github_token_set: bool
+    gitlab_token_set: bool
+    anthropic_key_set: bool
+    agent_backend: str
+    max_concurrent_tickets: int
+    max_active_tickets: int
+    max_turns: int
+    command_timeout_s: float
+    run_timeout_s: float
+    data_dir: str
 
 
 class Settings(BaseSettings):
@@ -50,6 +65,21 @@ class Settings(BaseSettings):
     claude_bin: str = "claude"
     engine_url: str = "http://127.0.0.1:8700"
     agent_cwd: Path = Path(tempfile.gettempdir()) / "limo-agent"
+
+    def public_view(self) -> "EngineSettings":
+        """What the Settings page shows: which tokens are set (never their values) and the run limits."""
+        return EngineSettings(
+            github_token_set=self.github_token is not None,
+            gitlab_token_set=self.gitlab_token is not None,
+            anthropic_key_set=self.anthropic_api_key is not None,
+            agent_backend=self.agent_backend,
+            max_concurrent_tickets=self.max_concurrent_tickets,
+            max_active_tickets=self.max_active_tickets,
+            max_turns=self.max_turns,
+            command_timeout_s=self.command_timeout_s,
+            run_timeout_s=self.run_timeout_s,
+            data_dir=str(self.data_dir),
+        )
 
     def model_for(self, agent: str) -> str:
         """Default model of an agent unless set from the UI/API: `agent_models`, else `default_model`."""

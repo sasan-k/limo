@@ -18,6 +18,7 @@ import { HomePage, type Go } from "@/pages/HomePage";
 import { InboxPage } from "@/pages/InboxPage";
 import { PlanPage } from "@/pages/PlanPage";
 import { PromptsPage } from "@/pages/PromptsPage";
+import { SettingsPage } from "@/pages/SettingsPage";
 
 const PAGES = {
   Home: HomePage,
@@ -28,11 +29,12 @@ const PAGES = {
   Inbox: InboxPage,
   Prompts: PromptsPage,
   Cost: CostPage,
+  Settings: SettingsPage,
 };
 type PageName = keyof typeof PAGES;
 
 /** Pages that show one project; the top bar offers the project picker only on these. */
-const PROJECT_PAGES: PageName[] = ["Home", "Plan", "Architecture", "Board", "Cost"];
+const PROJECT_PAGES: PageName[] = ["Home", "Plan", "Architecture", "Board", "Cost", "Settings"];
 
 function ProjectPicker() {
   const { names, project, setProject } = useChosenProject();

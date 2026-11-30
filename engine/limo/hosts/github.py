@@ -9,6 +9,7 @@ from limo.hosts.ports import (
     IssueRef,
     MergeRequestRef,
     MrStatus,
+    RepoPermissions,
     ReviewComment,
 )
 
@@ -27,6 +28,10 @@ class GitHubHost(HttpHost):
             "POST", f"/repos/{self._repo(project)}/pulls", {"title": title, "head": branch, "base": base}
         )
         return MergeRequestRef(number=data["number"], url=data["html_url"])
+
+    def repo_access(self, project: HostProject) -> RepoPermissions:
+        data = self._request("GET", f"/repos/{self._repo(project)}")
+        return RepoPermissions(can_push=bool((data.get("permissions") or {}).get("push")))
 
     def find_merge_request(self, project: HostProject, branch: str) -> MergeRequestRef | None:
         owner = self._repo(project).split("/")[0]

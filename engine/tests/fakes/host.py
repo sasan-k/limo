@@ -10,6 +10,7 @@ from limo.hosts.ports import (
     IssueRef,
     MergeRequestRef,
     MrStatus,
+    RepoPermissions,
     ReviewComment,
 )
 
@@ -40,11 +41,17 @@ class FakeHost:
         self.mrs: dict[int, FakeMr] = {}
         self.issues: dict[int, FakeIssue] = {}
         self.fail_next: set[str] = set()
+        self.can_push = True
 
     def _check(self, name: str) -> None:
         if name in self.fail_next:
             self.fail_next.discard(name)
             raise HostError("fake failure")
+
+    def repo_access(self, project: HostProject) -> RepoPermissions:
+        self._check("repo_access")
+        self.calls.append(("repo_access", project.git_url))
+        return RepoPermissions(can_push=self.can_push)
 
     def open_merge_request(self, project: HostProject, branch: str, base: str, title: str) -> MergeRequestRef:
         self._check("open_merge_request")

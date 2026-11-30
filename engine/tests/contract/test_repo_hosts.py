@@ -8,7 +8,15 @@ from pydantic import SecretStr
 
 from limo.hosts.github import GitHubHost
 from limo.hosts.gitlab import GitLabHost
-from limo.hosts.ports import HostError, HostProject, IssueComment, MergeRequestRef, MrStatus, ReviewComment
+from limo.hosts.ports import (
+    HostError,
+    HostProject,
+    IssueComment,
+    MergeRequestRef,
+    MrStatus,
+    RepoPermissions,
+    ReviewComment,
+)
 from limo.hosts.repo_url import parse_repo
 from limo.hosts.router import RoutedHost
 from tests.fakes.host import FakeHost
@@ -338,3 +346,33 @@ def test_ft_18_10_router_picks_adapter_by_kind():
     assert gitlab_fake.calls == [("create_issue", "B")]
     with pytest.raises(HostError, match="unknown repo host"):
         routed.create_issue(project_for("bitbucket"), "C")
+
+
+GH_ACCESS = {
+    "push": {"permissions": {"admin": False, "push": True, "pull": True}},
+    "read": {"permissions": {"push": False, "pull": True}},
+}
+GL_ACCESS = {
+    "push": {"permissions": {"project_access": None, "group_access": {"access_level": 30}}},
+    "read": {"permissions": {"project_access": {"access_level": 20}, "group_access": None}},
+}
+
+
+@pytest.mark.parametrize("host_kind", HOSTS)
+@pytest.mark.parametrize("level", ["push", "read"])
+def test_repo_access_reports_push_permission(respx_mock, host_kind, level):
+    """repo_access says whether the token may push: GitHub `permissions.push`, GitLab access level >= 30."""
+    url, body = (GH_REPO, GH_ACCESS[level]) if host_kind == "github" else (GL_PROJECT, GL_ACCESS[level])
+    route = respx_mock.get(url).mock(return_value=httpx.Response(200, json=body))
+    assert make_host(host_kind).repo_access(project_for(host_kind)) == RepoPermissions(
+        can_push=level == "push"
+    )
+    assert route.called
+
+
+@pytest.mark.parametrize("host_kind", HOSTS)
+def test_repo_access_not_found_is_host_error(respx_mock, host_kind):
+    """A repo the token cannot see is a HostError naming the status, never the token."""
+    respx_mock.get(GH_REPO if host_kind == "github" else GL_PROJECT).mock(return_value=httpx.Response(404))
+    with pytest.raises(HostError, match="404"):
+        make_host(host_kind).repo_access(project_for(host_kind))

@@ -14,11 +14,12 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   return <ChosenProject.Provider value={chosen}>{children}</ChosenProject.Provider>;
 }
 
-/** Project list plus the chosen project (the first one until the user picks another). */
+/** Project list plus the chosen project (the first one until the user picks another, or once the picked
+ * one is gone). */
 export function useChosenProject() {
   const projects = useQuery({ queryKey: ["projects"], queryFn: () => getJson<Project[]>("/api/projects") });
   const [chosen, setChosen] = useContext(ChosenProject);
-  const project = chosen ?? projects.data?.[0]?.name ?? null;
   const names = projects.data?.map((p) => p.name) ?? [];
+  const project = (chosen !== null && names.includes(chosen) ? chosen : names[0]) ?? null;
   return { projects, names, project, setProject: setChosen };
 }

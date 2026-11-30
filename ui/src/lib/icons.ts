@@ -11,6 +11,7 @@ import {
   LifeBuoy,
   Map as MapIcon,
   ScrollText,
+  Settings,
   ShieldCheck,
   SquareKanban,
   type LucideIcon,
@@ -27,6 +28,7 @@ export const PAGE_ICON = {
   Inbox: Inbox,
   Prompts: ScrollText,
   Cost: Coins,
+  Settings: Settings,
 } satisfies Record<string, LucideIcon>;
 
 const AGENT_ICON: Record<string, LucideIcon> = {

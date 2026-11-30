@@ -124,6 +124,23 @@ class GitOps:
             raise GitError(result.stderr)
         return [line[3:] for line in result.stdout.splitlines() if line.strip()]
 
+    def remote_has_branch(self, workspace: Path, branch: str) -> bool:
+        """origin answers and has `branch` (asks the remote now, so it also checks the git credentials)."""
+        listed = self._git(workspace, "ls-remote", "--exit-code", "--heads", "origin", branch)
+        if listed.code not in (0, 2):
+            raise GitError(listed.stderr)
+        return listed.code == 0
+
+    def current_branch(self, workspace: Path) -> str:
+        result = self._git(workspace, "rev-parse", "--abbrev-ref", "HEAD")
+        if result.code != 0:
+            raise GitError(result.stderr)
+        return result.stdout.strip()
+
+    def fast_forward(self, workspace: Path, branch: str) -> bool:
+        """Move the checked-out branch to origin's `branch` (as last fetched); False if it has diverged."""
+        return self._git(workspace, "merge", "--ff-only", f"origin/{branch}").code == 0
+
     def fetch(self, workspace: Path) -> None:
         fetched = self._git(workspace, "fetch", "origin")
         if fetched.code != 0:

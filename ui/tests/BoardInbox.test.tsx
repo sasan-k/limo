@@ -201,5 +201,5 @@ test("FT-13.9 run.finished event refetches the board without reload", async () =
 test("FT-13.10 board without projects says so", async () => {
   serveApi({ current: { "/api/projects": [] } });
   await open("Board");
-  expect(await screen.findByText("No projects yet.")).toBeInTheDocument();
+  expect(await screen.findByText("No projects yet. Add one in Settings.")).toBeInTheDocument();
 });

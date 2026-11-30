@@ -1,3 +1,5 @@
+from typing import Protocol
+
 from limo.hosts.ports import (
     HostError,
     HostProject,
@@ -5,19 +7,28 @@ from limo.hosts.ports import (
     IssueRef,
     MergeRequestRef,
     MrStatus,
+    RepoAccess,
     RepoHost,
+    RepoPermissions,
 )
 
 
-class RoutedHost:
-    def __init__(self, github: RepoHost, gitlab: RepoHost) -> None:
-        self._hosts: dict[str, RepoHost] = {"github": github, "gitlab": gitlab}
+class Host(RepoHost, RepoAccess, Protocol):
+    """A repo host adapter: merge requests and issues, plus the token's access check."""
 
-    def _pick(self, project: HostProject) -> RepoHost:
+
+class RoutedHost:
+    def __init__(self, github: "Host", gitlab: "Host") -> None:
+        self._hosts: dict[str, Host] = {"github": github, "gitlab": gitlab}
+
+    def _pick(self, project: HostProject) -> "Host":
         host = self._hosts.get(project.kind)
         if host is None:
             raise HostError("unknown repo host")
         return host
+
+    def repo_access(self, project: HostProject) -> RepoPermissions:
+        return self._pick(project).repo_access(project)
 
     def open_merge_request(self, project: HostProject, branch: str, base: str, title: str) -> MergeRequestRef:
         return self._pick(project).open_merge_request(project, branch, base, title)

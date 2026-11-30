@@ -2,9 +2,18 @@ from typing import Literal
 from urllib.parse import quote
 
 from limo.hosts.http import HttpHost
-from limo.hosts.ports import HostProject, IssueComment, IssueRef, MergeRequestRef, MrStatus, ReviewComment
+from limo.hosts.ports import (
+    HostProject,
+    IssueComment,
+    IssueRef,
+    MergeRequestRef,
+    MrStatus,
+    RepoPermissions,
+    ReviewComment,
+)
 
 _LIMO_PREFIX = "limo:"
+_DEVELOPER = 30  # GitLab access level that may push branches and open merge requests
 
 
 class GitLabHost(HttpHost):
@@ -24,6 +33,12 @@ class GitLabHost(HttpHost):
             {"source_branch": branch, "target_branch": base, "title": title},
         )
         return MergeRequestRef(number=data["iid"], url=data["web_url"])
+
+    def repo_access(self, project: HostProject) -> RepoPermissions:
+        data = self._request("GET", f"/projects/{self._project(project)}")
+        access = data.get("permissions") or {}
+        levels = [(access.get(k) or {}).get("access_level", 0) for k in ("project_access", "group_access")]
+        return RepoPermissions(can_push=max(levels) >= _DEVELOPER)
 
     def find_merge_request(self, project: HostProject, branch: str) -> MergeRequestRef | None:
         path = f"/projects/{self._project(project)}/merge_requests"

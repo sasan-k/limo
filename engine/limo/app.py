@@ -22,6 +22,7 @@ from limo.api.board_routes import board_router
 from limo.api.budget_routes import budget_router
 from limo.api.cards_routes import cards_router
 from limo.api.cost_routes import cost_router
+from limo.api.engine_routes import engine_router
 from limo.api.errors import install_error_handlers
 from limo.api.events import events_router
 from limo.api.inbox_routes import inbox_router
@@ -55,9 +56,8 @@ from limo.hosts.github import GitHubHost
 from limo.hosts.gitlab import GitLabHost
 from limo.hosts.issue_repo import IssueRepo
 from limo.hosts.issues import IssueService
-from limo.hosts.ports import RepoHost
 from limo.hosts.repo import MergeRequestRepo
-from limo.hosts.router import RoutedHost
+from limo.hosts.router import Host, RoutedHost
 from limo.inbox.repo import HoldRepo
 from limo.inbox.service import InboxService
 from limo.incidents.apply import ActionApplier
@@ -66,6 +66,7 @@ from limo.incidents.service import IncidentDeps, IncidentService
 from limo.llm.anthropic_client import AnthropicLlm
 from limo.llm.claude_cli import ClaudeCli
 from limo.llm.ports import AgentCli, LlmClient
+from limo.projects.admin import ProjectAdmin
 from limo.projects.repo import ProjectRepo
 from limo.projects.service import ProjectService
 from limo.prompts.repo import PromptSaveRepo
@@ -88,7 +89,7 @@ from limo.vcs.worktrees import TicketWorkspaces
 class Deps:
     executor: Executor
     llm: LlmClient
-    host: RepoHost | None = None
+    host: Host | None = None
     cli: AgentCli | None = None
 
 
@@ -228,7 +229,16 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
         title="Limo", openapi_url="/api/openapi.json", docs_url=None, redoc_url=None, lifespan=lifespan
     )
     install_error_handlers(app)
-    app.include_router(projects_router(projects))
+    admin = ProjectAdmin(
+        ProjectRepo(settings.db_path),
+        git,
+        host,
+        RunRepo(settings.db_path),
+        workspace_lock,
+        settings.tickets_dir,
+    )
+    app.include_router(projects_router(projects, admin))
+    app.include_router(engine_router(settings))
     app.include_router(
         agents_router(AgentService(AgentRegistry(settings.skills_dir), agent_settings, models))
     )

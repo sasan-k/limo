@@ -5,7 +5,6 @@ import { getJson } from "@/api/client";
 import type { AgentCard as AgentCardData } from "@/api/types";
 import { AgentCard } from "@/components/AgentCard";
 import { AgentRuns } from "@/components/AgentRuns";
-import { ContextAuditSwitch } from "@/components/ContextAuditSwitch";
 import { ErrorNote, Loading } from "@/components/Notice";
 import { PageHeader } from "@/components/PageHeader";
 import { PAGE_ICON } from "@/lib/icons";
@@ -71,8 +70,7 @@ export function AgentsPage() {
       <PageHeader
         icon={PAGE_ICON.Agents}
         title="Agents"
-        description="What each agent is doing now, what it cost, and every run newest first. Pick a model on any card."
-        actions={<ContextAuditSwitch />}
+        description="What each agent is doing now, what it cost, and every run newest first. Pick a model on any card or in Settings."
       />
       <Cards />
     </>
