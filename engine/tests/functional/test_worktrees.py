@@ -184,6 +184,8 @@ def test_ticket_branch_catches_up_with_main_before_a_stage(
     assert project is not None
     trees = _worktrees(settings)
     tree = trees.ensure(project, "TKT-1")
+    (tree / "ui").mkdir(exist_ok=True)
+    (tree / "ui/node_modules").symlink_to(tmp_path, target_is_directory=True)  # like a dependency link
     _push_to_main(tmp_path, {"src/payment.py": "SECRET = 2\n", "work/plans/TKT-9.md": "other plan\n"})
     assert trees.catch_up(project, "TKT-1")
     assert (tree / "src/payment.py").read_text() == "SECRET = 2\n"
