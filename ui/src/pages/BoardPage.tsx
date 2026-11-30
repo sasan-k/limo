@@ -1,13 +1,14 @@
-import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { getJson } from "@/api/client";
+import { useBoard } from "@/api/board";
 import { useChosenProject } from "@/api/projects";
 import type { Board, BoardTicket } from "@/api/types";
+import { BoardFilterBar } from "@/components/BoardFilterBar";
 import { Select } from "@/components/Select";
 import { TicketCard } from "@/components/TicketCard";
 import { TicketDetail } from "@/components/TicketDetail";
 import { statusLabel } from "@/lib/format";
+import { useBoardFilter } from "@/lib/boardFilter";
 
 type Opened = { feature: string; id: string };
 
@@ -48,15 +49,12 @@ function FeatureBoard({ board, onOpen }: { board: Board; onOpen: (opened: Opened
   );
 }
 
-/** Tickets of every feature of one project, in one column per ticket status (REQ-40); a ticket's Details opens its detail (REQ-77, REQ-83). */
+/** Tickets of every feature of one project, in one column per ticket status (REQ-40); a ticket's Details opens its detail (REQ-77, REQ-83); filtered by requirement and text, remembered and reset on project change (REQ-95, REQ-96). */
 export function BoardPage() {
   const { projects, names, project, setProject } = useChosenProject();
+  const { filter, setFilter, clear } = useBoardFilter(project);
   const [open, setOpen] = useState<Opened | null>(null);
-  const board = useQuery({
-    queryKey: ["board", project],
-    queryFn: () => getJson<Board>(`/api/projects/${encodeURIComponent(project ?? "")}/board`),
-    enabled: project !== null,
-  });
+  const board = useBoard(project, filter);
   if (projects.isPending) return <p className="text-muted-foreground">Loading projects…</p>;
   if (projects.isError) return <p className="text-destructive">Could not load projects.</p>;
   if (project === null) return <p className="text-muted-foreground">No projects yet.</p>;
@@ -64,6 +62,12 @@ export function BoardPage() {
   return (
     <div className="flex flex-col gap-4">
       <Select label="Project" value={project} options={names} onChange={setProject} />
+      <BoardFilterBar
+        requirements={board.data?.requirements ?? []}
+        filter={filter}
+        onChange={setFilter}
+        onClear={clear}
+      />
       {board.isError && <p className="text-destructive">{board.error.message}</p>}
       {selected && open && (
         <TicketDetail
