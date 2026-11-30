@@ -1,16 +1,17 @@
-# ADR-21: Context audit records whole session transcripts on demand, off by default
+# ADR-21: Board filters by requirement document and by text over title, scenario blocks and plan
 status: accepted
-scope: agents, api, persistence
+scope: api
 supersedes: none
-source: context-size audit (2026-11-30)
-rule: context/INDEX.md — `engine/limo/audit` line (transcripts only while the switch is on; analysis reads transcripts, never the DB)
+source: TKT-205
+rule: context/api.md — board line (`?requirement=&text=`)
 
 ## Decision
-While the context audit is on, every agent session appends its events to `.factory/transcripts/<run_id>.jsonl`: a `limo.session` header (agent, model, session number, skill prompt and tool-spec sizes, task) and then the session's stream as sent and received. The claude-cli backend writes the CLI's stream-json events; the API backend writes the same shapes. `limo/audit/analysis.py` turns a transcript into a context report: context size per turn, the fixed part (first turn), each tool result's size times the later turns that re-send it, repeated reads and a per-tool total. The switch defaults to `LIMO_CONTEXT_AUDIT` (false) and is flipped at `PUT /api/context-audit` without a restart; it is in memory and resets on restart.
+`GET /api/projects/{name}/board` takes `requirement` (an RQ-n id) and `text`. `requirement` keeps the tickets whose `requirement` is that id; `text` keeps tickets whose title, Gherkin blocks of their SC ids (`work/requirements/RQ-n/scenarios/*.feature`) or plan (`work/plans/TKT-n.md`) contain it, case-insensitively as a substring. Blank text is no filter; both set → AND. The board always lists every requirement document with a map in `requirements`, unfiltered. Tickets have no separate description field, so the title stands in for it.
 
 ## Why
-Token totals per run cannot say what fills the context. Each turn re-sends the history, so a read's real cost is its size × the turns after it; only a transcript shows that. Transcripts hold whole file contents and grow fast, so they are written only while someone is auditing.
+Ticket definitions already live in each RQ-n's `map.yaml` with their requirement; reading scenario and plan files only on filtered requests needs no new store and stays within the 200 ms budget.
 
 ## Alternatives
-- Keep `claude -p` session persistence — rejected: only the CLI backend, stored outside `.factory`, and kept for every run.
-- Store full tool results in `tool_calls` — rejected: always on, and the DB grows with every file read.
+- Index ticket text in SQLite — rejected: it would duplicate files that fx and agents own.
+
+(Built on `main` as TKT-205/206 against features (`work/<name>/map.yaml`); ported to requirements on `plan-page`.)

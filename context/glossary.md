@@ -31,6 +31,7 @@
 | Re-plan | Plan rewrites the plan (`revision` +1) | `replan` | Fix pass |
 | Reference file | A template a prompt links by relative path | `ref` | Prompt |
 | Repo host | GitLab or GitHub, behind the RepoHost port | `RepoHost` | Remote |
+| Requirement document | One RQ-n: `work/requirements/RQ-n/` (request, REQs, scenarios, map.yaml); a ticket's `requirement` is its RQ-n; the board filters by it (ADR-21) | `requirement` | Ticket |
 | Resolver | Agent that runs only when a ticket is stuck | `resolver` | Runner |
 | Review report | `reports/TKT-n-review-<k>.md`: reviewer comments for Plan | `review_report` | Resolve report |
 | Run | One execution of one agent on one ticket (or feature) | `Run` | Ticket |

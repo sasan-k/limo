@@ -6,6 +6,7 @@ export function board(tkt1Status: string): Board {
   return {
     project: "shop",
     statuses: STATUSES,
+    requirements: ["RQ-1"],
     queued: [],
     tickets: [
       {

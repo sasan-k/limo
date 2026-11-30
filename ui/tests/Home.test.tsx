@@ -69,7 +69,7 @@ function serveShop(inbox: InboxItem[] = [QUESTION]) {
   serveApi({
     current: {
       "/api/projects": [PROJECT],
-      "/api/projects/shop/board": { project: "shop", statuses: [], tickets: TICKETS },
+      "/api/projects/shop/board": { project: "shop", statuses: [], requirements: [], tickets: TICKETS },
       "/api/projects/shop/costs": COSTS,
       "/api/agent-cards": [card({ state: "active", ticket: "TKT-3" }), card({ agent: "plan", ticket: null })],
       "/api/inbox": [...inbox, { ...QUESTION, id: "inc-9", project: "other" }],

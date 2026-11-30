@@ -12,6 +12,11 @@ class TicketMr(BaseModel):
     kind: str  # "PR" on GitHub, "MR" on GitLab
 
 
+REQUIREMENT_PATTERN = r"^[A-Za-z0-9._-]+$"
+REQUIREMENT_MAX_LENGTH = 100
+TEXT_MAX_LENGTH = 200
+
+
 class BoardTicket(BaseModel):
     id: str
     title: str
@@ -30,6 +35,7 @@ class Board(BaseModel):
 
     project: str
     statuses: list[str]
+    requirements: list[str]  # every requirement document (RQ-n) of the project, unfiltered
     tickets: list[BoardTicket]
     queued: list[str] = []  # todo tickets queued for the runner to plan, in board order
 

@@ -10,7 +10,7 @@ from limo.common.errors import Conflict, NotFound
 from limo.hosts.repo import MergeRequestRepo, MrRecord
 from limo.projects.models import Project
 from limo.projects.repo import ProjectRepo
-from limo.requirements.paths import plan_rel, rq_dir
+from limo.requirements.paths import plan_rel, requirements_dir, rq_dir
 from limo.runner.repo import QueueRepo
 from limo.runner.tickets import TicketBoard
 
@@ -55,13 +55,21 @@ class BoardService:
         self._runs = runs
         self._queue = queues[0]
 
-    def board(self, project_name: str) -> Board:
+    def board(self, project_name: str, requirement: str | None = None, text: str | None = None) -> Board:
+        """The project's tickets; `requirement` keeps one RQ-n's, `text` those whose title, scenario
+        blocks or plan contain it (case-insensitive, blank = no filter); both set → both must match."""
         project = self._project(project_name)
-        tickets = self._board(project)
+        workspace = Path(project.workspace)
+        tickets = [t for t in self._board(project) if requirement is None or t.requirement == requirement]
+        needle = (text or "").strip().casefold()
+        if needle:
+            blocks: dict[str, dict[str, str]] = {}
+            tickets = [t for t in tickets if needle in _haystack(workspace, t, blocks)]
         queued = self._queue.list(project.id)
         return Board(
             project=project.name,
             statuses=list(TICKET_STATUSES),
+            requirements=_requirements(workspace),
             tickets=tickets,
             queued=[t.id for t in tickets if t.id in queued and t.status == "todo"],
         )
@@ -90,9 +98,7 @@ class BoardService:
         if ticket is None:
             raise NotFound("ticket_not_found", f"ticket {ticket_id} not found")
         workspace = Path(project.workspace)
-        blocks: dict[str, str] = {}
-        for feature in sorted((rq_dir(workspace, ticket.requirement) / "scenarios").glob("*.feature")):
-            blocks.update(scenario_blocks(feature.read_text()))
+        blocks = _rq_blocks(workspace, ticket.requirement)
         plan = workspace / plan_rel(ticket.id)
         return TicketDetail(
             ticket=ticket,
@@ -112,6 +118,34 @@ class BoardService:
         mrs = self._mrs.latest_by_ticket(project.id)
         kind = "MR" if project.host == "gitlab" else "PR"
         return [BoardTicket(**row, mr=_mr(mrs.get(row["id"]), kind)) for row in rows]
+
+
+def _rq_number(name: str) -> tuple[int, str]:
+    digits = name.removeprefix("RQ-")
+    return (int(digits), name) if digits.isdigit() else (1 << 30, name)
+
+
+def _requirements(workspace: Path) -> list[str]:
+    """Every requirement document with a map, in RQ number order."""
+    return sorted((p.parent.name for p in requirements_dir(workspace).glob("*/map.yaml")), key=_rq_number)
+
+
+def _rq_blocks(workspace: Path, requirement: str) -> dict[str, str]:
+    blocks: dict[str, str] = {}
+    for feature in sorted((rq_dir(workspace, requirement) / "scenarios").glob("*.feature")):
+        blocks.update(scenario_blocks(feature.read_text(errors="ignore")))
+    return blocks
+
+
+def _haystack(workspace: Path, ticket: BoardTicket, cache: dict[str, dict[str, str]]) -> str:
+    """Casefolded title + the ticket's scenario blocks + its plan."""
+    if ticket.requirement not in cache:
+        cache[ticket.requirement] = _rq_blocks(workspace, ticket.requirement)
+    blocks = cache[ticket.requirement]
+    plan = workspace / plan_rel(ticket.id)
+    parts = [ticket.title, *(blocks.get(sc, "") for sc in ticket.scenarios)]
+    parts.append(plan.read_text(errors="ignore") if plan.is_file() else "")
+    return "\n".join(parts).casefold()
 
 
 def _mr(record: MrRecord | None, kind: str) -> TicketMr | None:

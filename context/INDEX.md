@@ -18,7 +18,7 @@ Entry points: HTTP API + SSE (`engine`), web UI (`ui`), `mise` tasks, `fx` CLI (
 - `engine/limo/budget` — default + per-ticket/agent budgets, spend check after each Claude API call → `cost` (usage sums)
 - `engine/limo/inbox` — holds: tickets waiting for a human (budget); Inbox also lists escalations and approvals (RunnerService.inbox) → `store`
 - `engine/limo/approvals` — Manual mode (ADR-19, ADR-20): `gate.py` `ApprovalGate` (port `agents/ports.py` `StageGate`) holds a ticket moved to its stage result as fx `awaiting_approval` + an `approvals` row (stage, run, attempt, result_status); runner skips it; approve/reject are `RunnerService` commands: approve → result status, then step; reject (note) → next step resets to the stage input status and reruns the stage with `runs.note`; reject at `approval_attempt_limit` attempts → `limits` incident escalated → `runner/tickets`, `projects` (call)
-- `engine/limo/audit` — context audit (ADR-21): `recorder.py` `ContextAudit` (switch, default `LIMO_CONTEXT_AUDIT`; appends each agent session's events to `.factory/transcripts/<run_id>.jsonl` while on), `analysis.py` (transcript → context report: per-turn context, fixed part, reads ranked by tokens re-sent, repeats, per tool), `python -m limo.audit <run|TKT-n>` prints it ← `agents` (call)
+- `engine/limo/audit` — context audit (ADR-22): `recorder.py` `ContextAudit` (switch, default `LIMO_CONTEXT_AUDIT`; appends each agent session's events to `.factory/transcripts/<run_id>.jsonl` while on), `analysis.py` (transcript → context report: per-turn context, fixed part, reads ranked by tokens re-sent, repeats, per tool), `python -m limo.audit <run|TKT-n>` prints it ← `agents` (call)
 - `engine/limo/cost` — prices, per-call usage, run cost, project totals → `store` (file)
 - `engine/limo/resolver` — incident bundle, action validation/apply → `agents`, `store`, `hosts` (call)
 - `engine/limo/executor` — runs commands in a workspace via `mise exec` (subprocess)
@@ -26,7 +26,7 @@ Entry points: HTTP API + SSE (`engine`), web UI (`ui`), `mise` tasks, `fx` CLI (
 - `engine/limo/events` — in-process `EventBus`; services publish, `api/events.py` streams SSE
 - `engine/limo/architecture` — Architecture page: start runs (refused while a run is active, ticket work is uncommitted or context commits are unpushed; checks out the default branch), after success commit `context/` and push straight to the default branch (`RunService.after_success` hook, shared workspace lock with the runner); read files, history, diffs from `origin/<default>` → `agents`, `vcs`
 - `engine/limo/prompts` — prompt editor: read/save/history/rollback of `skills/<agent>/` files as git commits → `vcs`, `store`
-- `engine/limo/board` — project board: features in `work/*/map.yaml` + tickets via `fx board` → `runner/tickets`
+- `engine/limo/board` — project board: every ticket of every `work/requirements/RQ-n/map.yaml` via `fx board` → `runner/tickets`; filters by requirement (RQ-n) and text (title, scenario blocks, plan; ADR-21); ticket details; plan queue
 - `engine/limo/cards` — agent card read model (one SQL query) → `store`
 - `ui` — React SPA → `engine/limo/api` via REST + SSE (react-query, invalidated by SSE); header "Runner controls" group = Runner switch + Approval mode switch (chosen project); Board ticket details (TicketView) show TicketApproval while awaiting approval
 real GitHub/GitLab adapters (TKT-18); see layout.md.

@@ -879,6 +879,8 @@ export interface components {
             project: string;
             /** Statuses */
             statuses: string[];
+            /** Requirements */
+            requirements: string[];
             /** Tickets */
             tickets: components["schemas"]["BoardTicket"][];
             /**
@@ -1803,7 +1805,10 @@ export interface operations {
     };
     get_board_api_projects__name__board_get: {
         parameters: {
-            query?: never;
+            query?: {
+                requirement?: string | null;
+                text?: string | null;
+            };
             header?: never;
             path: {
                 name: string;

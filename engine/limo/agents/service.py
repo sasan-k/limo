@@ -343,7 +343,7 @@ class RunService:
         return _Outcome(False, None, "max turns reached")
 
     def _audit(self, run: Run, task: str, n: int) -> AuditSession | None:
-        """This session's transcript while the context audit is on (ADR-21)."""
+        """This session's transcript while the context audit is on (ADR-22)."""
         if not self._stores.audit.enabled:
             return None
         prompt = self._config.skills_dir / run.agent / "SKILL.md"
