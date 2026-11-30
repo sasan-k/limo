@@ -5,15 +5,11 @@ import { useChosenProject } from "@/api/projects";
 import type { Project } from "@/api/types";
 import { ApprovalModeSwitch } from "@/components/ApprovalModeSwitch";
 import { ErrorNote, Loading } from "@/components/Notice";
-import { AddProjectForm } from "@/components/settings/AddProjectForm";
-import { DefaultBranchForm } from "@/components/settings/DefaultBranchForm";
-import { RemoveProject } from "@/components/settings/RemoveProject";
-import { RepoChecks } from "@/components/settings/RepoChecks";
-import { Fact, SettingsSection } from "@/components/settings/SettingsSection";
+import { AddRepoForm } from "@/components/settings/AddRepoForm";
+import { RemoveWithConfirm } from "@/components/settings/RemoveWithConfirm";
+import { RepoSettings } from "@/components/settings/RepoSettings";
+import { SettingsSection } from "@/components/settings/SettingsSection";
 import { Button } from "@/components/ui/button";
-import { formatTime } from "@/lib/format";
-
-const HOST_LABEL: Record<Project["host"], string> = { github: "GitHub", gitlab: "GitLab" };
 
 function ProjectList(props: {
   projects: Project[];
@@ -39,30 +35,20 @@ function ProjectList(props: {
   );
 }
 
-function RepoSettings({ project }: { project: Project }) {
+function ProjectOptions({ project }: { project: string }) {
   return (
-    <SettingsSection
-      title={`Repository · ${project.name}`}
-      description="Where Limo clones, branches and opens merge requests."
-    >
-      <dl>
-        <Fact label="Git URL" value={project.git_url} />
-        <Fact label="Host" value={HOST_LABEL[project.host]} />
-        <Fact label="Default branch" value={project.default_branch} />
-        <Fact label="Workspace" value={project.workspace} />
-        <Fact label="Added" value={formatTime(project.created_at)} />
-      </dl>
+    <SettingsSection title={`Project · ${project}`} description="How the runner treats this project.">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-sm font-medium">Approval mode</span>
         <ApprovalModeSwitch />
       </div>
-      <RepoChecks key={`checks-${project.name}`} project={project.name} />
-      <DefaultBranchForm
-        key={`${project.name}-${project.default_branch}`}
-        project={project.name}
-        current={project.default_branch}
+      <RemoveWithConfirm
+        key={project}
+        name={project}
+        what="project"
+        path={`/api/projects/${encodeURIComponent(project)}`}
+        note="Deletes its runs, costs and every local workspace from Limo. The remote repos stay as they are."
       />
-      <RemoveProject key={`remove-${project.name}`} project={project.name} />
     </SettingsSection>
   );
 }
@@ -96,7 +82,7 @@ function ProjectsSection(props: {
           No projects yet. Add the git repo Limo should work on.
         </p>
       )}
-      {(adding || empty) && <AddProjectForm onAdded={added} />}
+      {(adding || empty) && <AddRepoForm kind="project" path="/api/projects" onAdded={added} />}
       {!empty && <ProjectList projects={props.list} chosen={props.chosen} onSelect={props.onSelect} />}
     </SettingsSection>
   );
@@ -112,7 +98,8 @@ export function ProjectSettings() {
   return (
     <>
       <ProjectsSection list={projects.data} chosen={project} onSelect={setProject} />
-      {chosen && <RepoSettings project={chosen} />}
+      {chosen && <ProjectOptions project={chosen.name} />}
+      {chosen && <RepoSettings key={chosen.name} project={chosen.name} />}
     </>
   );
 }

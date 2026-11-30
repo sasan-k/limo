@@ -5,7 +5,11 @@ from pathlib import Path
 from limo.common.errors import Conflict
 from limo.executor.ports import Executor, ExecutorError
 
-STATUS_LINE = re.compile(r"^(TKT-\d+): status=(\S+) build_tries=(\d+) plan_tries=(\d+)", re.M)
+STATUS_LINE = re.compile(
+    r"^(TKT-\d+): status=(\S+) build_tries=(\d+) plan_tries=(\d+)"
+    r"(?: part_of=(TKT-\d+))?(?: depends_on=(\S+))?",
+    re.M,
+)
 READY_LINE = re.compile(r"^ready: (.*)$", re.M)
 
 
@@ -25,6 +29,13 @@ class TicketState:
     status: str
     build_tries: int = 0
     plan_tries: int = 0
+    part_of: str | None = None  # a part of a ticket Plan split across repos
+    depends_on: tuple[str, ...] = ()
+
+    @property
+    def group(self) -> str:
+        """A ticket and its parts count as one active ticket."""
+        return self.part_of or self.id
 
 
 def _first_line(text: str) -> str:
@@ -53,8 +64,8 @@ class TicketBoard:
             if result.code != 0:
                 raise Conflict("map_invalid", _first_line(result.stderr))
         states = [
-            TicketState(id=i, status=s, build_tries=int(b), plan_tries=int(p))
-            for i, s, b, p in STATUS_LINE.findall(status.stdout)
+            TicketState(i, s, int(b), int(p), part or None, tuple(d.split(",")) if d else ())
+            for i, s, b, p, part, d in STATUS_LINE.findall(status.stdout)
         ]
         match = READY_LINE.search(ready.stdout)
         ready_ids = [] if match is None or match.group(1).strip() == "-" else match.group(1).split()

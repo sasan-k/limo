@@ -6,6 +6,7 @@ from typing import Any, Literal
 
 from limo.agents.allowlists import ALLOWLISTS
 from limo.executor.ports import Executor, ExecutorError
+from limo.vcs.views import VIEW_MARKER
 
 MAX_TEXT = 20_000
 MAX_LIST = 200
@@ -164,9 +165,13 @@ SHARED_WORK = "work"  # in a ticket worktree, a link to the project's shared wor
 
 
 def _bases(root: Path) -> list[tuple[Path, str]]:
-    """Real dirs a path under `root` may resolve into, with the prefix it has under `root`: `root` itself
-    and, in a ticket worktree, the shared work/ dir its `work` link points to."""
+    """Real dirs a path under `root` may resolve into, with the prefix it has under `root`: `root` itself,
+    in a plan view each repo link, and the shared work/ dir its `work` link points to (last, so a path in
+    work/ is named through it even when a repo link holds it too)."""
     bases = [(root.resolve(), "")]
+    if (root / VIEW_MARKER).is_file():
+        links = sorted(p for p in root.iterdir() if p.is_symlink() and p.name != SHARED_WORK)
+        bases += [(link.resolve(), f"{link.name}/") for link in links]
     link = root / SHARED_WORK
     if link.is_symlink():
         bases.append((link.resolve(), f"{SHARED_WORK}/"))

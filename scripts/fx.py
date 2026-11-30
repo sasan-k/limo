@@ -13,6 +13,7 @@ usage (<work> is the project's work/ dir; requirement documents live in <work>/r
   fx.py retitle     <work> TKT-n <title>           rewrite that ticket's title in its map.yaml
   fx.py next-ids    <work>                         print the next free RQ, REQ, SC, TKT, Q and NFR numbers
   fx.py adr         <context dir> ADR-n <status>   flip the status line of an ADR record
+A ticket Plan split across repos has parts: `part_of: TKT-n` (a part may have no scenarios of its own).
 IDs are unique across the whole project. Each RQ-n/ holds request.md, reqs.md, scenarios/*.feature,
 nfr.md, questions.md and map.yaml; plans are <work>/plans/TKT-n.md. Ticket definitions live in the
 map.yaml files; status + tries live in SQLite at $FX_DB (default <project>/.factory/state.db), keyed by
@@ -24,7 +25,7 @@ from pathlib import Path
 
 STATUSES = {"todo", "planned", "built", "verified", "review", "done", "blocked", "abandoned", "awaiting_approval"}
 ADR_STATUSES = {"proposed", "accepted", "rejected"}
-KEYS = ["id", "title", "scope", "scenarios", "depends_on"]
+KEYS = ["id", "title", "scope", "scenarios", "depends_on", "part_of"]
 STATE_KEYS = ["status", "build_tries", "plan_tries"]
 LIST_KEYS = {"scope", "scenarios", "depends_on"}
 INT_KEYS = {"build_tries", "plan_tries"}
@@ -195,7 +196,9 @@ def cmd_map_check(work):
     for t in tickets:
         if ids.count(t["id"]) > 1:
             errs.append(f"{t['id']}: duplicate ticket id")
-        if not t["scenarios"]:
+        if t["part_of"] and t["part_of"] not in ids:
+            errs.append(f"{t['id']}: part of unknown {t['part_of']}")
+        if not t["scenarios"] and not t["part_of"]:
             errs.append(f"{t['id']}: no scenarios")
         if len(t["scenarios"]) > MAX_SCENARIOS:
             errs.append(f"{t['id']}: {len(t['scenarios'])} scenarios > {MAX_SCENARIOS}")
@@ -239,7 +242,8 @@ def cmd_tickets(work):
 
 def cmd_board(work):
     _, tickets = load_tickets(work)
-    keys = ["id", "title", "requirement", "status", "scope", "scenarios", "depends_on", "build_tries", "plan_tries"]
+    keys = ["id", "title", "requirement", "status", "scope", "scenarios", "depends_on", "part_of", "build_tries",
+            "plan_tries"]
     print(json.dumps([{k: t.get(k, [] if k in LIST_KEYS else "") for k in keys} for t in tickets]))
 
 
@@ -375,7 +379,9 @@ def cmd_status(work, ticket=None):
     if not rows:
         die(f"unknown ticket {ticket}")
     for t in rows:
-        print(f"{t['id']}: " + " ".join(f"{k}={t[k]}" for k in STATE_KEYS))
+        links = (f" part_of={t['part_of']}" if t["part_of"] else "") + (
+            f" depends_on={','.join(t['depends_on'])}" if t["depends_on"] else "")
+        print(f"{t['id']}: " + " ".join(f"{k}={t[k]}" for k in STATE_KEYS) + links)
 
 
 def cmd_set(work, ticket, pairs):

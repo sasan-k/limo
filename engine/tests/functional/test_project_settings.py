@@ -36,7 +36,7 @@ def _push_to_origin(tmp_path: Path, git_url: str, branch: str, files: dict[str, 
 def test_ft_1_12_connection_all_ok(client: TestClient, host: FakeHost, tmp_path: Path) -> None:
     """FT-1.12 test connection: git reaches origin, the host API sees the repo, the token may push."""
     _add(client, tmp_path)
-    r = client.get("/api/projects/shop/connection")
+    r = client.get("/api/projects/shop/repos/shop/connection")
     assert r.status_code == 200
     assert r.json()["ok"] is True
     assert [(c["name"], c["ok"]) for c in r.json()["checks"]] == [
@@ -51,7 +51,7 @@ def test_ft_1_13_connection_reports_failures(client: TestClient, host: FakeHost,
     origin fails git. The report is still 200."""
     project = _add(client, tmp_path)
     host.can_push = False
-    checks = client.get("/api/projects/shop/connection").json()
+    checks = client.get("/api/projects/shop/repos/shop/connection").json()
     assert checks["ok"] is False
     assert [(c["name"], c["ok"]) for c in checks["checks"]] == [
         ("git", True),
@@ -60,13 +60,13 @@ def test_ft_1_13_connection_reports_failures(client: TestClient, host: FakeHost,
     ]
 
     host.fail_next.add("repo_access")
-    checks = client.get("/api/projects/shop/connection").json()["checks"]
+    checks = client.get("/api/projects/shop/repos/shop/connection").json()["checks"]
     assert [(c["name"], c["ok"]) for c in checks] == [("git", True), ("host", False), ("push", False)]
     assert checks[1]["detail"] == "fake failure"
 
     bare = Path(urlparse(project["git_url"]).path)
     bare.rename(bare.with_name("moved.git"))
-    git = client.get("/api/projects/shop/connection").json()["checks"][0]
+    git = client.get("/api/projects/shop/repos/shop/connection").json()["checks"][0]
     assert (git["name"], git["ok"], git["detail"]) == ("git", False, "git could not reach origin")
 
 
@@ -74,11 +74,11 @@ def test_ft_1_14_sync_pulls_new_commits(client: TestClient, tmp_path: Path) -> N
     """FT-1.14 sync fast-forwards the workspace to origin's default branch; a second sync pulls nothing."""
     project = _add(client, tmp_path)
     _push_to_origin(tmp_path, project["git_url"], "main", {"NEW.md": "new\n"})
-    r = client.post("/api/projects/shop/sync")
+    r = client.post("/api/projects/shop/repos/shop/sync")
     assert r.status_code == 200
     assert r.json() == {"default_branch": "main", "pulled": 1}
     assert (Path(project["workspace"]) / "NEW.md").read_text() == "new\n"
-    assert client.post("/api/projects/shop/sync").json() == {"default_branch": "main", "pulled": 0}
+    assert client.post("/api/projects/shop/repos/shop/sync").json() == {"default_branch": "main", "pulled": 0}
 
 
 def test_ft_1_15_sync_refuses_dirty_workspace(client: TestClient, tmp_path: Path) -> None:
@@ -86,7 +86,7 @@ def test_ft_1_15_sync_refuses_dirty_workspace(client: TestClient, tmp_path: Path
     project = _add(client, tmp_path)
     readme = Path(project["workspace"]) / "README.md"
     readme.write_text("local edit\n")
-    r = client.post("/api/projects/shop/sync")
+    r = client.post("/api/projects/shop/repos/shop/sync")
     assert r.status_code == 409
     assert r.json()["error"]["code"] == "workspace_dirty"
     assert readme.read_text() == "local edit\n"
@@ -96,7 +96,7 @@ def test_ft_1_16_set_default_branch(client: TestClient, tmp_path: Path) -> None:
     """FT-1.16 the default branch changes to a branch origin has; the workspace checks it out."""
     project = _add(client, tmp_path)
     _push_to_origin(tmp_path, project["git_url"], "develop", {"DEV.md": "dev\n"})
-    r = client.put("/api/projects/shop/default-branch", json={"branch": "develop"})
+    r = client.put("/api/projects/shop/repos/shop/default-branch", json={"branch": "develop"})
     assert r.status_code == 200
     assert r.json()["default_branch"] == "develop"
     assert client.get("/api/projects").json()[0]["default_branch"] == "develop"
@@ -107,12 +107,12 @@ def test_ft_1_17_default_branch_validation(client: TestClient, tmp_path: Path) -
     """FT-1.17 a branch origin lacks is 422 branch_not_found; a malformed name is 422 validation_error;
     an unknown project is 404."""
     _add(client, tmp_path)
-    r = client.put("/api/projects/shop/default-branch", json={"branch": "nope"})
+    r = client.put("/api/projects/shop/repos/shop/default-branch", json={"branch": "nope"})
     assert (r.status_code, r.json()["error"]["code"]) == (422, "branch_not_found")
     for bad in ["-x", "a..b", "", "a b"]:
-        r = client.put("/api/projects/shop/default-branch", json={"branch": bad})
+        r = client.put("/api/projects/shop/repos/shop/default-branch", json={"branch": bad})
         assert (r.status_code, r.json()["error"]["code"]) == (422, "validation_error")
-    r = client.put("/api/projects/ghost/default-branch", json={"branch": "main"})
+    r = client.put("/api/projects/ghost/repos/ghost/default-branch", json={"branch": "main"})
     assert (r.status_code, r.json()["error"]["code"]) == (404, "project_not_found")
     assert client.get("/api/projects").json()[0]["default_branch"] == "main"
 
@@ -147,14 +147,14 @@ def test_ft_1_19_busy_project_refuses_changes(
     llm.responder = slow
     run = client.post("/api/projects/shop/runs", json={"agent": "plan", "ticket": "TKT-1"}).json()
     for method, path, body in [
-        ("POST", "/api/projects/shop/sync", None),
-        ("PUT", "/api/projects/shop/default-branch", {"branch": "main"}),
+        ("POST", "/api/projects/shop/repos/shop/sync", None),
+        ("PUT", "/api/projects/shop/repos/shop/default-branch", {"branch": "main"}),
         ("DELETE", "/api/projects/shop", None),
     ]:
         r = client.request(method, path, json=body)
         assert (r.status_code, r.json()["error"]["code"]) == (409, "project_busy")
     wait_run(client, run["id"])
-    assert client.post("/api/projects/shop/sync").status_code == 200
+    assert client.post("/api/projects/shop/repos/shop/sync").status_code == 200
 
 
 def test_ft_1_20_engine_settings_hide_tokens(client: TestClient) -> None:

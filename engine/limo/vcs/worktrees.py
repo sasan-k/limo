@@ -1,7 +1,8 @@
 import shutil
 from pathlib import Path
 
-from limo.projects.models import Project
+from limo.projects.models import Project, Repo
+from limo.projects.ticket_repos import ProjectRepos
 from limo.vcs.git import GitOps
 
 WORK = "work"
@@ -11,6 +12,10 @@ DEPENDENCY_DIRS = ("node_modules", "ui/node_modules")
 LINKED = (WORK, *DEPENDENCY_DIRS)
 # Kept when a worktree is reset for a full rebuild: the links, and ADR records the plan wrote.
 KEEP_ON_RESET = (*LINKED, "context/adr")
+# Marks a multi-repo plan view (limo.vcs.views): the agent tools accept paths through each of its links.
+VIEW_MARKER = ".limo-view"
+# Where a multi-repo plan leaves a new ADR record until the ticket's worktree in that repo exists.
+PENDING_ADRS = "adr"
 
 
 def ticket_workspace(root: Path, project: str, ticket: str) -> Path:
@@ -18,9 +23,16 @@ def ticket_workspace(root: Path, project: str, ticket: str) -> Path:
     return root / project / ticket
 
 
-def stage_workspace(root: Path | None, project: Project, agent: str, ticket: str | None) -> Path:
-    """Where a run works: a ticket's stages in its worktree once the runner made it; spec, architecture
-    and a ticket without a worktree yet in the project workspace."""
+def stage_workspace(
+    root: Path | None, project: Project, agent: str, ticket: str | None, views: Path | None = None
+) -> Path:
+    """Where a run works: a multi-repo plan in its view (when the runner made one); a ticket's stages in its
+    worktree once the runner made it; spec, architecture and a ticket without a worktree yet in the project
+    workspace."""
+    if views is not None and agent == "plan" and ticket is not None:
+        view = views / project.name / ticket
+        if (view / VIEW_MARKER).is_file():
+            return view
     if root is not None and ticket is not None and agent not in ("spec", "architecture"):
         path = ticket_workspace(root, project.name, ticket)
         if path.is_dir():
@@ -32,37 +44,58 @@ def ticket_branch(ticket: str) -> str:
     return f"limo/{ticket}"
 
 
-class TicketWorkspaces:
-    """One git worktree per ticket, on branch `limo/<ticket>` from the project's default branch, so tickets
-    never share uncommitted code. Its `work/` is a link to the project's shared work/ dir (requirements,
-    plans, reports), and installed dependencies (`DEPENDENCY_DIRS`) link to the workspace's, so tools like
-    tsc and eslint run there. Removed once the ticket is done or abandoned."""
+def worktree_repo(path: Path) -> Path | None:
+    """The repo workspace a worktree was made from (its `.git` file names `<repo>/.git/worktrees/<n>`)."""
+    marker = path / ".git"
+    if not marker.is_file():
+        return None
+    text = marker.read_text(errors="ignore").strip()
+    gitdir = Path(text.removeprefix("gitdir:").strip())
+    return gitdir.parent.parent.parent if gitdir.parent.name == "worktrees" else None
 
-    def __init__(self, git: GitOps, root: Path) -> None:
+
+class TicketWorkspaces:
+    """One git worktree per ticket, in the repo its plan names (else the project's first repo), on branch
+    `limo/<ticket>` from that repo's default branch, so tickets never share uncommitted code. Its `work/` is a
+    link to the project's shared work/ dir (requirements, plans, reports), and installed dependencies
+    (`DEPENDENCY_DIRS`) link to the repo workspace's, so tools like tsc and eslint run there. Removed once the
+    ticket is done or abandoned."""
+
+    def __init__(self, git: GitOps, root: Path, repos: ProjectRepos) -> None:
         self._git = git
         self._root = root
+        self._repos = repos
 
     def path(self, project: Project, ticket: str) -> Path:
         return ticket_workspace(self._root, project.name, ticket)
 
+    def repo(self, project: Project, ticket: str) -> Repo:
+        return self._repos.for_ticket(project, ticket)
+
     def ensure(self, project: Project, ticket: str) -> Path:
-        """The ticket's worktree, created on first use; dependency links are refreshed on every call."""
+        """The ticket's worktree, created on first use (again when its plan moved it to another repo);
+        dependency links are refreshed on every call."""
         path = self.path(project, ticket)
-        repo = Path(project.workspace)
+        repo = self.repo(project, ticket)
+        made_from = worktree_repo(path)
+        if made_from is not None and made_from.resolve() != Path(repo.workspace).resolve():
+            self.remove(project, ticket)
         if not path.is_dir():
-            self._create(repo, path, ticket, project.default_branch)
-        _link_dependencies(repo, path)
+            self._create(project, repo, path, ticket)
+        _link_dependencies(Path(repo.workspace), path)
         return path
 
-    def _create(self, repo: Path, path: Path, ticket: str, base: str) -> None:
+    def _create(self, project: Project, repo: Repo, path: Path, ticket: str) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        self._git.add_worktree(repo, path, ticket_branch(ticket), base)
+        self._git.add_worktree(Path(repo.workspace), path, ticket_branch(ticket), repo.default_branch)
+        shared = Path(project.workspace) / WORK
         link = path / WORK
         if link.is_dir() and not link.is_symlink():
             shutil.rmtree(link)  # the checkout's copy of tracked work/ files; the shared dir is the source
         if not link.is_symlink():
-            (repo / WORK).mkdir(exist_ok=True)
-            link.symlink_to(repo / WORK, target_is_directory=True)
+            shared.mkdir(exist_ok=True)
+            link.symlink_to(shared, target_is_directory=True)
+        _take_pending_adrs(shared / PENDING_ADRS / repo.name, path / "context" / "adr")
 
     def catch_up(self, project: Project, ticket: str) -> bool:
         """Merge the latest default branch into the ticket's branch when it is behind, no tracked file has
@@ -70,7 +103,7 @@ class TicketWorkspaces:
         clean; else leave it as is. The work/ link hides tracked work/ files,
         which git would see as deleted, so they are checked out for the merge and the link put back."""
         path = self.path(project, ticket)
-        base = project.default_branch
+        base = self.repo(project, ticket).default_branch
         if not path.is_dir() or not self._git.behind(path, base) or self._git.changed_tracked(path):
             return False
         link = path / WORK
@@ -90,7 +123,7 @@ class TicketWorkspaces:
         path = self.path(project, ticket)
         if not path.is_dir():
             return None
-        base = project.default_branch
+        base = self.repo(project, ticket).default_branch
         behind = self._git.behind_count(path, base)
         branch = ticket_branch(ticket)
         if behind is None:
@@ -108,16 +141,17 @@ class TicketWorkspaces:
         path = self.path(project, ticket)
         if path.is_dir():
             self._git.reset_workspace(path, KEEP_ON_RESET)
-            _link_dependencies(Path(project.workspace), path)
+            _link_dependencies(Path(self.repo(project, ticket).workspace), path)
 
     def remove(self, project: Project, ticket: str) -> None:
         path = self.path(project, ticket)
         if not path.is_dir():
             return
+        repo = worktree_repo(path) or Path(project.workspace)
         for name in LINKED:  # unlink first: removing the worktree must never reach the shared dirs
             if (path / name).is_symlink():
                 (path / name).unlink()
-        self._git.remove_worktree(Path(project.workspace), path)
+        self._git.remove_worktree(repo, path)
 
     def tickets(self, project: Project) -> list[str]:
         """Tickets that have a worktree."""
@@ -130,3 +164,13 @@ def _link_dependencies(repo: Path, path: Path) -> None:
         source, link = repo / name, path / name
         if source.is_dir() and not link.exists() and not link.is_symlink() and link.parent.is_dir():
             link.symlink_to(source, target_is_directory=True)
+
+
+def _take_pending_adrs(pending: Path, target: Path) -> None:
+    """Move ADR records a multi-repo plan left for this repo into the new worktree's context/adr/."""
+    if not pending.is_dir():
+        return
+    target.mkdir(parents=True, exist_ok=True)
+    for record in sorted(pending.glob("*.md")):
+        if not (target / record.name).exists():
+            shutil.move(record, target / record.name)

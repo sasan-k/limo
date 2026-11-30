@@ -1,7 +1,7 @@
 import { fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import type { AgentCard, EngineSettings, Project } from "@/api/types";
+import type { AgentCard, EngineSettings, Project, Repo } from "@/api/types";
 
 import { card, renderApp, serveApi } from "./harness";
 
@@ -30,6 +30,16 @@ const ENGINE: EngineSettings = {
   data_dir: "/data",
 };
 
+const SHOP_REPO: Repo = {
+  name: "shop",
+  git_url: SHOP.git_url,
+  host: "github",
+  default_branch: "main",
+  workspace: SHOP.workspace,
+  created_at: SHOP.created_at,
+  primary: true,
+};
+
 const CARDS: AgentCard[] = [card({ agent: "plan", model: "claude-opus-5-5" }), card()];
 
 beforeEach(() => {
@@ -41,6 +51,7 @@ function serve(extra: Record<string, unknown> = {}, projects: Project[] = [SHOP]
     current: {
       "/api/projects": projects,
       "/api/projects/shop/approval-mode": { approval_mode: "auto" },
+      "/api/projects/shop/repos": [SHOP_REPO],
       "/api/agent-cards": CARDS,
       "/api/context-audit": { enabled: false },
       "/api/budgets/defaults": { ticket: "10.000000", agent: "5.000000" },
@@ -53,7 +64,7 @@ function serve(extra: Record<string, unknown> = {}, projects: Project[] = [SHOP]
 
 async function repo() {
   renderApp("Settings");
-  return within(await screen.findByRole("region", { name: "Repository · shop" }));
+  return within(await screen.findByRole("article", { name: "repo shop" }));
 }
 
 test("FT-1.21 Add project posts the form and lists the new project", async () => {
@@ -66,7 +77,7 @@ test("FT-1.21 Add project posts the form and lists the new project", async () =>
   fireEvent.change(form.getByLabelText("Git URL"), { target: { value: blog.git_url } });
   routes.current["/api/projects"] = [SHOP, blog];
   fireEvent.click(form.getByRole("button", { name: "Add project" }));
-  expect(await screen.findByRole("region", { name: "Repository · blog" })).toBeInTheDocument();
+  expect(await screen.findByRole("region", { name: "Project · blog" })).toBeInTheDocument();
   expect(calls.find((c) => c.method === "POST")?.body).toEqual({
     name: "blog",
     git_url: blog.git_url,
@@ -83,7 +94,7 @@ test("FT-1.22 with no projects the add form shows at once", async () => {
 
 test("FT-1.23 Test connection lists each check with its detail", async () => {
   serve({
-    "/api/projects/shop/connection": {
+    "/api/projects/shop/repos/shop/connection": {
       ok: false,
       checks: [
         { name: "git", ok: true, detail: "origin answers" },
@@ -104,12 +115,12 @@ test("FT-1.23 Test connection lists each check with its detail", async () => {
 
 test("FT-1.24 Sync workspace says how many commits it pulled, or the engine's refusal", async () => {
   const { routes } = serve({
-    "POST /api/projects/shop/sync": { status: 200, body: { default_branch: "main", pulled: 2 } },
+    "POST /api/projects/shop/repos/shop/sync": { status: 200, body: { default_branch: "main", pulled: 2 } },
   });
   const panel = await repo();
   fireEvent.click(panel.getByRole("button", { name: "Sync workspace" }));
   expect(await panel.findByText("Pulled 2 commits from main.")).toBeInTheDocument();
-  routes.current["POST /api/projects/shop/sync"] = {
+  routes.current["POST /api/projects/shop/repos/shop/sync"] = {
     status: 409,
     body: { error: { code: "workspace_dirty", message: "the workspace has uncommitted changes" } },
   };
@@ -119,7 +130,10 @@ test("FT-1.24 Sync workspace says how many commits it pulled, or the engine's re
 
 test("FT-1.25 Save branch puts the new default branch", async () => {
   const { calls } = serve({
-    "PUT /api/projects/shop/default-branch": { status: 200, body: { ...SHOP, default_branch: "develop" } },
+    "PUT /api/projects/shop/repos/shop/default-branch": {
+      status: 200,
+      body: { ...SHOP, default_branch: "develop" },
+    },
   });
   const panel = await repo();
   const save = panel.getByRole("button", { name: "Save branch" });
@@ -128,14 +142,15 @@ test("FT-1.25 Save branch puts the new default branch", async () => {
   fireEvent.click(save);
   await vi.waitFor(() =>
     expect(calls.filter((c) => c.method === "PUT")).toEqual([
-      { method: "PUT", path: "/api/projects/shop/default-branch", body: { branch: "develop" } },
+      { method: "PUT", path: "/api/projects/shop/repos/shop/default-branch", body: { branch: "develop" } },
     ]),
   );
 });
 
 test("FT-1.26 Remove project needs the name typed before it deletes", async () => {
   const { calls } = serve({ "DELETE /api/projects/shop": { status: 200, body: {} } });
-  const panel = await repo();
+  renderApp("Settings");
+  const panel = within(await screen.findByRole("region", { name: "Project · shop" }));
   fireEvent.click(panel.getByRole("button", { name: "Remove project" }));
   const confirm = panel.getByRole("button", { name: "Remove shop" });
   expect(confirm).toBeDisabled();
@@ -164,4 +179,33 @@ test("FT-1.27 agent models, budgets and engine settings show; budgets save", asy
   await vi.waitFor(() =>
     expect(calls.filter((c) => c.method === "PUT").map((c) => c.body)).toEqual([{ ticket: 12, agent: 5 }]),
   );
+});
+
+test("FT-30.9 Test checks a repo before adding it, then Add repo posts it", async () => {
+  const web = { ...SHOP_REPO, name: "web", git_url: "git@github.com:acme/web.git", primary: false };
+  const { routes, calls } = serve({
+    "POST /api/projects/check": {
+      status: 200,
+      body: { ok: true, checks: [{ name: "git", ok: true, detail: "git reaches the repo" }] },
+    },
+    "POST /api/projects/shop/repos": { status: 201, body: web },
+  });
+  renderApp("Settings");
+  const repos = within(await screen.findByRole("region", { name: "Repositories" }));
+  fireEvent.click(await repos.findByRole("button", { name: "Add repo" }));
+  const form = within(repos.getByRole("form", { name: "Add repo" }));
+  fireEvent.change(form.getByLabelText("Name"), { target: { value: "web" } });
+  fireEvent.change(form.getByLabelText("Git URL"), { target: { value: web.git_url } });
+  fireEvent.click(form.getByRole("button", { name: "Test" }));
+  expect(await form.findByText("git reaches the repo")).toBeInTheDocument();
+  routes.current["/api/projects/shop/repos"] = [SHOP_REPO, web];
+  fireEvent.click(form.getByRole("button", { name: "Add repo" }));
+  expect(await repos.findByRole("article", { name: "repo web" })).toBeInTheDocument();
+  expect(calls.filter((c) => c.method === "POST").map((c) => [c.path, c.body])).toEqual([
+    ["/api/projects/check", { git_url: web.git_url, host: "github" }],
+    ["/api/projects/shop/repos", { name: "web", git_url: web.git_url, host: "github" }],
+  ]);
+  expect(
+    within(repos.getByRole("article", { name: "repo shop" })).queryByRole("button", { name: "Remove repo" }),
+  ).toBeNull();
 });

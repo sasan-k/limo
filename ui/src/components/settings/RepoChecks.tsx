@@ -1,37 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CircleCheck, CircleX, PlugZap, RefreshCw } from "lucide-react";
+import { PlugZap, RefreshCw } from "lucide-react";
 
 import { getJson, postJson } from "@/api/client";
-import type { ConnectionCheck, ConnectionReport, SyncResult } from "@/api/types";
+import type { ConnectionReport, SyncResult } from "@/api/types";
+import { ConnectionChecks, repoPath } from "@/components/settings/ConnectionChecks";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-
-const CHECK_LABEL: Record<ConnectionCheck["name"], string> = {
-  git: "Git remote",
-  host: "Host API",
-  push: "Push access",
-};
-
-function projectPath(project: string, rest: string): string {
-  return `/api/projects/${encodeURIComponent(project)}/${rest}`;
-}
-
-function CheckRow({ check }: { check: ConnectionCheck }) {
-  const Icon = check.ok ? CircleCheck : CircleX;
-  return (
-    <li className="flex items-start gap-2 text-sm">
-      <Icon
-        aria-hidden
-        className={cn("mt-0.5 size-4 shrink-0", check.ok ? "text-tone-success-fg" : "text-tone-danger-fg")}
-      />
-      <span className="font-medium">{CHECK_LABEL[check.name]}</span>
-      <span className="text-muted-foreground min-w-0 break-words">
-        <span className="sr-only">{check.ok ? "ok: " : "failed: "}</span>
-        {check.detail}
-      </span>
-    </li>
-  );
-}
 
 function syncMessage(result: SyncResult): string {
   if (result.pulled === 0) return `Already up to date with ${result.default_branch}.`;
@@ -40,13 +14,13 @@ function syncMessage(result: SyncResult): string {
 }
 
 /** Test connection (git remote, host API, push access) and Sync workspace (fast-forward to origin). */
-export function RepoChecks({ project }: { project: string }) {
+export function RepoChecks({ project, repo }: { project: string; repo: string }) {
   const queryClient = useQueryClient();
   const check = useMutation({
-    mutationFn: () => getJson<ConnectionReport>(projectPath(project, "connection")),
+    mutationFn: () => getJson<ConnectionReport>(repoPath(project, repo, "connection")),
   });
   const sync = useMutation({
-    mutationFn: () => postJson<SyncResult>(projectPath(project, "sync"), {}),
+    mutationFn: () => postJson<SyncResult>(repoPath(project, repo, "sync"), {}),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["architecture"] }),
   });
   return (
@@ -61,13 +35,7 @@ export function RepoChecks({ project }: { project: string }) {
           Sync workspace
         </Button>
       </div>
-      {check.data && (
-        <ul aria-label="connection checks" className="flex flex-col gap-1.5">
-          {check.data.checks.map((c) => (
-            <CheckRow key={c.name} check={c} />
-          ))}
-        </ul>
-      )}
+      {check.data && <ConnectionChecks checks={check.data.checks} />}
       {check.isError && <p className="text-tone-danger-fg text-sm">{check.error.message}</p>}
       {sync.data && <p className="text-sm">{syncMessage(sync.data)}</p>}
       {sync.isError && <p className="text-tone-danger-fg text-sm">{sync.error.message}</p>}

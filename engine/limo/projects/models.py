@@ -5,12 +5,36 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 ApprovalMode = Literal["auto", "manual"]
 
 
-class ProjectIn(BaseModel):
+NAME = r"^[a-z0-9][a-z0-9-]{0,39}$"
+GIT_URL = r"^(https://|ssh://|git@|file://)\S+$"
+Host = Literal["github", "gitlab"]
+
+
+class RepoCheckIn(BaseModel):
+    """A repo to test before it is added: is the URL reachable, may the token push?"""
+
     model_config = ConfigDict(extra="forbid")
 
-    name: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,39}$")
-    git_url: str = Field(min_length=1, max_length=500, pattern=r"^(https://|ssh://|git@|file://)\S+$")
-    host: Literal["github", "gitlab"]
+    git_url: str = Field(min_length=1, max_length=500, pattern=GIT_URL)
+    host: Host
+
+
+class ProjectIn(RepoCheckIn):
+    name: str = Field(pattern=NAME)
+
+
+class RepoIn(ProjectIn):
+    """Another repo of a project; its name is how plans and tickets refer to it."""
+
+
+class Repo(BaseModel):
+    name: str
+    git_url: str
+    host: Host
+    default_branch: str
+    workspace: str
+    created_at: str
+    primary: bool = False
 
 
 class ApprovalModeBody(BaseModel):
@@ -29,6 +53,18 @@ class Project(BaseModel):
     workspace: str
     created_at: str
     approval_mode: ApprovalMode = "auto"
+
+    def repo(self) -> Repo:
+        """The project's own clone, its first repo (it holds the shared work/ dir)."""
+        return Repo(
+            name=self.name,
+            git_url=self.git_url,
+            host=self.host,
+            default_branch=self.default_branch,
+            workspace=self.workspace,
+            created_at=self.created_at,
+            primary=True,
+        )
 
 
 class DefaultBranchBody(BaseModel):

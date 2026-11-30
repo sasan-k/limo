@@ -3,19 +3,23 @@ import { Save } from "lucide-react";
 import { useState } from "react";
 
 import { putJson } from "@/api/client";
-import type { Project } from "@/api/types";
+import type { Repo } from "@/api/types";
+import { repoPath } from "@/components/settings/ConnectionChecks";
 import { Field } from "@/components/settings/SettingsSection";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 /** Changes the branch tickets start from and merge requests target; origin must already have it. */
-export function DefaultBranchForm({ project, current }: { project: string; current: string }) {
+export function DefaultBranchForm(props: { project: string; repo: string; current: string }) {
+  const { project, repo, current } = props;
   const queryClient = useQueryClient();
   const [branch, setBranch] = useState(current);
   const save = useMutation({
-    mutationFn: () =>
-      putJson<Project>(`/api/projects/${encodeURIComponent(project)}/default-branch`, { branch }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["projects"] }),
+    mutationFn: () => putJson<Repo>(repoPath(project, repo, "default-branch"), { branch }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["projects"] });
+      void queryClient.invalidateQueries({ queryKey: ["repos", project] });
+    },
   });
   const unchanged = branch.trim() === current;
   return (

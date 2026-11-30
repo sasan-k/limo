@@ -28,7 +28,7 @@ from limo.api.events import events_router
 from limo.api.inbox_routes import inbox_router
 from limo.api.incidents_routes import incidents_router
 from limo.api.mcp_routes import mcp_router
-from limo.api.projects_routes import projects_router
+from limo.api.projects_routes import projects_router, repos_router
 from limo.api.prompts_routes import prompts_router
 from limo.api.requirements_routes import requirements_router
 from limo.api.runner_routes import runner_router
@@ -66,9 +66,11 @@ from limo.incidents.service import IncidentDeps, IncidentService
 from limo.llm.anthropic_client import AnthropicLlm
 from limo.llm.claude_cli import ClaudeCli
 from limo.llm.ports import AgentCli, LlmClient
-from limo.projects.admin import ProjectAdmin
-from limo.projects.repo import ProjectRepo
+from limo.projects.admin import AdminPaths, AdminStores, ProjectAdmin
+from limo.projects.cloning import Cloner
+from limo.projects.repo import ProjectRepo, RepoRepo
 from limo.projects.service import ProjectService
+from limo.projects.ticket_repos import ProjectRepos
 from limo.prompts.repo import PromptSaveRepo
 from limo.prompts.service import PromptService
 from limo.requirements.index import BoardRequirementIndex
@@ -82,6 +84,7 @@ from limo.runner.shipping import ShippingService
 from limo.runner.tickets import TicketBoard
 from limo.store.db import migrate
 from limo.vcs.git import GitOps
+from limo.vcs.views import PlanViews
 from limo.vcs.worktrees import TicketWorkspaces
 
 
@@ -111,9 +114,8 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
         settings.tickets_dir,
     ).recover()
     events = EventBus()
-    projects = ProjectService(
-        ProjectRepo(settings.db_path), deps.executor, settings.workspaces_dir, settings.command_timeout_s
-    )
+    cloner = Cloner(deps.executor, settings.command_timeout_s)
+    projects = ProjectService(ProjectRepo(settings.db_path), cloner, settings.workspaces_dir)
     agent_settings = AgentSettingsRepo(settings.db_path)
     usage = UsageRepo(settings.db_path)
     board = TicketBoard(deps.executor, settings.db_path, settings.command_timeout_s)
@@ -145,6 +147,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
         ),
     )
     approval_repo = ApprovalRepo(settings.db_path)
+    project_repos = ProjectRepos(RepoRepo(settings.db_path))
     audit = ContextAudit(settings.transcripts_dir, settings.context_audit)
     runs = RunService(
         RunStores(
@@ -156,6 +159,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             inbox,
             ApprovalGate(approval_repo, ProjectRepo(settings.db_path), board),
             audit,
+            project_repos,
         ),
         Backends(deps.llm, cli),
         tools,
@@ -167,12 +171,15 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             backend=settings.agent_backend,
             tickets_root=settings.tickets_dir,
             build_window=settings.build_window_steps,
+            views_root=settings.views_dir,
+            workers=settings.max_concurrent_tickets,
         ),
         events,
     )
     git = GitOps(deps.executor, settings.command_timeout_s)
     workspace_lock = threading.RLock()  # one git checkout per project: runner steps and architecture
-    worktrees = TicketWorkspaces(git, settings.tickets_dir)
+    worktrees = TicketWorkspaces(git, settings.tickets_dir, project_repos)
+    views = PlanViews(settings.views_dir, settings.tickets_dir, project_repos)
     shipping = ShippingService(git, host, MergeRequestRepo(settings.db_path), board, worktrees)
     incident_repo = IncidentRepo(settings.db_path)
     requirements = RequirementService(
@@ -209,11 +216,15 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             queue=QueueRepo(settings.db_path),
             worktrees=worktrees,
             approvals=approvals,
+            views=views,
+            repos=project_repos,
         ),
         (settings.max_concurrent_tickets, settings.max_active_tickets),
         workspace_lock,
     )
-    architecture = ArchitectureService(ProjectRepo(settings.db_path), runs, git, workspace_lock)
+    architecture = ArchitectureService(
+        ProjectRepo(settings.db_path), runs, git, workspace_lock, project_repos
+    )
     loop = RunnerLoop(
         runner, ProjectRepo(settings.db_path), LoopConfig(settings.runner_tick_s, settings.host_poll_s)
     )
@@ -230,14 +241,15 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     )
     install_error_handlers(app)
     admin = ProjectAdmin(
-        ProjectRepo(settings.db_path),
+        AdminStores(ProjectRepo(settings.db_path), RepoRepo(settings.db_path), RunRepo(settings.db_path)),
         git,
+        cloner,
         host,
-        RunRepo(settings.db_path),
         workspace_lock,
-        settings.tickets_dir,
+        AdminPaths(settings.tickets_dir, settings.repos_dir),
     )
     app.include_router(projects_router(projects, admin))
+    app.include_router(repos_router(admin))
     app.include_router(engine_router(settings))
     app.include_router(
         agents_router(AgentService(AgentRegistry(settings.skills_dir), agent_settings, models))

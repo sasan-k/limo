@@ -1,4 +1,13 @@
-import { CircleAlert, Coins, GitPullRequest, Hand, Link2, ListStart, LoaderCircle } from "lucide-react";
+import {
+  CircleAlert,
+  Coins,
+  FolderGit2,
+  GitPullRequest,
+  Hand,
+  Link2,
+  ListStart,
+  LoaderCircle,
+} from "lucide-react";
 
 import type { DragEvent } from "react";
 
@@ -9,6 +18,26 @@ import { HUE_SOFT, HUE_TEXT, PAGE_HUE, requirementHue } from "@/lib/hues";
 import { statusLook, TONE_SURFACE, TONE_TEXT } from "@/lib/status";
 import { formatUsd } from "@/lib/format";
 import { cn } from "@/lib/utils";
+
+/** The repo the ticket's plan picked (multi-repo projects), and the ticket it is a part of. */
+function RepoLine({ ticket }: { ticket: BoardTicket }) {
+  if (!ticket.repo && !ticket.part_of) return null;
+  return (
+    <span className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs">
+      {ticket.repo && (
+        <span
+          data-field="repo"
+          title="repo this ticket changes"
+          className="bg-background/70 text-foreground flex items-center gap-1 rounded-md px-1.5 font-mono leading-5"
+        >
+          <FolderGit2 aria-hidden className="size-3" />
+          {ticket.repo}
+        </span>
+      )}
+      {ticket.part_of && <span data-field="part-of">part of {ticket.part_of}</span>}
+    </span>
+  );
+}
 
 /** Status icon + id on the left, the requirement chip in its hue on the right. */
 function IdLine({ ticket }: { ticket: BoardTicket }) {
@@ -174,6 +203,7 @@ export function TicketCard(props: {
       <IdLine ticket={ticket} />
       {props.activity ? <ActivityLine activity={props.activity} /> : props.queued && <QueuedBadge />}
       <span className="line-clamp-2 text-sm font-medium">{ticket.title}</span>
+      <RepoLine ticket={ticket} />
       <FootLine ids={ticket.depends_on} cost={props.cost} mr={ticket.mr} />
     </button>
   );

@@ -22,6 +22,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check Repo */
+        post: operations["check_repo_api_projects_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{name}": {
         parameters: {
             query?: never;
@@ -57,7 +74,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/projects/{name}/connection": {
+    "/api/projects/{name}/repos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Repos */
+        get: operations["list_repos_api_projects__name__repos_get"];
+        put?: never;
+        /** Add Repo */
+        post: operations["add_repo_api_projects__name__repos_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{name}/repos/{repo}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove Repo */
+        delete: operations["remove_repo_api_projects__name__repos__repo__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{name}/repos/{repo}/connection": {
         parameters: {
             query?: never;
             header?: never;
@@ -65,7 +117,7 @@ export interface paths {
             cookie?: never;
         };
         /** Check Connection */
-        get: operations["check_connection_api_projects__name__connection_get"];
+        get: operations["check_connection_api_projects__name__repos__repo__connection_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -74,7 +126,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/projects/{name}/sync": {
+    "/api/projects/{name}/repos/{repo}/sync": {
         parameters: {
             query?: never;
             header?: never;
@@ -84,14 +136,14 @@ export interface paths {
         get?: never;
         put?: never;
         /** Sync Workspace */
-        post: operations["sync_workspace_api_projects__name__sync_post"];
+        post: operations["sync_workspace_api_projects__name__repos__repo__sync_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/projects/{name}/default-branch": {
+    "/api/projects/{name}/repos/{repo}/default-branch": {
         parameters: {
             query?: never;
             header?: never;
@@ -100,7 +152,7 @@ export interface paths {
         };
         get?: never;
         /** Set Default Branch */
-        put: operations["set_default_branch_api_projects__name__default_branch_put"];
+        put: operations["set_default_branch_api_projects__name__repos__repo__default_branch_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -995,6 +1047,13 @@ export interface components {
             /** Plan Tries */
             plan_tries: number;
             mr?: components["schemas"]["TicketMr"] | null;
+            /**
+             * Part Of
+             * @default
+             */
+            part_of: string;
+            /** Repo */
+            repo?: string | null;
         };
         /** BudgetIn */
         BudgetIn: {
@@ -1314,8 +1373,6 @@ export interface components {
         };
         /** ProjectIn */
         ProjectIn: {
-            /** Name */
-            name: string;
             /** Git Url */
             git_url: string;
             /**
@@ -1323,6 +1380,8 @@ export interface components {
              * @enum {string}
              */
             host: "github" | "gitlab";
+            /** Name */
+            name: string;
         };
         /** PromptFile */
         PromptFile: {
@@ -1402,6 +1461,57 @@ export interface components {
             count: number;
             /** Chars */
             chars: number;
+        };
+        /** Repo */
+        Repo: {
+            /** Name */
+            name: string;
+            /** Git Url */
+            git_url: string;
+            /**
+             * Host
+             * @enum {string}
+             */
+            host: "github" | "gitlab";
+            /** Default Branch */
+            default_branch: string;
+            /** Workspace */
+            workspace: string;
+            /** Created At */
+            created_at: string;
+            /**
+             * Primary
+             * @default false
+             */
+            primary: boolean;
+        };
+        /**
+         * RepoCheckIn
+         * @description A repo to test before it is added: is the URL reachable, may the token push?
+         */
+        RepoCheckIn: {
+            /** Git Url */
+            git_url: string;
+            /**
+             * Host
+             * @enum {string}
+             */
+            host: "github" | "gitlab";
+        };
+        /**
+         * RepoIn
+         * @description Another repo of a project; its name is how plans and tickets refer to it.
+         */
+        RepoIn: {
+            /** Git Url */
+            git_url: string;
+            /**
+             * Host
+             * @enum {string}
+             */
+            host: "github" | "gitlab";
+            /** Name */
+            name: string;
         };
         /** Requirement */
         Requirement: {
@@ -1773,6 +1883,39 @@ export interface operations {
             };
         };
     };
+    check_repo_api_projects_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RepoCheckIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     remove_project_api_projects__name__delete: {
         parameters: {
             query?: never;
@@ -1868,12 +2011,109 @@ export interface operations {
             };
         };
     };
-    check_connection_api_projects__name__connection_get: {
+    list_repos_api_projects__name__repos_get: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Repo"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_repo_api_projects__name__repos_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RepoIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Repo"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_repo_api_projects__name__repos__repo__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                repo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_connection_api_projects__name__repos__repo__connection_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                repo: string;
             };
             cookie?: never;
         };
@@ -1899,12 +2139,13 @@ export interface operations {
             };
         };
     };
-    sync_workspace_api_projects__name__sync_post: {
+    sync_workspace_api_projects__name__repos__repo__sync_post: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 name: string;
+                repo: string;
             };
             cookie?: never;
         };
@@ -1930,12 +2171,13 @@ export interface operations {
             };
         };
     };
-    set_default_branch_api_projects__name__default_branch_put: {
+    set_default_branch_api_projects__name__repos__repo__default_branch_put: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 name: string;
+                repo: string;
             };
             cookie?: never;
         };
@@ -1951,7 +2193,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Project"];
+                    "application/json": components["schemas"]["Repo"];
                 };
             };
             /** @description Validation Error */
@@ -3166,7 +3408,9 @@ export interface operations {
     };
     get_architecture_api_projects__name__architecture_get: {
         parameters: {
-            query?: never;
+            query?: {
+                repo?: string | null;
+            };
             header?: never;
             path: {
                 name: string;
@@ -3197,7 +3441,9 @@ export interface operations {
     };
     start_architecture_api_projects__name__architecture_runs_post: {
         parameters: {
-            query?: never;
+            query?: {
+                repo?: string | null;
+            };
             header?: never;
             path: {
                 name: string;
@@ -3232,7 +3478,9 @@ export interface operations {
     };
     push_context_api_projects__name__architecture_push_post: {
         parameters: {
-            query?: never;
+            query?: {
+                repo?: string | null;
+            };
             header?: never;
             path: {
                 name: string;
@@ -3265,6 +3513,7 @@ export interface operations {
         parameters: {
             query: {
                 path: string;
+                repo?: string | null;
             };
             header?: never;
             path: {
@@ -3298,6 +3547,7 @@ export interface operations {
         parameters: {
             query: {
                 path: string;
+                repo?: string | null;
             };
             header?: never;
             path: {
@@ -3332,6 +3582,7 @@ export interface operations {
             query: {
                 path: string;
                 version: string;
+                repo?: string | null;
             };
             header?: never;
             path: {

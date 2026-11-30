@@ -10,6 +10,7 @@ from limo.common.errors import Conflict, NotFound
 from limo.hosts.repo import MergeRequestRepo, MrRecord
 from limo.projects.models import Project
 from limo.projects.repo import ProjectRepo
+from limo.projects.ticket_repos import planned_repo
 from limo.requirements.paths import plan_rel, requirements_dir, rq_dir
 from limo.runner.repo import QueueRepo
 from limo.runner.tickets import TicketBoard
@@ -117,7 +118,11 @@ class BoardService:
         rows = json.loads(self._tickets.board_json(Path(project.workspace), project.name))
         mrs = self._mrs.latest_by_ticket(project.id)
         kind = "MR" if project.host == "gitlab" else "PR"
-        return [BoardTicket(**row, mr=_mr(mrs.get(row["id"]), kind)) for row in rows]
+        workspace = Path(project.workspace)
+        return [
+            BoardTicket(**row, mr=_mr(mrs.get(row["id"]), kind), repo=planned_repo(workspace, row["id"]))
+            for row in rows
+        ]
 
 
 def _rq_number(name: str) -> tuple[int, str]:

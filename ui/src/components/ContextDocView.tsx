@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { GitCommitHorizontal } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import { architectureUrl } from "@/api/architecture";
+import { useArchitectureUrl } from "@/api/architecture";
 import { getJson } from "@/api/client";
 import type { ContextDiff, ContextDoc, ContextVersion } from "@/api/types";
 import { ErrorNote, Loading } from "@/components/Notice";
@@ -20,9 +20,10 @@ function lineClass(line: string): string {
 }
 
 function Document({ project, path }: { project: string; path: string }) {
+  const { url, repo } = useArchitectureUrl(project);
   const doc = useQuery({
-    queryKey: ["architecture", "file", project, path],
-    queryFn: () => getJson<ContextDoc>(architectureUrl(project, "file", { path })),
+    queryKey: ["architecture", "file", project, repo, path],
+    queryFn: () => getJson<ContextDoc>(url("file", { path })),
   });
   if (doc.isPending) return <Loading label={`Loading ${path}`} />;
   if (doc.isError) return <ErrorNote message={doc.error.message} onRetry={() => void doc.refetch()} />;
@@ -31,9 +32,10 @@ function Document({ project, path }: { project: string; path: string }) {
 
 function Diff(props: { project: string; path: string; version: string }) {
   const { project, path, version } = props;
+  const { url, repo } = useArchitectureUrl(project);
   const diff = useQuery({
-    queryKey: ["architecture", "diff", project, path, version],
-    queryFn: () => getJson<ContextDiff>(architectureUrl(project, "diff", { path, version })),
+    queryKey: ["architecture", "diff", project, repo, path, version],
+    queryFn: () => getJson<ContextDiff>(url("diff", { path, version })),
   });
   if (diff.isPending) return <Loading label="Loading changes" />;
   if (diff.isError) return <ErrorNote message={diff.error.message} />;
@@ -71,10 +73,11 @@ function VersionRow(props: { v: ContextVersion; open: boolean; onToggle: () => v
 }
 
 function History({ project, path }: { project: string; path: string }) {
+  const { url, repo } = useArchitectureUrl(project);
   const [open, setOpen] = useState<string | null>(null);
   const history = useQuery({
-    queryKey: ["architecture", "history", project, path],
-    queryFn: () => getJson<ContextVersion[]>(architectureUrl(project, "history", { path })),
+    queryKey: ["architecture", "history", project, repo, path],
+    queryFn: () => getJson<ContextVersion[]>(url("history", { path })),
   });
   if (history.isPending) return <Loading label="Loading history" />;
   if (history.isError) return <ErrorNote message={history.error.message} />;

@@ -28,9 +28,13 @@ def ticket_requirement(workspace: Path, ticket: str) -> str | None:
     return None
 
 
-def plan_preloads(workspace: Path, skill_dir: Path, ticket: str) -> list[Preload]:
-    """The always-read context docs, the ticket's requirement files and scenarios, and the plan template."""
-    rels = list(ALWAYS)
+def plan_preloads(
+    workspace: Path, skill_dir: Path, ticket: str, repos: list[str] | None = None
+) -> list[Preload]:
+    """The always-read context docs, the ticket's requirement files and scenarios, and the plan template.
+    In a multi-repo plan view (`repos`), each repo's `context/INDEX.md` instead of the always-read docs:
+    which other docs to read depends on the repo the plan picks."""
+    rels = list(ALWAYS) if repos is None else [f"{name}/context/INDEX.md" for name in repos]
     requirement = ticket_requirement(workspace, ticket)
     if requirement is not None:
         folder = requirements_dir(workspace) / requirement
@@ -43,3 +47,9 @@ def plan_preloads(workspace: Path, skill_dir: Path, ticket: str) -> list[Preload
     if template.is_file():
         preloads.append(Preload(f"{TEMPLATE} (read_ref)", template.read_text()))
     return preloads
+
+
+def view_task(task: str, repos: list[str]) -> str:
+    """The task of a multi-repo plan: which repos it chooses from (see "Several repos" in the prompt)."""
+    names = ", ".join(repos)
+    return f"{task}\nrepos: {names} (multi-repo plan view: one folder per repo; write only under work/)"

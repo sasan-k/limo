@@ -203,3 +203,14 @@ test("FT-13.10 board without projects says so", async () => {
   await open("Board");
   expect(await screen.findByText("No projects yet. Add one in Settings.")).toBeInTheDocument();
 });
+
+test("FT-30.11 a ticket shows the repo its plan picked and the ticket it is a part of", async () => {
+  const data = board("planned");
+  data.tickets[1] = { ...data.tickets[1]!, repo: "web", part_of: "TKT-1" };
+  serveApi({ current: { "/api/projects": [{ name: "shop" }], "/api/projects/shop/board": data } });
+  await open("Board");
+  const card = within(await screen.findByTestId("ticket-TKT-2"));
+  expect(card.getByText("web")).toHaveAttribute("data-field", "repo");
+  expect(card.getByText("part of TKT-1")).toBeInTheDocument();
+  expect(within(screen.getByTestId("ticket-TKT-1")).queryByText("part of", { exact: false })).toBeNull();
+});

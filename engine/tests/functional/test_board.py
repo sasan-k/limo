@@ -82,6 +82,8 @@ def test_ft_13_4_one_board_spans_every_requirement(
         "build_tries": 0,
         "plan_tries": 0,
         "mr": None,
+        "part_of": "",
+        "repo": None,
     }
 
 

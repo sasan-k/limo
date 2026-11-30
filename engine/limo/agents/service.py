@@ -7,12 +7,18 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from limo.agents.architecture_context import ARCHITECTURE_SCOPE, architecture_preloads, architecture_task
+from limo.agents.architecture_context import (
+    ARCHITECTURE_SCOPE,
+    architecture_preloads,
+    architecture_task,
+    run_mode,
+    run_repo,
+)
 from limo.agents.build_windows import Window, progress_rel, window_passed, windows
 from limo.agents.cli_runner import CliRunner
 from limo.agents.context_pack import parse_context_pack, step_files
 from limo.agents.models import Run, RunIn, ToolCall
-from limo.agents.plan_context import plan_preloads
+from limo.agents.plan_context import plan_preloads, view_task
 from limo.agents.ports import StageGate
 from limo.agents.preload import Preload, preload_task
 from limo.agents.repo import RunRepo
@@ -27,12 +33,26 @@ from limo.events.bus import EventBus
 from limo.inbox.repo import NewHold
 from limo.inbox.service import InboxService
 from limo.llm.ports import LlmClient, LlmError, LlmRequest, LlmUsage
+from limo.projects.models import Project
 from limo.projects.repo import ProjectRepo
+from limo.projects.ticket_repos import ProjectRepos
 from limo.requirements.paths import plan_rel
+from limo.vcs.views import VIEW_MARKER
 from limo.vcs.worktrees import stage_workspace
 
 # Runs after a run of that agent succeeded; returns an error that fails the run, or None.
 AfterRun = Callable[[Run], str | None]
+
+
+# A multi-repo plan reads every repo through its view but writes only plans, map splits and ADRs under work/.
+PLAN_VIEW_SCOPE = AccessScope(read=None, write=("work/",), commands=None)
+
+
+def view_repos(workspace: Path) -> list[str] | None:
+    """The repo names of a plan view (its links other than work/), or None outside a view."""
+    if not (workspace / VIEW_MARKER).is_file():
+        return None
+    return sorted(p.name for p in workspace.iterdir() if p.is_symlink() and p.name != "work")
 
 
 def _payload(run: Run) -> dict[str, object]:
@@ -78,6 +98,7 @@ class RunStores:
     inbox: InboxService
     gate: StageGate
     audit: ContextAudit = field(default_factory=lambda: ContextAudit(Path(), enabled=False))
+    repos: ProjectRepos | None = None  # a project's repos: an architecture run may work on any of them
 
 
 @dataclass(frozen=True)
@@ -91,6 +112,8 @@ class RunConfig:
         None  # ticket worktrees (limo.vcs.worktrees); None: always the project workspace
     )
     build_window: int = 0  # plan steps per build session; 0: the whole build in one session
+    views_root: Path | None = None  # multi-repo plan views (limo.vcs.views); None: never
+    workers: int = 1  # runs at the same time (max_concurrent_tickets)
 
 
 @dataclass(frozen=True)
@@ -111,7 +134,7 @@ class RunService:
         self._tools = tools
         self._config = config
         self._events = events
-        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="limo-run")
+        self._pool = ThreadPoolExecutor(max_workers=max(1, config.workers), thread_name_prefix="limo-run")
         self._after: dict[str, AfterRun] = {}
 
     def after_success(self, agent: str, hook: AfterRun) -> None:
@@ -196,6 +219,10 @@ class RunService:
     def active_count(self) -> int:
         return self._stores.runs.active_count()
 
+    def active_tickets(self, project_id: str) -> set[str]:
+        """Tickets of the project with a queued or running run."""
+        return {t for _, p, t in self._stores.runs.active_runs() if p == project_id and t is not None}
+
     def _execute(self, run: Run, project_id: str) -> None:
         try:
             self._stores.runs.set_status(run.id, "running")
@@ -224,7 +251,9 @@ class RunService:
             self._stores.runs.finish(run.id, "failed", None, f"project not found: {run.project}")
             return
         ref = CallRef(run.id, project.id, run.agent, run.ticket)
-        workspace = stage_workspace(self._config.tickets_root, project, run.agent, run.ticket)
+        workspace = stage_workspace(
+            self._config.tickets_root, project, run.agent, run.ticket, self._config.views_root
+        )
         readable: dict[str, tuple[int, int] | None] | None = None
         scope: AccessScope | None = None
         task = _task(run)
@@ -241,19 +270,22 @@ class RunService:
             readable = {**pack, **edited, **progress, plan: None, "context/INDEX.md": None}
             wins = windows(plan_text, self._config.build_window)
         if run.agent == "plan" and run.ticket is not None:
-            preloads = plan_preloads(workspace, self._config.skills_dir / "plan", run.ticket)
+            repos = view_repos(workspace)
+            preloads = plan_preloads(workspace, self._config.skills_dir / "plan", run.ticket, repos)
             self._record_preloads(run, preloads)
-            task = preload_task(task, preloads)
+            task = preload_task(task if repos is None else view_task(task, repos), preloads)
+            scope = None if repos is None else PLAN_VIEW_SCOPE
         if run.agent == "spec" and run.requirement is not None:
             scope = spec_scope(run.requirement)
             preloads = spec_preloads(workspace, run.requirement)
             self._record_preloads(run, preloads)
             task = spec_task(run.requirement, preloads)
         if run.agent == "architecture":
+            workspace = self._architecture_workspace(project, run, workspace)
             scope = ARCHITECTURE_SCOPE
             preloads = architecture_preloads(workspace)
             self._record_preloads(run, preloads)
-            task = architecture_task(run.args or "refresh", run.note, preloads)
+            task = architecture_task(run_mode(run.args), run.note, preloads)
         env = {"FX_DB": str(self._config.fx_db), "FX_SCOPE": project.name}
         agent_dir = self._config.skills_dir / run.agent
         ctx = ToolContext(run.agent, workspace, agent_dir, readable, env=env, scope=scope)
@@ -265,6 +297,12 @@ class RunService:
             self._finish(run, True, outcome.text, None)
         else:
             self._stores.runs.finish(run.id, "failed", outcome.text, outcome.error)
+
+    def _architecture_workspace(self, project: Project, run: Run, default: Path) -> Path:
+        name = run_repo(run.args)
+        if name is None or self._stores.repos is None:
+            return default
+        return Path(self._stores.repos.get(project, name).workspace)
 
     def _session(self, run: Run, ctx: ToolContext, ref: CallRef, task: str, n: int) -> _Outcome:
         if self._config.backend == "claude-cli" and self._cli is not None:

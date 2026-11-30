@@ -27,3 +27,14 @@ def architecture_task(mode: str, stack: str | None, preloads: list[Preload]) -> 
     if stack:
         header += f"\nchosen stack: {stack}"
     return preload_task(header, preloads)
+
+
+def run_mode(args: str | None) -> str:
+    """An architecture run's mode: the first word of its args (`init-existing repo=web` → init-existing)."""
+    words = (args or "").split()
+    return words[0] if words else "refresh"
+
+
+def run_repo(args: str | None) -> str | None:
+    """The repo an architecture run works on (`repo=<name>` in its args); None: the project's first repo."""
+    return next((w.removeprefix("repo=") for w in (args or "").split() if w.startswith("repo=")), None)

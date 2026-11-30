@@ -7,6 +7,9 @@ from limo.projects.models import (
     DefaultBranchBody,
     Project,
     ProjectIn,
+    Repo,
+    RepoCheckIn,
+    RepoIn,
     SyncResult,
 )
 from limo.projects.service import ProjectService
@@ -23,6 +26,10 @@ def projects_router(service: ProjectService, admin: ProjectAdmin) -> APIRouter:
     def list_projects() -> list[Project]:
         return service.list()
 
+    @router.post("/check", response_model=ConnectionReport)
+    def check_repo(body: RepoCheckIn) -> ConnectionReport:
+        return admin.check(body)
+
     @router.delete("/{name}", status_code=204)
     def remove_project(name: str) -> Response:
         admin.remove(name)
@@ -36,16 +43,36 @@ def projects_router(service: ProjectService, admin: ProjectAdmin) -> APIRouter:
     def set_approval_mode(name: str, body: ApprovalModeBody) -> ApprovalModeBody:
         return service.set_approval_mode(name, body)
 
-    @router.get("/{name}/connection", response_model=ConnectionReport)
-    def check_connection(name: str) -> ConnectionReport:
-        return admin.connection(name)
+    return router
 
-    @router.post("/{name}/sync", response_model=SyncResult)
-    def sync_workspace(name: str) -> SyncResult:
-        return admin.sync(name)
 
-    @router.put("/{name}/default-branch", response_model=Project)
-    def set_default_branch(name: str, body: DefaultBranchBody) -> Project:
-        return admin.set_default_branch(name, body)
+def repos_router(admin: ProjectAdmin) -> APIRouter:
+    """A project's repos and each repo's settings (connection check, workspace sync, default branch)."""
+    router = APIRouter(prefix="/api/projects/{name}/repos")
+
+    @router.get("", response_model=list[Repo])
+    def list_repos(name: str) -> list[Repo]:
+        return admin.list_repos(name)
+
+    @router.post("", status_code=201, response_model=Repo)
+    def add_repo(name: str, body: RepoIn) -> Repo:
+        return admin.add_repo(name, body)
+
+    @router.delete("/{repo}", status_code=204)
+    def remove_repo(name: str, repo: str) -> Response:
+        admin.remove_repo(name, repo)
+        return Response(status_code=204)
+
+    @router.get("/{repo}/connection", response_model=ConnectionReport)
+    def check_connection(name: str, repo: str) -> ConnectionReport:
+        return admin.connection(name, repo)
+
+    @router.post("/{repo}/sync", response_model=SyncResult)
+    def sync_workspace(name: str, repo: str) -> SyncResult:
+        return admin.sync(name, repo)
+
+    @router.put("/{repo}/default-branch", response_model=Repo)
+    def set_default_branch(name: str, repo: str, body: DefaultBranchBody) -> Repo:
+        return admin.set_default_branch(name, repo, body)
 
     return router

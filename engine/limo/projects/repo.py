@@ -2,7 +2,7 @@ import sqlite3
 from pathlib import Path
 
 from limo.common.errors import Conflict
-from limo.projects.models import Project
+from limo.projects.models import Project, Repo
 from limo.store.db import connect
 
 
@@ -83,6 +83,66 @@ class ProjectRepo:
         finally:
             conn.close()
         return [Project(**dict(row)) for row in rows]
+
+
+class RepoRepo:
+    """A project's repos beyond its own clone."""
+
+    def __init__(self, db_path: Path) -> None:
+        self._db_path = db_path
+
+    def insert(self, project_id: str, repo: Repo) -> None:
+        conn = connect(self._db_path)
+        try:
+            conn.execute(
+                "INSERT INTO repos (project_id, name, git_url, host, default_branch, workspace, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    project_id,
+                    repo.name,
+                    repo.git_url,
+                    repo.host,
+                    repo.default_branch,
+                    repo.workspace,
+                    repo.created_at,
+                ),
+            )
+            conn.commit()
+        except sqlite3.IntegrityError as e:
+            raise Conflict("repo_exists", f"repo {repo.name} already exists") from e
+        finally:
+            conn.close()
+
+    def list(self, project_id: str) -> list[Repo]:
+        conn = connect(self._db_path)
+        try:
+            rows = conn.execute(
+                "SELECT name, git_url, host, default_branch, workspace, created_at FROM repos"
+                " WHERE project_id = ? ORDER BY created_at, name",
+                (project_id,),
+            ).fetchall()
+        finally:
+            conn.close()
+        return [Repo(**dict(row)) for row in rows]
+
+    def set_default_branch(self, project_id: str, name: str, branch: str) -> None:
+        conn = connect(self._db_path)
+        try:
+            conn.execute(
+                "UPDATE repos SET default_branch = ? WHERE project_id = ? AND name = ?",
+                (branch, project_id, name),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def delete(self, project_id: str, name: str) -> None:
+        conn = connect(self._db_path)
+        try:
+            conn.execute("DELETE FROM repos WHERE project_id = ? AND name = ?", (project_id, name))
+            conn.commit()
+        finally:
+            conn.close()
 
 
 def _referencing(conn: sqlite3.Connection, parent: str) -> list[str]:

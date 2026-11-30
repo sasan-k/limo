@@ -6,6 +6,7 @@ import re
 import threading
 from pathlib import Path
 
+from limo.agents.architecture_context import run_mode, run_repo
 from limo.agents.models import Run, RunIn
 from limo.agents.service import RunService
 from limo.architecture.models import (
@@ -20,6 +21,7 @@ from limo.architecture.models import (
 from limo.common.errors import Conflict, ExternalError, NotFound
 from limo.projects.models import Project
 from limo.projects.repo import ProjectRepo
+from limo.projects.ticket_repos import ProjectRepos
 from limo.requirements.models import SpecRun
 from limo.vcs.git import GitError, GitOps
 
@@ -50,17 +52,23 @@ def _order(name: str) -> tuple[int, int, str]:
 
 class ArchitectureService:
     def __init__(
-        self, projects: ProjectRepo, runs: RunService, git: GitOps, workspace_lock: threading.RLock
+        self,
+        projects: ProjectRepo,
+        runs: RunService,
+        git: GitOps,
+        workspace_lock: threading.RLock,
+        repos: ProjectRepos,
     ) -> None:
         self._projects = projects
+        self._repos = repos
         self._runs = runs
         self._git = git
         self._lock = workspace_lock
         runs.after_success("architecture", self._publish)
 
     # ---------- the three buttons ----------
-    def start(self, project_name: str, data: ArchitectureRunIn) -> Run:
-        project = self._project(project_name)
+    def start(self, project_name: str, data: ArchitectureRunIn, repo: str | None = None) -> Run:
+        project = self._project(project_name, repo)
         stack = (data.stack or "").strip() or None
         with self._lock:
             blocked = self._blocked(project)
@@ -70,11 +78,12 @@ class ArchitectureService:
                 self._git.checkout_latest(Path(project.workspace), project.default_branch)
             except GitError as e:
                 raise ExternalError("git_failed", "could not check out the default branch") from e
-            return self._runs.start(project.name, RunIn(agent="architecture", args=data.mode, note=stack))
+            args = data.mode if project.name == project_name else f"{data.mode} repo={project.name}"
+            return self._runs.start(project_name, RunIn(agent="architecture", args=args, note=stack))
 
-    def push(self, project_name: str) -> ArchitectureOverview:
+    def push(self, project_name: str, repo: str | None = None) -> ArchitectureOverview:
         """Push again: context commits that a failed push left on the local default branch."""
-        project = self._project(project_name)
+        project = self._project(project_name, repo)
         with self._lock:
             if self._runs.active_count() > 0:
                 raise Conflict("architecture_blocked", "a run is in progress")
@@ -82,15 +91,15 @@ class ArchitectureService:
                 self._git.push_latest(Path(project.workspace), project.default_branch)
             except GitError as e:
                 raise ExternalError("git_failed", f"push failed: {e}") from e
-        return self.overview(project_name)
+        return self.overview(project_name, repo)
 
     def _publish(self, run: Run) -> str | None:
         """After a successful run: commit `context/` and push it to the default branch, no approval."""
-        project = self._projects.get_by_name(run.project)
-        if project is None:
+        if self._projects.get_by_name(run.project) is None:
             return f"project not found: {run.project}"
+        project = self._project(run.project, run_repo(run.args))
         with self._lock:  # the runner must not switch branches mid-publish
-            return self._commit_and_push(project, run.args or "refresh")
+            return self._commit_and_push(project, run_mode(run.args))
 
     def _commit_and_push(self, project: Project, mode: str) -> str | None:
         workspace = Path(project.workspace)
@@ -112,17 +121,19 @@ class ArchitectureService:
         return None
 
     # ---------- reading ----------
-    def overview(self, project_name: str) -> ArchitectureOverview:
-        project = self._project(project_name)
+    def overview(self, project_name: str, repo: str | None = None) -> ArchitectureOverview:
+        project = self._project(project_name, repo)
         workspace = Path(project.workspace)
         with self._lock:
             try:
                 self._git.fetch(workspace)
             except GitError as e:
                 log.warning("fetch failed for %s: %s", project.name, e)
+        mine = repo if project.name != project_name else None
+        recent = self._runs.runs_for_agent(project.id, "architecture", RUNS_SHOWN * 4)
         runs = [
             SpecRun(run=run, calls=self._runs.tool_calls(run.id))
-            for run in self._runs.runs_for_agent(project.id, "architecture", RUNS_SHOWN)
+            for run in [r for r in recent if run_repo(r.args) == mine][:RUNS_SHOWN]
         ]
         return ArchitectureOverview(
             branch=project.default_branch,
@@ -132,15 +143,15 @@ class ArchitectureService:
             unpushed=self._git.ahead(workspace, project.default_branch),
         )
 
-    def file(self, project_name: str, path: str) -> ContextDoc:
-        project = self._project(project_name)
+    def file(self, project_name: str, path: str, repo: str | None = None) -> ContextDoc:
+        project = self._project(project_name, repo)
         content = self._git.show_file(Path(project.workspace), self._ref(project), path)
         if content is None:
             raise NotFound("file_not_found", f"{path} is not on {project.default_branch}")
         return ContextDoc(path=path, content=content)
 
-    def history(self, project_name: str, path: str) -> list[ContextVersion]:
-        project = self._project(project_name)
+    def history(self, project_name: str, path: str, repo: str | None = None) -> list[ContextVersion]:
+        project = self._project(project_name, repo)
         try:
             versions = self._git.file_versions(
                 Path(project.workspace), path, HISTORY_LIMIT, self._ref(project)
@@ -149,8 +160,8 @@ class ArchitectureService:
             raise ExternalError("git_failed", "history unavailable") from e
         return [ContextVersion(version=v.version, saved_at=v.saved_at, message=v.message) for v in versions]
 
-    def diff(self, project_name: str, path: str, version: str) -> ContextDiff:
-        project = self._project(project_name)
+    def diff(self, project_name: str, path: str, version: str, repo: str | None = None) -> ContextDiff:
+        project = self._project(project_name, repo)
         try:
             diff = self._git.file_diff(Path(project.workspace), version, path)
         except GitError as e:
@@ -194,8 +205,14 @@ class ArchitectureService:
     def _ref(self, project: Project) -> str:
         return f"origin/{project.default_branch}"
 
-    def _project(self, name: str) -> Project:
+    def _project(self, name: str, repo: str | None = None) -> Project:
+        """The project, or with `repo` the project as seen from that repo: its name, URL, workspace and
+        default branch (same id, so runs stay the project's)."""
         project = self._projects.get_by_name(name)
         if project is None:
             raise NotFound("project_not_found", f"project {name} not found")
-        return project
+        if repo is None or repo == project.name:
+            return project
+        found = self._repos.get(project, repo)
+        fields = ("name", "git_url", "host", "default_branch", "workspace")
+        return project.model_copy(update={f: getattr(found, f) for f in fields})

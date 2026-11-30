@@ -7,7 +7,7 @@ test("FT-1.28 settings page checks the seeded repo in light and dark with AA con
     await page.evaluate((m) => localStorage.setItem("limo-theme", m), mode);
     await page.reload();
     await page.getByRole("navigation", { name: "pages" }).getByRole("button", { name: "Settings" }).click();
-    const repo = page.getByRole("region", { name: "Repository · shop" });
+    const repo = page.getByRole("article", { name: "repo shop" });
     await repo.getByRole("button", { name: "Test connection" }).click();
     const checks = repo.getByRole("list", { name: "connection checks" });
     await expect(checks.getByRole("listitem")).toHaveCount(3);

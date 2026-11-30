@@ -17,6 +17,7 @@ from limo.incidents.models import Incident
 from limo.incidents.service import IncidentService
 from limo.projects.models import Project
 from limo.projects.repo import ProjectRepo
+from limo.projects.ticket_repos import ProjectRepos
 from limo.requirements.paths import plan_rel
 from limo.requirements.service import RequirementService
 from limo.runner.models import PollResult, StepResult
@@ -24,6 +25,7 @@ from limo.runner.repo import QueueRepo
 from limo.runner.shipping import ShippingService
 from limo.runner.tickets import TicketBoard, TicketState
 from limo.vcs.git import GitError
+from limo.vcs.views import PlanViews
 from limo.vcs.worktrees import TicketWorkspaces
 
 AgentName = Literal["plan", "build", "verify", "close"]
@@ -46,6 +48,8 @@ class RunnerDeps:
     queue: QueueRepo
     worktrees: TicketWorkspaces
     approvals: ApprovalService
+    views: PlanViews
+    repos: ProjectRepos
 
 
 class RunnerService:
@@ -68,6 +72,8 @@ class RunnerService:
         self._queue = deps.queue
         self._worktrees = deps.worktrees
         self._approvals = deps.approvals
+        self._views = deps.views
+        self._repos = deps.repos
         self._max_concurrent, self._max_active = limits
         self._lock = lock or threading.RLock()  # shared with architecture runs (one workspace checkout)
 
@@ -97,11 +103,12 @@ class RunnerService:
         if outcome is not None:
             return outcome
         queued = self._current_queue(project, states)
-        active = sum(1 for s in states if s.status in NEXT_AGENT)
+        busy = self._runs.active_tickets(project.id)
+        active = len({s.group for s in states if s.status in NEXT_AGENT or s.id in busy})
         held = set(self._inbox.held_tickets(project.id))
         held |= self._incidents.open_tickets(project.id)
-        states = [s for s in states if s.id not in held]
-        ready = [t for t in ready if t not in held and t in queued]
+        states = [s for s in states if s.id not in held and s.id not in busy]
+        ready = [t for t in ready if t not in held and t not in busy and t in queued]
         rerun = self._approvals.take_rerun(project, held)
         if rerun is not None:
             status = STAGE_INPUT[rerun.stage]
@@ -118,10 +125,23 @@ class RunnerService:
         return self._dispatch(project, data)
 
     def _dispatch(self, project: Project, data: RunIn) -> StepResult:
-        """Check out the ticket branch (fresh for a full rebuild) and start the stage run."""
+        """Check out the ticket branch (fresh for a full rebuild) and start the stage run; a plan of a
+        multi-repo project gets its view of every repo instead."""
         ticket = data.ticket or ""
-        self._start_branch(project, ticket, fresh=data.agent == "build" and full_rebuild(project, ticket))
+        if data.agent == "plan" and self._repos.multi(project):
+            self._prepare_view(project, ticket)
+        else:
+            self._start_branch(project, ticket, fresh=data.agent == "build" and full_rebuild(project, ticket))
         return StepResult(run=self._runs.start(project.name, data), reason="started")
+
+    def _prepare_view(self, project: Project, ticket: str) -> None:
+        """The plan view; a ticket that already has a worktree catches up with its repo's default branch."""
+        try:
+            if self._worktrees.path(project, ticket).is_dir():
+                self._worktrees.catch_up(project, ticket)
+            self._views.prepare(project, ticket)
+        except GitError as e:
+            raise ExternalError("git_failed", "git command failed") from e
 
     def approve(self, project_name: str, ticket: str) -> StepResult:
         """Approve a held stage (ticket → its result status), then take a runner step."""
@@ -207,6 +227,9 @@ class RunnerService:
         if project is None:
             raise NotFound("project_not_found", f"project {project_name} not found")
         result = self._shipping.poll(project)
+        states, _ = self._board.read(Path(project.workspace), project.name)
+        done = {s.id for s in states if s.status == "done"}
+        self._shipping.release_auto_merge(project, {s.id for s in states if set(s.depends_on) <= done})
         self._incidents.collect_replies(project)
         return result
 
@@ -217,9 +240,11 @@ class RunnerService:
         return self._incidents.list(project)
 
     def _ship_pending(self, project: Project, states: list[TicketState]) -> bool:
+        done = {s.id for s in states if s.status == "done"}
         for state in states:
             if state.status == "review" and self._shipping.needs_ship(project.id, state.id):
-                self._shipping.ship(project, state.id)
+                waiting = bool(set(state.depends_on) - done)
+                self._shipping.ship(project, state.id, waiting=waiting)
                 return True
         return False
 
@@ -247,7 +272,8 @@ class RunnerService:
         if finished & queued:
             self._queue.remove(project.id, finished & queued)
         self._remove_worktrees(project, finished)
-        return queued - finished
+        parts = {s.id for s in states if s.part_of is not None and s.part_of in queued}
+        return (queued | parts) - finished
 
     def _remove_worktrees(self, project: Project, finished: set[str]) -> None:
         """A done or abandoned ticket's worktree is deleted; its branch stays."""

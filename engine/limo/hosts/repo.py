@@ -25,11 +25,13 @@ class MrRecord:
     state: str
     last_review_id: str
     needs_push: bool
+    auto_merge_pending: bool = False
 
 
 def _record(row: sqlite3.Row) -> MrRecord:
     data = dict(row)
     data["needs_push"] = bool(data["needs_push"])
+    data["auto_merge_pending"] = bool(data["auto_merge_pending"])
     return MrRecord(**data)
 
 
@@ -62,7 +64,7 @@ class MergeRequestRepo:
         try:
             rows = conn.execute(
                 "SELECT id, project_id, ticket, number, url, branch, state,"
-                " last_review_id, needs_push FROM merge_requests"
+                " last_review_id, needs_push, auto_merge_pending FROM merge_requests"
                 " WHERE project_id = ? AND state = 'open' ORDER BY id",
                 (project_id,),
             ).fetchall()
@@ -76,7 +78,8 @@ class MergeRequestRepo:
         try:
             rows = conn.execute(
                 "SELECT id, project_id, ticket, number, url, branch, state,"
-                " last_review_id, needs_push FROM merge_requests WHERE project_id = ? ORDER BY id",
+                " last_review_id, needs_push, auto_merge_pending FROM merge_requests"
+                " WHERE project_id = ? ORDER BY id",
                 (project_id,),
             ).fetchall()
         finally:
@@ -112,6 +115,14 @@ class MergeRequestRepo:
         conn = connect(self._db_path)
         try:
             conn.execute("UPDATE merge_requests SET needs_push = ? WHERE id = ?", (int(value), mr_id))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def set_auto_merge_pending(self, mr_id: int, value: bool) -> None:
+        conn = connect(self._db_path)
+        try:
+            conn.execute("UPDATE merge_requests SET auto_merge_pending = ? WHERE id = ?", (int(value), mr_id))
             conn.commit()
         finally:
             conn.close()

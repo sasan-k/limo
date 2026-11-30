@@ -127,3 +127,20 @@ test("No context/ yet points to the init buttons", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Architecture" }));
   expect(await screen.findByText(/No context\/ on main yet/)).toBeInTheDocument();
 });
+
+test("FT-30.10 a multi-repo project picks which repo's context/ to show", async () => {
+  const r = routes(overview());
+  r.current["/api/projects/shop/repos"] = [{ name: "shop" }, { name: "web" }];
+  r.current[`${BASE}?repo=web`] = overview({
+    files: [{ path: "context/stack.md", group: "snapshot", status: null }],
+  });
+  r.current[`${BASE}/file?${q("context/stack.md", { repo: "web" })}`] = {
+    path: "context/stack.md",
+    content: "# Web stack\n",
+  };
+  serveApi(r);
+  await openArchitecture();
+  expect(await screen.findByText("Shop index")).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Repo"), { target: { value: "web" } });
+  expect(await screen.findByText("Web stack")).toBeInTheDocument();
+});

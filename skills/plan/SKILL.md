@@ -25,6 +25,24 @@ Review (`work/reports/TKT-n-review-<k>.md` newer than the plan):
   Design contracts/data or the operation matrix → append `## Fix <k>` (template), set `run: fix-<k>`.
 - Otherwise → full revision as above, `run: all`. Unclear comment → question on the MR/PR, set `blocked`, stop.
 
+## Several repos (only when your task has a `repos:` line)
+You work in a view: `work/` and one folder per repo (`<repo>/…`: its default branch, or this ticket's branch
+when the ticket already has one). You may write only under `work/`.
+1. Pick the repo(s) the ticket changes from each `<repo>/context/INDEX.md` (in your task); then read that repo's
+   docs of Input 2–3 as `<repo>/context/…` and its code as `<repo>/…`.
+2. One repo → plan as usual with `repo: <name>` in the front matter. Every path in Context pack, Steps and
+   Doc updates is relative to that repo's root (no `<repo>/` prefix): Build works inside that repo only.
+3. Two or more repos → split, one part per repo (a part never spans repos):
+   - `fx next-ids work` for new TKT ids. In this ticket's `map.yaml`, this ticket stays the part for the repo
+     the others build on (usually the API); add one entry per other part: `- id: TKT-m`, `title`, `scope`,
+     `scenarios` (each scenario in exactly one part; `[]` is allowed for a part), `depends_on: [TKT-n]`
+     (its PR merges after this one), `part_of: TKT-n`. Then `fx map-check work` → OK.
+   - One plan per part (`work/plans/TKT-m.md`, each with its own `repo:`), all with the same
+     Design › contracts lines word for word: each part is verified alone against them.
+   - Finish (below) for every part; the parts build in parallel.
+4. New ADR record: `work/adr/<repo>/ADR-n.md` (next n: `list_files <repo>/context/adr`); the engine moves it into
+   the ticket's checkout of that repo.
+
 ## Tools (every result stays in your context for every later turn, so each extra turn re-sends it all)
 - Batch: decide what you need, then issue all independent reads, lists and searches in one turn. Aim for
   about 3 reading turns: requirement + routing, code files, the few signatures you still miss.

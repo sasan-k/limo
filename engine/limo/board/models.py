@@ -28,6 +28,8 @@ class BoardTicket(BaseModel):
     build_tries: int
     plan_tries: int
     mr: TicketMr | None = None
+    part_of: str = ""  # the ticket this one is a part of (Plan split it across repos); "" for none
+    repo: str | None = None  # the repo its plan names; None before a plan or without that line
 
 
 class Board(BaseModel):

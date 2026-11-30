@@ -28,6 +28,7 @@ function ticket(id: string, requirement: string, status: string): BoardTicket {
     depends_on: [],
     build_tries: 0,
     plan_tries: 0,
+    part_of: "",
   };
 }
 

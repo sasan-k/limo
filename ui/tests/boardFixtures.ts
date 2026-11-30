@@ -19,6 +19,7 @@ export function board(tkt1Status: string): Board {
         depends_on: [],
         build_tries: 0,
         plan_tries: 0,
+        part_of: "",
       },
       {
         id: "TKT-2",
@@ -30,6 +31,7 @@ export function board(tkt1Status: string): Board {
         depends_on: ["TKT-1"],
         build_tries: 0,
         plan_tries: 0,
+        part_of: "",
       },
     ],
   };

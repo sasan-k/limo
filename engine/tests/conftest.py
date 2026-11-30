@@ -14,6 +14,8 @@ from tests.fakes.llm import FakeLlm
 
 # Tests drive the Messages API fake unless a test picks the claude-cli backend (ADR-14).
 os.environ.setdefault("LIMO_AGENT_BACKEND", "api")
+# Tests expect one agent run at a time unless a test sets more (multi-repo parts build in parallel).
+os.environ.setdefault("LIMO_MAX_CONCURRENT_TICKETS", "1")
 # Tests expect one default model for every agent unless a test sets one.
 os.environ.setdefault("LIMO_AGENT_MODELS", "{}")
 

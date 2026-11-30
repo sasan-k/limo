@@ -49,7 +49,14 @@ class ShippingService:
         mr = self._mrs.open_for_ticket(project_id, ticket)
         return mr is None or mr.needs_push
 
-    def ship(self, project: Project, ticket: str) -> None:
+    def _host_project(self, project: Project, ticket: str) -> tuple[HostProject, str]:
+        """The ticket's repo on its host, and that repo's default branch (the MR/PR base)."""
+        repo = self._worktrees.repo(project, ticket)
+        return HostProject(project.name, repo.git_url, repo.host), repo.default_branch
+
+    def ship(self, project: Project, ticket: str, waiting: bool = False) -> None:
+        """Commit and push the ticket's branch and open its MR/PR on the ticket's repo. `waiting`: a
+        depends_on ticket is not done yet, so auto-merge is turned on later (release_auto_merge)."""
         branch = ticket_branch(ticket)
         title = self._board.titles(Path(project.workspace), project.name).get(ticket, "")
         subject = f"{ticket}: {title}" if title else ticket
@@ -62,27 +69,46 @@ class ShippingService:
         if mr is not None:
             self._mrs.set_needs_push(mr.id, False)
             return
-        host_project = HostProject(project.name, project.git_url, project.host)
+        host_project, base = self._host_project(project, ticket)
         try:
             ref = self._host.find_merge_request(host_project, branch)
-            if ref is not None:  # opened by an earlier ship that failed before recording it
-                self._mrs.add(NewMr(project.id, ticket, branch), ref)
-                return
-            ref = self._host.open_merge_request(host_project, branch, project.default_branch, subject)
+            if ref is None:
+                ref = self._host.open_merge_request(host_project, branch, base, subject)
+                opened = True
+            else:  # opened by an earlier ship that failed before recording it
+                opened = False
         except HostError as e:
             raise ExternalError("host_error", "repo host call failed") from e
         self._mrs.add(NewMr(project.id, ticket, branch), ref)
+        if not opened:
+            return
+        if waiting:
+            mr = self._mrs.open_for_ticket(project.id, ticket)
+            if mr is not None:
+                self._mrs.set_auto_merge_pending(mr.id, True)
+            return
+        self._auto_merge(host_project, ticket, ref.number)
+
+    def _auto_merge(self, host_project: HostProject, ticket: str, number: int) -> None:
         try:
-            self._host.enable_auto_merge(host_project, ref.number)
+            self._host.enable_auto_merge(host_project, number)
         except HostError:  # e.g. auto-merge off in the repo: the MR stays open for a human to merge
-            log.warning("auto-merge not enabled for %s MR %s", ticket, ref.number)
+            log.warning("auto-merge not enabled for %s MR %s", ticket, number)
+
+    def release_auto_merge(self, project: Project, unblocked: set[str]) -> None:
+        """Turn auto-merge on for MRs/PRs that waited on depends_on tickets which are now all done."""
+        for mr in self._mrs.open_for(project.id):
+            if mr.auto_merge_pending and mr.ticket in unblocked:
+                host_project, _ = self._host_project(project, mr.ticket)
+                self._auto_merge(host_project, mr.ticket, mr.number)
+                self._mrs.set_auto_merge_pending(mr.id, False)
 
     def poll(self, project: Project) -> PollResult:
         workspace = Path(project.workspace)
-        host_project = HostProject(project.name, project.git_url, project.host)
         merged: list[str] = []
         changes_requested: list[str] = []
         for mr in self._mrs.open_for(project.id):
+            host_project, _ = self._host_project(project, mr.ticket)
             try:
                 status = self._host.merge_request_status(host_project, mr.number)
             except HostError as e:

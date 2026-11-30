@@ -5,6 +5,7 @@ scenarios: [SC-<n>, …]
 scope: [<tags>]
 revision: <0 = first plan; n = after nth escalation>
 run: <all | fix-<k>>  # which steps Build runs; all = from clean code
+repo: <name>  # multi-repo projects only: the one repo this ticket changes
 read: [<every file read while planning, e.g. context/api.md, src/orders/OrderService.ts:10-60>]
 ---
 # TKT-<n>: <title>

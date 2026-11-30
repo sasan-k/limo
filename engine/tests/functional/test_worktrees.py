@@ -6,7 +6,8 @@ from fastapi.testclient import TestClient
 
 from limo.config import Settings
 from limo.executor.local import LocalExecutor
-from limo.projects.repo import ProjectRepo
+from limo.projects.repo import ProjectRepo, RepoRepo
+from limo.projects.ticket_repos import ProjectRepos
 from limo.vcs.git import GitOps
 from limo.vcs.worktrees import TicketWorkspaces
 from tests.builders import CART_PLAN, add_cart_project, set_status, ticket_dir, wait_run
@@ -24,7 +25,8 @@ def _step(client: TestClient) -> dict[str, Any]:
 
 
 def _worktrees(settings: Settings) -> TicketWorkspaces:
-    return TicketWorkspaces(GitOps(LocalExecutor(path_prefix=settings.scripts_dir), 60), settings.tickets_dir)
+    git = GitOps(LocalExecutor(path_prefix=settings.scripts_dir), 60)
+    return TicketWorkspaces(git, settings.tickets_dir, ProjectRepos(RepoRepo(settings.db_path)))
 
 
 def test_ft_20_1_ticket_stage_runs_in_its_own_worktree(

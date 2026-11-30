@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { FolderSearch, Lock, RefreshCw, Sparkles, Upload } from "lucide-react";
 import { useState } from "react";
 
-import { architectureUrl } from "@/api/architecture";
+import { useArchitectureUrl } from "@/api/architecture";
 import { postJson } from "@/api/client";
 import type { ArchitectureOverview } from "@/api/types";
 import { Notice } from "@/components/Notice";
@@ -13,14 +13,15 @@ type Mode = "init-existing" | "init-new" | "refresh";
 
 function useArchitectureActions(project: string) {
   const queryClient = useQueryClient();
+  const { url } = useArchitectureUrl(project);
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ["architecture"] });
   return {
     run: useMutation({
-      mutationFn: (body: { mode: Mode; stack?: string }) => postJson(architectureUrl(project, "runs"), body),
+      mutationFn: (body: { mode: Mode; stack?: string }) => postJson(url("runs"), body),
       onSuccess: refresh,
     }),
     push: useMutation({
-      mutationFn: () => postJson(architectureUrl(project, "push"), {}),
+      mutationFn: () => postJson(url("push"), {}),
       onSuccess: refresh,
     }),
   };
