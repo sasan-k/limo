@@ -49,4 +49,11 @@ You unblock tickets. You never write code, tests, plans, scenarios or ADRs. The 
 - A human reply that names an action is the decision: take it (`human-directed`, confidence `high`, the reply is the
   evidence); "retry plan"/"re-plan" → `replan` with the reply's reason as `fix`. Escalate only if it asks for
   something outside the allowed actions.
+- A human reply that asks to move the ticket on ("continue", "unblock", "move it to planned/build", "let the runner
+  pick it up") is `retry` of the next stage the ticket can run, never an escalation: the bundle's `plan:` line
+  says `none` → `retry` `plan`; a plan exists and nothing is built → `retry` `build`. You cannot set statuses;
+  a retry is how the ticket moves on. A ticket cannot skip plan: with no plan, "build" still means `retry` `plan`
+  (say so in the report).
+- An open question already marked `[answered]` in questions.md while the ticket is still blocked → `retry` the
+  stage that raised it (`raised by:`).
 - Keep the report under 30 lines; quote ≤ 5 lines per evidence item.

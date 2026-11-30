@@ -96,7 +96,14 @@ class ActionApplier:
             return False
         if not (_line(answer, 500) and _line(source, 500)):
             return False
-        return answer_anywhere(Path(ctx.project.workspace), question, str(answer), str(source))
+        workspace = Path(ctx.project.workspace)
+        if not answer_anywhere(workspace, question, str(answer), str(source)):
+            return False
+        # the stage that asked stopped the ticket as blocked: back to todo so plan runs again with the answer
+        states, _ = self._board.read(workspace, ctx.project.name)
+        if any(s.id == ctx.incident.ticket and s.status == "blocked" for s in states):
+            self._board.set_status(self._ref(ctx), "todo")
+        return True
 
     def _edit_ticket(self, ctx: ApplyContext, action: dict[str, Any]) -> bool:
         title = action.get("title")

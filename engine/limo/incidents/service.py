@@ -18,7 +18,7 @@ from limo.incidents.models import Incident, IncidentRow, IncidentStatus
 from limo.incidents.repo import Escalation, IncidentRepo
 from limo.projects.models import Project
 from limo.projects.repo import ProjectRepo
-from limo.requirements.paths import reports_dir
+from limo.requirements.paths import plan_rel, reports_dir
 from limo.requirements.questions import blocking_questions
 from limo.runner.models import StepResult
 from limo.runner.tickets import TicketBoard, TicketState
@@ -34,12 +34,17 @@ def _latest_line(latest: Run | None) -> str:
 
 
 def _report_lines(workspace: Path, ticket: str) -> list[str]:
-    """The latest report, digested: its result says what the stage achieved; the run line only says the
-    agent session did not crash."""
+    """Whether the ticket has a plan, and the latest report, digested: its result says what the stage
+    achieved; the run line only says the agent session did not crash."""
+    plan = plan_rel(ticket)
+    if (workspace / plan).is_file():
+        lines = [f"- plan: {plan}"]
+    else:
+        lines = [f"- plan: none ({plan} missing: never planned, so plan is the only stage that can run next)"]
     digest = latest_report(workspace, ticket)
     if digest is None:
-        return []
-    return [f"- latest report: {digest.path}", f"- report digest: {digest.text}"]
+        return lines
+    return [*lines, f"- latest report: {digest.path}", f"- report digest: {digest.text}"]
 
 
 def _host_project(project: Project) -> HostProject:

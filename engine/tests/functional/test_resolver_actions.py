@@ -74,6 +74,26 @@ def test_ft_19_1_answer_marks_question_answered(
     assert get_status(settings, "shop", "TKT-1") == "todo"
 
 
+def test_answer_unblocks_a_ticket_its_plan_blocked(
+    client: TestClient, tmp_path: Path, settings: Settings, llm: FakeLlm
+) -> None:
+    """Plan stopped TKT-1 as blocked on an open question; an answer action sends it back to todo, so plan
+    runs again with the answer, and the bundle says the ticket has no plan yet."""
+    add_cart_project(client, tmp_path)
+    write_workspace_file(settings, "shop", "work/requirements/RQ-1/questions.md", QUESTION)
+    set_status(settings, "shop", "TKT-1", "blocked")
+    (settings.workspaces_dir / "shop" / "work/plans/TKT-1.md").unlink()
+    llm.responder = resolver_responder(
+        settings.skills_dir,
+        _answer({"type": "answer", "question": "Q-3", "answer": "use EUR", "source": "human reply"}),
+    )
+    body = _flow(client)
+    assert body["reason"] == "resolved"
+    assert get_status(settings, "shop", "TKT-1") == "todo"
+    bundle = (settings.workspaces_dir / "shop" / "work/incidents/TKT-1-1.md").read_text()
+    assert "- plan: none (work/plans/TKT-1.md missing" in bundle
+
+
 def test_ft_19_2_edit_ticket_retitles(
     client: TestClient, tmp_path: Path, settings: Settings, llm: FakeLlm, host: FakeHost
 ) -> None:
