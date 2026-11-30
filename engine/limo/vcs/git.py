@@ -137,6 +137,16 @@ class GitOps:
             return False
         return self._git(workspace, "merge-base", "--is-ancestor", target, "HEAD").code != 0
 
+    def changed_tracked(self, workspace: Path) -> list[str]:
+        """Tracked files with uncommitted changes outside work/; untracked files (dependency links, new files
+        of a build in progress) do not count."""
+        result = self._git(
+            workspace, "status", "--porcelain", "--untracked-files=no", "--", ".", ":(exclude)work"
+        )
+        if result.code != 0:
+            raise GitError(result.stderr)
+        return [line[3:] for line in result.stdout.splitlines() if line.strip()]
+
     def has_tracked(self, workspace: Path, path: str) -> bool:
         return bool(self._git(workspace, "ls-files", "--", path).stdout.strip())
 

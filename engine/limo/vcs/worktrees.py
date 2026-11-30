@@ -65,12 +65,13 @@ class TicketWorkspaces:
             link.symlink_to(repo / WORK, target_is_directory=True)
 
     def catch_up(self, project: Project, ticket: str) -> bool:
-        """Merge the latest default branch into the ticket's branch when it is behind, no code change is
-        uncommitted and the merge is clean; else leave it as is. The work/ link hides tracked work/ files,
+        """Merge the latest default branch into the ticket's branch when it is behind, no tracked file has
+        uncommitted changes (untracked ones, like the dependency links, do not block it) and the merge is
+        clean; else leave it as is. The work/ link hides tracked work/ files,
         which git would see as deleted, so they are checked out for the merge and the link put back."""
         path = self.path(project, ticket)
         base = project.default_branch
-        if not path.is_dir() or not self._git.behind(path, base) or self._git.dirty_paths(path):
+        if not path.is_dir() or not self._git.behind(path, base) or self._git.changed_tracked(path):
             return False
         link = path / WORK
         if link.is_symlink():
