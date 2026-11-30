@@ -25,3 +25,6 @@ export type ContextFile = components["schemas"]["ContextFile"];
 export type ContextDoc = components["schemas"]["ContextDoc"];
 export type ContextVersion = components["schemas"]["ContextVersion"];
 export type ContextDiff = components["schemas"]["ContextDiff"];
+export type Approval = components["schemas"]["Approval"];
+export type ApprovalModeBody = components["schemas"]["ApprovalModeBody"];
+export type StepResult = components["schemas"]["StepResult"];

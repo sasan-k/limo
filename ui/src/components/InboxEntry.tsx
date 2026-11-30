@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { postJson } from "@/api/client";
 import type { InboxItem } from "@/api/types";
+import { ApprovalPanel } from "@/components/ApprovalPanel";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -56,7 +57,8 @@ function ContinueForm({ item }: { item: InboxItem }) {
   );
 }
 
-/** One inbox item: what waits (ticket, or a spec question of a requirement), the ask, and Continue (REQ-41). */
+/** One inbox item: what waits (ticket, or a spec question of a requirement), the ask, and Continue — or, awaiting
+ * approval, Approve/Reject (REQ-41, REQ-77). */
 export function InboxEntry({ item }: { item: InboxItem }) {
   const subject = item.kind === "question" ? `${item.question} of ${item.requirement}` : item.ticket;
   return (
@@ -82,7 +84,11 @@ export function InboxEntry({ item }: { item: InboxItem }) {
             Open issue
           </a>
         )}
-        <ContinueForm item={item} />
+        {item.kind === "approval" && item.ticket && item.stage && item.run_id ? (
+          <ApprovalPanel project={item.project} ticket={item.ticket} stage={item.stage} runId={item.run_id} />
+        ) : (
+          <ContinueForm item={item} />
+        )}
       </CardContent>
     </Card>
   );

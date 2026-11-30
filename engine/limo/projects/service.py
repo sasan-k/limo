@@ -3,9 +3,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
-from limo.common.errors import Conflict, ExternalError
+from limo.common.errors import Conflict, ExternalError, NotFound
 from limo.executor.ports import Executor, ExecutorError
-from limo.projects.models import Project, ProjectIn
+from limo.projects.models import ApprovalModeBody, Project, ProjectIn
 from limo.projects.repo import ProjectRepo
 
 
@@ -18,6 +18,18 @@ class ProjectService:
 
     def list(self) -> list[Project]:
         return self._repo.list_all()
+
+    def approval_mode(self, name: str) -> ApprovalModeBody:
+        project = self._repo.get_by_name(name)
+        if project is None:
+            raise NotFound("project_not_found", f"project {name} not found")
+        return ApprovalModeBody(approval_mode=project.approval_mode)
+
+    def set_approval_mode(self, name: str, body: ApprovalModeBody) -> ApprovalModeBody:
+        if self._repo.get_by_name(name) is None:
+            raise NotFound("project_not_found", f"project {name} not found")
+        self._repo.set_approval_mode(name, body.approval_mode)
+        return self.approval_mode(name)
 
     def add(self, data: ProjectIn) -> Project:
         if self._repo.get_by_name(data.name) is not None:

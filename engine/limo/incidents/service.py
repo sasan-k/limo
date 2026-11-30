@@ -14,7 +14,7 @@ from limo.incidents.actions import parse_action
 from limo.incidents.apply import ActionApplier, ApplyContext
 from limo.incidents.detect import trigger_for, write_bundle
 from limo.incidents.digest import forced_escalation, latest_report
-from limo.incidents.models import Incident, IncidentRow
+from limo.incidents.models import Incident, IncidentRow, IncidentStatus
 from limo.incidents.repo import Escalation, IncidentRepo
 from limo.projects.models import Project
 from limo.projects.repo import ProjectRepo
@@ -44,6 +44,19 @@ def _report_lines(workspace: Path, ticket: str) -> list[str]:
 
 def _host_project(project: Project) -> HostProject:
     return HostProject(name=project.name, git_url=project.git_url, kind=project.host)
+
+
+def _new_row(ticket: str, k: int, trigger: str, status: IncidentStatus, run_id: str | None) -> IncidentRow:
+    return IncidentRow(
+        id=uuid4().hex,
+        ticket=ticket,
+        k=k,
+        trigger=trigger,
+        status=status,
+        run_id=run_id,
+        resolver_run_id=None,
+        action=None,
+    )
 
 
 @dataclass(frozen=True)
@@ -234,25 +247,36 @@ class IncidentService:
         since = self._runs.last_plan_at(project.id, state.id)
         attempts = self._repo.resolver_count(project.id, state.id, since)
         stuck = attempts >= _RESOLVER_LIMIT
-        row = IncidentRow(
-            id=uuid4().hex,
-            ticket=state.id,
-            k=k,
-            trigger=trigger,
-            status="needs_human" if stuck else "open",
-            run_id=run_id,
-            resolver_run_id=None,
-            action=None,
-        )
+        row = _new_row(state.id, k, trigger, "needs_human" if stuck else "open", run_id)
         self._record(project, row)
         if stuck:
             summary, ask = forced_escalation(workspace, state.id, trigger, state.status, attempts)
-            try:
-                self._applier.escalate(ApplyContext(project, row), summary, ask)
-            except HostError as e:
-                raise ExternalError("host_error", "repo host call failed") from e
-            return StepResult(run=None, reason="needs_human")
+            return self._escalate(project, row, summary, ask)
         return self._start_resolver(project, row)
+
+    def _escalate(self, project: Project, row: IncidentRow, summary: str, ask: str) -> StepResult:
+        """Label + comment the ticket's issue with the ask; the ticket waits in the Inbox."""
+        try:
+            self._applier.escalate(ApplyContext(project, row), summary, ask)
+        except HostError as e:
+            raise ExternalError("host_error", "repo host call failed") from e
+        return StepResult(run=None, reason="needs_human")
+
+    def escalate_ticket(self, project: Project, ticket: str, run_id: str, summary: str) -> StepResult:
+        """Open a `limits` incident as needs_human and escalate it (a reject at the attempt limit)."""
+        k = self._repo.count_for(project.id, ticket) + 1
+        lines = [
+            f"# Incident {ticket} #{k}",
+            "- trigger: limits",
+            "- ticket status: awaiting_approval",
+            f"- held run: {run_id}",
+            f"- reject: {summary}",
+        ]
+        write_bundle(Path(project.workspace), ticket, k, lines)
+        row = _new_row(ticket, k, "limits", "needs_human", run_id)
+        self._record(project, row)
+        ask = f"{ticket} was rejected at its attempt limit. Retry the stage with a fix, replan, or abandon?"
+        return self._escalate(project, row, summary, ask)
 
     def _start_resolver(self, project: Project, row: IncidentRow) -> StepResult:
         run = self._runs.start(

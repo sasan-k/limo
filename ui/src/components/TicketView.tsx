@@ -9,6 +9,7 @@ import { QueueButton } from "@/components/QueueButton";
 import { RichText } from "@/components/RichText";
 import { RunMeta } from "@/components/RunMeta";
 import { StatusBadge } from "@/components/StatusBadge";
+import { TicketApproval } from "@/components/TicketApproval";
 import { TicketHold } from "@/components/TicketHold";
 import { TicketSpend } from "@/components/TicketSpend";
 import { Button } from "@/components/ui/button";
@@ -94,10 +95,22 @@ function RunRow({ run }: { run: Run }) {
   );
 }
 
-function Body({ project, detail }: { project: string; detail: TicketDetail }) {
+/** What the ticket waits on: a hold or escalation, or a stage result awaiting approval. */
+function Waits({ project, detail }: { project: string; detail: TicketDetail }) {
   return (
     <>
       <TicketHold project={project} ticket={detail.ticket.id} runs={detail.runs} />
+      {detail.ticket.status === "awaiting_approval" && (
+        <TicketApproval project={project} ticket={detail.ticket.id} />
+      )}
+    </>
+  );
+}
+
+function Body({ project, detail }: { project: string; detail: TicketDetail }) {
+  return (
+    <>
+      <Waits project={project} detail={detail} />
       <Facts ticket={detail.ticket} />
       <TicketSpend runs={detail.runs} />
       <section aria-label="scenarios" className="flex flex-col gap-2">

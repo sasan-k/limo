@@ -23,14 +23,14 @@ function Items() {
   );
 }
 
-/** Waiting for a human: escalations, budget holds and spec questions (REQ-41). */
+/** Waiting for a human: escalations, budget holds, spec questions and approvals (REQ-41, REQ-77). */
 export function InboxPage() {
   return (
     <>
       <PageHeader
         icon={PAGE_ICON.Inbox}
         title="Inbox"
-        description="Spec questions, escalations and budget holds waiting for your answer."
+        description="Spec questions, escalations, budget holds and stages awaiting approval."
       />
       <Items />
     </>

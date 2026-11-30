@@ -11,6 +11,7 @@ from limo.agents.build_windows import Window, progress_rel, window_passed, windo
 from limo.agents.cli_runner import CliRunner
 from limo.agents.context_pack import parse_context_pack, step_files
 from limo.agents.models import Run, RunIn, ToolCall
+from limo.agents.ports import StageGate
 from limo.agents.preload import Preload
 from limo.agents.repo import RunRepo
 from limo.agents.settings_repo import AgentSettingsRepo
@@ -61,6 +62,7 @@ class RunStores:
     cost: CostService
     budget: BudgetService
     inbox: InboxService
+    gate: StageGate
 
 
 @dataclass(frozen=True)
@@ -197,6 +199,8 @@ class RunService:
         if ok and hook is not None:
             error = hook(run)
             ok = error is None
+        if ok:
+            self._stores.gate.before_success(run)  # Manual mode may hold the ticket for approval
         self._stores.runs.finish(run.id, "succeeded" if ok else "failed", text, error)
 
     def _run(self, run: Run) -> None:

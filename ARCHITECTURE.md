@@ -94,6 +94,12 @@ stateDiagram-v2
     review --> todo: changes requested, re-plan
     todo --> abandoned: Close abandon
     planned --> abandoned: Close abandon
+    planned --> awaiting_approval: Manual mode, stage result held
+    built --> awaiting_approval: Manual mode
+    verified --> awaiting_approval: Manual mode
+    review --> awaiting_approval: Manual mode
+    awaiting_approval --> planned: approve (stage result) or reject (rerun stage with note)
+    awaiting_approval --> blocked: reject at attempt limit (limits incident)
     blocked --> [*]: human
     done --> [*]
     abandoned --> [*]
@@ -105,12 +111,13 @@ stateDiagram-v2
 flowchart LR
     subgraph APP["factory repo = the app (clone and run)"]
         AG[agents/&lt;name&gt;/prompt.md<br/>+ refs/ templates]
-        UI[ui/ — style guide context/ui.md · Radix Colors<br/>home dashboard · sidebar shell + total cost · project picker · runner switch<br/>agent cards in agent hues: working now · model picker · runs list (agent, ticket, result, cost) · one ticket board + ticket details · drag to queue for planning<br/>Plan: intake · RQ list · Create tickets · spec log<br/>Architecture: 3 run buttons · context/ docs · git history · run log<br/>prompt editor<br/>inbox: escalations · budgets · spec questions<br/>cost: per requirement · filters<br/>pipelines: per-ticket stage strip · node drawer]
+        UI[ui/ — style guide context/ui.md · Radix Colors<br/>home dashboard · sidebar shell + total cost · project picker · runner switch<br/>agent cards in agent hues: working now · model picker · runs list (agent, ticket, result, cost) · one ticket board + ticket details · drag to queue for planning<br/>Plan: intake · RQ list · Create tickets · spec log<br/>Architecture: 3 run buttons · context/ docs · git history · run log<br/>prompt editor<br/>inbox: escalations · budgets · spec questions · approvals (approve / reject with note)<br/>top bar: runner switch + Approval mode (Auto / Manual)<br/>cost: per requirement · filters<br/>pipelines: per-ticket stage strip · node drawer]
         subgraph ENG["engine/ (Python)"]
             RUN[Runner<br/>dispatch by ticket status · plans only queued tickets · active-ticket cap · stuck guard<br/>manual mode: approval after each stage<br/>writes ticket_events<br/>never starts spec/architecture]
             RQS[Requirements<br/>RQ-n status · Create tickets]
             ARS[Architecture<br/>3 run buttons · push context/<br/>docs · git history]
             RT[Agent runtime<br/>claude -p per run · or Messages API loop<br/>build of > 10 steps: one session per step window]
+            APR[Approvals<br/>ApprovalGate holds a stage result as awaiting_approval · approvals table<br/>approve → result status · reject → rerun stage with note · limit → escalate]
             MCP[Per-run MCP endpoint<br/>run token · allowlist]
             TOOLS[Tools per agent<br/>allowlist enforced]
             FX[fx<br/>checks · status flips]
@@ -126,6 +133,8 @@ flowchart LR
     ARS -->|commit + push context/ to default branch| WS
     UI -->|edit, versioned| AG
     RUN -->|stage run| RT
+    RT -->|run succeeded: Manual mode gate| APR
+    RUN -->|approve · reject · rerun| APR
     RUN -->|stuck: incident| RT
     RT -->|system = prompt.md| AG
     RT --> TOOLS

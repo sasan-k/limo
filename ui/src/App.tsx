@@ -4,6 +4,7 @@ import { useState, type ComponentType } from "react";
 
 import { useLiveEvents } from "@/api/events";
 import { ProjectProvider, useChosenProject } from "@/api/projects";
+import { ApprovalModeSwitch } from "@/components/ApprovalModeSwitch";
 import { RunnerSwitch } from "@/components/RunnerSwitch";
 import { Select } from "@/components/Select";
 import { Sidebar } from "@/components/Sidebar";
@@ -53,7 +54,10 @@ function TopBar({ page }: { page: PageName }) {
     <header className="bg-background/40 sticky top-0 z-[5] flex h-14 items-center justify-between gap-4 px-6 backdrop-blur">
       <div>{PROJECT_PAGES.includes(page) && <ProjectPicker />}</div>
       <div className="flex items-center gap-2">
-        <RunnerSwitch />
+        <div role="group" aria-label="Runner controls" className="flex items-center gap-2">
+          <RunnerSwitch />
+          <ApprovalModeSwitch />
+        </div>
         <ThemeToggle />
       </div>
     </header>

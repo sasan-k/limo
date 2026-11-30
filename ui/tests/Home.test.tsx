@@ -14,6 +14,7 @@ const PROJECT: Project = {
   default_branch: "main",
   workspace: "/w/shop",
   created_at: "2026-11-20T14:00:00+00:00",
+  approval_mode: "auto",
 };
 
 function ticket(id: string, requirement: string, status: string): BoardTicket {

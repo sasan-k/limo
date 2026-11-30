@@ -1,4 +1,5 @@
 import {
+  ClipboardCheck,
   Archive,
   Ban,
   Circle,
@@ -96,6 +97,7 @@ export const STATUS = {
     done: DONE,
     blocked: look("danger", OctagonAlert),
     abandoned: look("neutral", Archive),
+    awaiting_approval: look("warning", ClipboardCheck),
   } as Record<string, Look>,
   run: {
     queued: look("neutral", Clock),
@@ -118,6 +120,7 @@ export const STATUS = {
     question: look("warning", MessageCircleQuestion),
     escalation: look("danger", Hand),
     budget: look("warning", Wallet),
+    approval: look("info", ClipboardCheck),
   } satisfies Record<InboxItem["kind"], Look>,
   adr: {
     proposed: look("info", CircleDashed),

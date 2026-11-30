@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     run_timeout_s: float = 1800.0
     max_concurrent_tickets: int = 1  # agent runs at the same time (ADR-11)
     max_active_tickets: int = Field(default=1, ge=1)  # tickets planned, built or verified at the same time
+    approval_attempt_limit: int = 3  # Manual mode: a reject at this stage attempt escalates (ADR-20)
     anthropic_api_key: SecretStr | None = Field(
         default=None, validation_alias=AliasChoices("ANTHROPIC_API_KEY", "anthropic_api_key")
     )

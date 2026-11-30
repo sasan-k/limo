@@ -20,11 +20,13 @@ class InboxItem(BaseModel):
     ticket: str | None = None
     requirement: str | None = None
     question: str | None = None
-    kind: Literal["budget", "escalation", "question"]
+    kind: Literal["budget", "escalation", "question", "approval"]
     reason: str
     detail: str | None = None
     created_at: str
     link: str | None = None
+    stage: Literal["plan", "build", "verify", "close"] | None = None
+    run_id: str | None = None
 
 
 class ContinueIn(BaseModel):

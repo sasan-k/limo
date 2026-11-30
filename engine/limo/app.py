@@ -10,10 +10,12 @@ from limo.agents.cli_runner import CliConfig, CliRunner
 from limo.agents.mcp import McpGateway
 from limo.agents.registry import AgentRegistry
 from limo.agents.repo import RunRepo
+from limo.agents.reports import RunReports
 from limo.agents.service import Backends, RunConfig, RunService, RunStores
 from limo.agents.settings_repo import AgentSettingsRepo
 from limo.agents.tools import ToolBox
 from limo.api.agents_routes import agents_router
+from limo.api.approvals_routes import approvals_router
 from limo.api.architecture_routes import architecture_router
 from limo.api.board_routes import board_router
 from limo.api.budget_routes import budget_router
@@ -30,6 +32,9 @@ from limo.api.requirements_routes import requirements_router
 from limo.api.runner_routes import runner_router
 from limo.api.runs_routes import runs_router
 from limo.api.switch_routes import switch_router
+from limo.approvals.gate import ApprovalGate
+from limo.approvals.repo import ApprovalRepo
+from limo.approvals.service import ApprovalService
 from limo.architecture.service import ArchitectureService
 from limo.board.service import BoardService
 from limo.budget.repo import BudgetRepo
@@ -136,6 +141,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             settings.command_timeout_s,
         ),
     )
+    approval_repo = ApprovalRepo(settings.db_path)
     runs = RunService(
         RunStores(
             RunRepo(settings.db_path),
@@ -144,6 +150,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             cost,
             budget,
             inbox,
+            ApprovalGate(approval_repo, ProjectRepo(settings.db_path), board),
         ),
         Backends(deps.llm, cli),
         tools,
@@ -167,6 +174,9 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
         RequirementRepo(settings.db_path), ProjectRepo(settings.db_path), runs, board, events
     )
     applier = ActionApplier(board, host, IssueRepo(settings.db_path), incident_repo)
+    approvals = ApprovalService(
+        approval_repo, ProjectRepo(settings.db_path), board, settings.approval_attempt_limit
+    )
     runner = RunnerService(
         RunnerDeps(
             runs,
@@ -192,6 +202,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             requirements=requirements,
             queue=QueueRepo(settings.db_path),
             worktrees=worktrees,
+            approvals=approvals,
         ),
         (settings.max_concurrent_tickets, settings.max_active_tickets),
         workspace_lock,
@@ -231,7 +242,12 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
         prompts_router(PromptService(settings.skills_dir, git, PromptSaveRepo(settings.db_path), events))
     )
     app.include_router(events_router(events, settings.sse_heartbeat_s))
-    app.include_router(runs_router(runs))
+    app.include_router(
+        runs_router(
+            runs,
+            RunReports(RunRepo(settings.db_path), ProjectRepo(settings.db_path), settings.tickets_dir),
+        )
+    )
     app.include_router(cost_router(cost))
     app.include_router(runner_router(runner))
     app.include_router(switch_router(loop))
@@ -241,6 +257,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     app.include_router(inbox_router(runner))
     app.include_router(requirements_router(requirements))
     app.include_router(architecture_router(architecture))
+    app.include_router(approvals_router(approvals, runner))
     return app
 
 

@@ -6,6 +6,8 @@ from typing import Literal
 
 from limo.agents.models import RunIn
 from limo.agents.service import RunService
+from limo.approvals.models import STAGE_INPUT
+from limo.approvals.service import ApprovalService
 from limo.common.errors import ExternalError, NotFound, Unprocessable
 from limo.hosts.issue_repo import IssueRepo
 from limo.hosts.issues import IssueService
@@ -43,6 +45,7 @@ class RunnerDeps:
     requirements: RequirementService
     queue: QueueRepo
     worktrees: TicketWorkspaces
+    approvals: ApprovalService
 
 
 class RunnerService:
@@ -64,6 +67,7 @@ class RunnerService:
         self._requirements = deps.requirements
         self._queue = deps.queue
         self._worktrees = deps.worktrees
+        self._approvals = deps.approvals
         self._max_concurrent, self._max_active = limits
         self._lock = lock or threading.RLock()  # shared with architecture runs (one workspace checkout)
 
@@ -98,18 +102,44 @@ class RunnerService:
         held |= self._incidents.open_tickets(project.id)
         states = [s for s in states if s.id not in held]
         ready = [t for t in ready if t not in held and t in queued]
+        rerun = self._approvals.take_rerun(project, held)
+        if rerun is not None:
+            status = STAGE_INPUT[rerun.stage]
+            data = RunIn(agent=rerun.stage, ticket=rerun.ticket, ticket_status=status, note=rerun.note)
+            return self._dispatch(project, data)
         if self._ship_pending(project, states):
             return StepResult(run=None, reason="shipped")
         target = self._target(states, ready, active)
         if isinstance(target, str):
             return StepResult(run=None, reason=target)
         agent, ticket, ticket_status = target
-        self._start_branch(project, ticket, fresh=agent == "build" and full_rebuild(project, ticket))
         note = self._incidents.consume_note(project.id, ticket) if agent == "plan" else None
-        run = self._runs.start(
-            project.name, RunIn(agent=agent, ticket=ticket, ticket_status=ticket_status, note=note)
-        )
-        return StepResult(run=run, reason="started")
+        data = RunIn(agent=agent, ticket=ticket, ticket_status=ticket_status, note=note)
+        return self._dispatch(project, data)
+
+    def _dispatch(self, project: Project, data: RunIn) -> StepResult:
+        """Check out the ticket branch (fresh for a full rebuild) and start the stage run."""
+        ticket = data.ticket or ""
+        self._start_branch(project, ticket, fresh=data.agent == "build" and full_rebuild(project, ticket))
+        return StepResult(run=self._runs.start(project.name, data), reason="started")
+
+    def approve(self, project_name: str, ticket: str) -> StepResult:
+        """Approve a held stage (ticket → its result status), then take a runner step."""
+        with self._lock:
+            self._approvals.approve(project_name, ticket)
+            return self._step(project_name)
+
+    def reject(self, project_name: str, ticket: str, note: str) -> StepResult:
+        """Reject a held stage: rerun it with the note on the next step, or escalate at the attempt limit."""
+        with self._lock:
+            rejection = self._approvals.reject(project_name, ticket, note)
+            if not rejection.escalate:
+                return self._step(project_name)
+            a = rejection.approval
+            summary = (
+                f"{ticket} was rejected after {a.stage} attempt {a.attempt} (attempt limit reached): {note}"
+            )
+            return self._incidents.escalate_ticket(rejection.project, ticket, a.run_id, summary)
 
     def continue_hold(self, hold_id: str) -> StepResult:
         hold = self._inbox.take(hold_id)
@@ -118,6 +148,7 @@ class RunnerService:
     def inbox(self) -> list[InboxItem]:
         items = [InboxItem(**hold.model_dump(), link=None) for hold in self._inbox.list()]
         items += self._requirements.inbox_questions()
+        items += self._approval_items()
         for e in self._incidents.escalations():
             project = self._projects.get_by_name(e.project)
             issue = None
@@ -136,6 +167,22 @@ class RunnerService:
                 )
             )
         return sorted(items, key=lambda item: item.created_at)
+
+    def _approval_items(self) -> list[InboxItem]:
+        """One Inbox item per ticket awaiting approval; its id is the held run's id."""
+        return [
+            InboxItem(
+                id=a.run_id,
+                project=a.project,
+                ticket=a.ticket,
+                kind="approval",
+                reason=f"{a.stage} finished (attempt {a.attempt}); approve or reject",
+                created_at=a.created_at,
+                stage=a.stage,
+                run_id=a.run_id,
+            )
+            for a in self._approvals.pending_all()
+        ]
 
     def continue_item(self, item_id: str, response: str | None) -> StepResult:
         if self._requirements.is_question_item(item_id):

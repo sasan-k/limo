@@ -60,3 +60,8 @@ export function totalTokens(run: Run): number {
   const t = run.tokens;
   return t ? t.input + t.output + t.cache_read + t.cache_write : 0;
 }
+
+/** "awaiting_approval" → "awaiting approval" (ticket status for display). */
+export function statusLabel(status: string): string {
+  return status.split("_").join(" ");
+}

@@ -22,7 +22,7 @@ Exit code 0 = ok, 1 = check failed, 2 = usage/parse error.
 import json, os, re, sqlite3, sys
 from pathlib import Path
 
-STATUSES = {"todo", "planned", "built", "verified", "review", "done", "blocked", "abandoned"}
+STATUSES = {"todo", "planned", "built", "verified", "review", "done", "blocked", "abandoned", "awaiting_approval"}
 ADR_STATUSES = {"proposed", "accepted", "rejected"}
 KEYS = ["id", "title", "scope", "scenarios", "depends_on"]
 STATE_KEYS = ["status", "build_tries", "plan_tries"]
