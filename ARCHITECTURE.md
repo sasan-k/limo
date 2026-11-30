@@ -116,7 +116,7 @@ flowchart LR
             RUN[Runner<br/>dispatch by ticket status · plans only queued tickets · active-ticket cap · stuck guard<br/>manual mode: approval after each stage<br/>writes ticket_events<br/>never starts spec/architecture]
             RQS[Requirements<br/>RQ-n status · Create tickets]
             ARS[Architecture<br/>3 run buttons · push context/<br/>docs · git history]
-            RT[Agent runtime<br/>claude -p per run · or Messages API loop<br/>build of > 10 steps: one session per step window]
+            RT[Agent runtime<br/>claude -p per run · or Messages API loop<br/>build of > 10 steps: one session per step window<br/>plan starts with its standard docs preloaded · command output ≤ 4k chars]
             APR[Approvals<br/>ApprovalGate holds a stage result as awaiting_approval · approvals table<br/>approve → result status · reject → rerun stage with note · limit → escalate]
             AUD[Context audit — off by default<br/>switch: /api/context-audit · mise run audit:on/off<br/>transcript per run · report: context per turn, reads × turns re-sent, repeats]
             MCP[Per-run MCP endpoint<br/>run token · allowlist]
@@ -142,7 +142,7 @@ flowchart LR
     RT -->|system = prompt.md| AG
     RT --> TOOLS
     TOOLS --> FX
-    TOOLS -->|read/write, run tests| WT[(Ticket worktree per ticket:<br/>.factory/tickets/project/TKT-n<br/>branch limo/TKT-n · code)]
+    TOOLS -->|read/write, run tests| WT[(Ticket worktree per ticket:<br/>.factory/tickets/project/TKT-n<br/>branch limo/TKT-n · code<br/>default branch merged in before each stage)]
     WT -->|work/ link| WS[(Project workspace:<br/>cloned target repo on default branch<br/>context/ + shared work/)]
     RT -->|claude -p, user login| CC[Claude Code CLI]
     CC -->|tool calls| MCP

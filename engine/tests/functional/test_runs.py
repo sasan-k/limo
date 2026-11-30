@@ -20,7 +20,8 @@ def test_ft_2_1_run_gets_only_prompt_task_and_tools(client: TestClient, llm: Fak
     request = llm.requests[0]
     expected_system = (Settings(_env_file=None).skills_dir / "plan" / "SKILL.md").read_text()
     assert request.system == expected_system
-    assert request.messages[0] == {"role": "user", "content": "ticket=TKT-1"}
+    assert request.messages[0]["role"] == "user"
+    assert request.messages[0]["content"].splitlines()[0] == "ticket=TKT-1"  # then the plan's preloads
     names = [t["name"] for t in request.tools]
     assert names == ["read_file", "list_files", "grep", "read_ref", "write_file", "run_command"]
     dumped = json.dumps(dataclasses.asdict(request))

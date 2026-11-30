@@ -258,11 +258,14 @@ class RunnerService:
                 raise ExternalError("git_failed", "git command failed") from e
 
     def _start_branch(self, project: Project, ticket: str, fresh: bool = False) -> None:
-        """The ticket's own worktree (created on its first stage); `fresh` drops uncommitted code first."""
+        """The ticket's own worktree (created on its first stage); `fresh` drops uncommitted code first.
+        Every stage starts on the latest default branch when it merges cleanly: a re-plan or build on an old
+        branch reads stale code and conflicts at merge."""
         try:
             self._worktrees.ensure(project, ticket)
             if fresh:
                 self._worktrees.reset(project, ticket)
+            self._worktrees.catch_up(project, ticket)
         except GitError as e:
             raise ExternalError("git_failed", "git command failed") from e
 

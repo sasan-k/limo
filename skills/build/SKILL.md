@@ -18,7 +18,8 @@ Follow the plan exactly. You do not design, explore, or improve.
     file exists, you just cannot read it; never treat that part as the whole file
 - `context/INDEX.md` → **Commands** section only
 - Tools: issue independent reads, lists and searches together in one turn; read line ranges when you
-  know where to look. Every tool result stays in your context for every later turn.
+  know where to look. Every tool result stays in your context for every later turn. Long command output is
+  cut to its head and tail: narrow a command rather than rerun it whole.
 
 ## Output
 - Code and tests changed as the steps say. No commit.

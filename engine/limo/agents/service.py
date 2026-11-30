@@ -12,8 +12,9 @@ from limo.agents.build_windows import Window, progress_rel, window_passed, windo
 from limo.agents.cli_runner import CliRunner
 from limo.agents.context_pack import parse_context_pack, step_files
 from limo.agents.models import Run, RunIn, ToolCall
+from limo.agents.plan_context import plan_preloads
 from limo.agents.ports import StageGate
-from limo.agents.preload import Preload
+from limo.agents.preload import Preload, preload_task
 from limo.agents.repo import RunRepo
 from limo.agents.settings_repo import AgentSettingsRepo
 from limo.agents.spec_context import spec_preloads, spec_scope, spec_task
@@ -239,6 +240,10 @@ class RunService:
             progress = {progress_rel(run.ticket): None}
             readable = {**pack, **edited, **progress, plan: None, "context/INDEX.md": None}
             wins = windows(plan_text, self._config.build_window)
+        if run.agent == "plan" and run.ticket is not None:
+            preloads = plan_preloads(workspace, self._config.skills_dir / "plan", run.ticket)
+            self._record_preloads(run, preloads)
+            task = preload_task(task, preloads)
         if run.agent == "spec" and run.requirement is not None:
             scope = spec_scope(run.requirement)
             preloads = spec_preloads(workspace, run.requirement)

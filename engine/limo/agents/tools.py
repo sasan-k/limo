@@ -14,6 +14,10 @@ MAX_LINE = 200  # chars per grep match line; results stay in the agent's context
 MAX_WRITE = 1_000_000
 MAX_STDERR = 2_000
 MAX_FAILED_STDOUT = 3_000  # tail of stdout on failure: pytest, mypy and tsc print their findings there
+# a command's output stays in the context every later turn: keep its head (grep hits, file starts) and its
+# tail (test summaries) and say how to narrow it
+MAX_COMMAND_HEAD = 3_000
+MAX_COMMAND_TAIL = 1_000
 # Records for humans that no agent ever reads (decisions live as rules in the snapshot); writes are allowed.
 NEVER_READ = ("context/adr/",)
 
@@ -336,11 +340,22 @@ class ToolBox:
         if result.code != 0:
             text = f"command failed (exit {result.code}): {_failure_output(result.stdout, result.stderr)}"
             return ToolOutcome(text, "error", target)
-        return ToolOutcome(result.stdout, "ok", target)
+        return ToolOutcome(_capped(result.stdout), "ok", target)
 
     def _host_query(self, ctx: ToolContext, tool_input: dict[str, Any]) -> ToolOutcome:
         query = _str(tool_input, "query")
         return ToolOutcome("host_query is not available yet", "error", query)
+
+
+def _capped(out: str) -> str:
+    if len(out) <= MAX_COMMAND_HEAD + MAX_COMMAND_TAIL:
+        return out
+    cut = len(out) - MAX_COMMAND_HEAD - MAX_COMMAND_TAIL
+    note = (
+        f"\n… [{cut} chars cut: narrow the command (grep -m/-l, a path, sed -n 'a,bp'), or use read_file"
+        " with a line range]\n…"
+    )
+    return out[:MAX_COMMAND_HEAD] + note + out[-MAX_COMMAND_TAIL:]
 
 
 def _failure_output(stdout: str, stderr: str) -> str:

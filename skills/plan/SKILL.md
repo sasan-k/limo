@@ -8,6 +8,8 @@ argument-hint: TKT-n
 You are the only stage that designs. Build follows your plan literally and reads nothing else.
 
 ## Input (in this order, stop when you have enough)
+Already in your task (do not read them again): the context docs of 2 and `layout.md`, the ticket's
+`map.yaml`, `nfr.md`, `questions.md` and scenarios, and `templates/plan.md`.
 1. `fx tickets work` names this ticket's requirement RQ-n → `work/requirements/RQ-n/map.yaml` (this ticket),
    its scenarios in `work/requirements/RQ-n/scenarios/`, and the `nfr.md` rows its scope touches
 2. Always: `context/INDEX.md`, `code-rules.md`, `security.md`, `performance.md`, `testing.md`
@@ -22,8 +24,13 @@ Review (`work/reports/TKT-n-review-<k>.md` newer than the plan):
 - **Fix pass** if every comment can be met by editing files already in the Context pack, with no change to
   Design contracts/data or the operation matrix → append `## Fix <k>` (template), set `run: fix-<k>`.
 - Otherwise → full revision as above, `run: all`. Unclear comment → question on the MR/PR, set `blocked`, stop.
-- Tools: issue independent reads, lists and searches together in one turn; read line ranges when you
-  know where to look. Every tool result stays in your context for every later turn.
+
+## Tools (every result stays in your context for every later turn, so each extra turn re-sends it all)
+- Batch: decide what you need, then issue all independent reads, lists and searches in one turn. Aim for
+  about 3 reading turns: requirement + routing, code files, the few signatures you still miss.
+- Read line ranges when you know where to look; use the `grep` tool, not `run_command grep`.
+- The engine merges the latest default branch into your branch before each stage: never `git show <ref>:…`, `git diff` other refs or
+  `git log` to find newer code.
 
 ## Output
 `work/plans/TKT-n.md` from `templates/plan.md` (this skill dir).

@@ -71,6 +71,7 @@ def test_ft_2_11_missing_file_is_an_error(client: TestClient, llm: FakeLlm, tmp_
     assert result["is_error"] is True
     assert result["content"] == "file not found: src/nope.py"
     calls = client.get(f"/api/runs/{run['id']}/tool-calls").json()
+    calls = [c for c in calls if c["name"] != "preload"]  # plan runs log their preloads first
     assert calls[0]["status"] == "error"
 
 
@@ -214,6 +215,7 @@ def test_no_agent_reads_adr_records(
     assert results[1]["content"] == "context/data.md:2: - SQLite, plain SQL"
     assert results[2]["is_error"] is True
     calls = client.get(f"/api/runs/{run['id']}/tool-calls").json()
+    calls = [c for c in calls if c["name"] != "preload"]  # plan runs log their preloads first
     assert [c["status"] for c in calls] == ["rejected", "ok", "rejected"]
 
 
@@ -231,3 +233,17 @@ def test_project_copy_of_fx_runs_as_factory_fx(
     results = [r.messages[-1]["content"][0] for r in llm.requests[1:3]]
     assert [r["is_error"] for r in results] == [False, False]
     assert all(r["content"].startswith("TKT-1: status=") for r in results)
+
+
+def test_long_command_output_keeps_head_and_tail(client: TestClient, llm: FakeLlm, tmp_path: Path) -> None:
+    """A successful command's long output keeps its first 3,000 and last 1,000 chars and says how much was
+    cut and how to narrow it; it stays in the context every later turn."""
+    add_cart_project(client, tmp_path)
+    script = "print('HEAD' + 'x' * 9000); print('5 passed')"
+    llm.script = [tool_use("run_command", {"argv": ["python3", "-c", script]})]
+    start_and_wait(client, "build")
+    content = _first_tool_result(llm)["content"]
+    assert content.startswith("HEAD")
+    assert content.endswith("5 passed\n")
+    assert "chars cut: narrow the command" in content
+    assert len(content) < 4_200

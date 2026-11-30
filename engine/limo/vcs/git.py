@@ -129,6 +129,31 @@ class GitOps:
         if fetched.code != 0:
             raise GitError(fetched.stderr)
 
+    def behind(self, workspace: Path, base: str) -> bool:
+        """origin's `base` (fetched now) has commits the checked-out branch lacks."""
+        self.fetch(workspace)
+        target = f"origin/{base}"
+        if not self._has_ref(workspace, target):
+            return False
+        return self._git(workspace, "merge-base", "--is-ancestor", target, "HEAD").code != 0
+
+    def has_tracked(self, workspace: Path, path: str) -> bool:
+        return bool(self._git(workspace, "ls-files", "--", path).stdout.strip())
+
+    def restore(self, workspace: Path, path: str) -> None:
+        """Check `path` out again as committed (e.g. tracked files hidden behind a link)."""
+        restored = self._git(workspace, "checkout", "--", path)
+        if restored.code != 0:
+            raise GitError(restored.stderr)
+
+    def merge_clean(self, workspace: Path, base: str) -> bool:
+        """Merge origin's `base`; on a conflict abort it and return False."""
+        merged = self._git(workspace, *IDENTITY, "merge", "--no-edit", f"origin/{base}")
+        if merged.code != 0:
+            self._git(workspace, "merge", "--abort")
+            return False
+        return True
+
     def ahead(self, workspace: Path, branch: str) -> int:
         """Local commits on `branch` not yet on origin."""
         result = self._git(workspace, "rev-list", "--count", f"origin/{branch}..{branch}")

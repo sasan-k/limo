@@ -160,3 +160,40 @@ def test_resumed_build_keeps_earlier_steps(
     assert _step(client)["run"]["agent"] == "build"
     assert (worktree / "src/cart.py").read_text() == "left by an earlier try\n"
     assert (worktree / "src/ahead.py").is_file()
+
+
+def _push_to_main(tmp_path: Path, files: dict[str, str]) -> None:
+    """Another ticket merged: commit `files` on origin's main."""
+    clone = tmp_path / f"other-{len(list(tmp_path.glob('other-*')))}"
+    subprocess.run(["git", "clone", "-q", str(tmp_path / "shop.git"), str(clone)], check=True)
+    for rel, text in files.items():
+        (clone / rel).parent.mkdir(parents=True, exist_ok=True)
+        (clone / rel).write_text(text)
+    _git(clone, "add", ".")
+    _git(clone, "-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qm", "other ticket")
+    _git(clone, "push", "-q", "origin", "main")
+
+
+def test_ticket_branch_catches_up_with_main_before_a_stage(
+    client: TestClient, settings: Settings, tmp_path: Path
+) -> None:
+    """A ticket branch made before other tickets merged is brought up to main when it merges cleanly,
+    work/ files included, and keeps its shared work/ link; a conflicting merge leaves the branch as it was."""
+    add_cart_project(client, tmp_path)
+    project = ProjectRepo(settings.db_path).get_by_name("shop")
+    assert project is not None
+    trees = _worktrees(settings)
+    tree = trees.ensure(project, "TKT-1")
+    _push_to_main(tmp_path, {"src/payment.py": "SECRET = 2\n", "work/plans/TKT-9.md": "other plan\n"})
+    assert trees.catch_up(project, "TKT-1")
+    assert (tree / "src/payment.py").read_text() == "SECRET = 2\n"
+    assert (tree / "work").is_symlink()
+    assert not trees.catch_up(project, "TKT-1")  # up to date
+    (tree / "src/cart.py").write_text("mine\n")
+    _git(tree, "-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qam", "ticket work")
+    _push_to_main(tmp_path, {"src/cart.py": "theirs\n"})
+    head = _git(tree, "rev-parse", "HEAD")
+    assert not trees.catch_up(project, "TKT-1")
+    assert _git(tree, "rev-parse", "HEAD") == head
+    assert (tree / "src/cart.py").read_text() == "mine\n"
+    assert (tree / "work").is_symlink()

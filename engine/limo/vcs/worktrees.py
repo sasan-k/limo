@@ -64,6 +64,26 @@ class TicketWorkspaces:
             (repo / WORK).mkdir(exist_ok=True)
             link.symlink_to(repo / WORK, target_is_directory=True)
 
+    def catch_up(self, project: Project, ticket: str) -> bool:
+        """Merge the latest default branch into the ticket's branch when it is behind, no code change is
+        uncommitted and the merge is clean; else leave it as is. The work/ link hides tracked work/ files,
+        which git would see as deleted, so they are checked out for the merge and the link put back."""
+        path = self.path(project, ticket)
+        base = project.default_branch
+        if not path.is_dir() or not self._git.behind(path, base) or self._git.dirty_paths(path):
+            return False
+        link = path / WORK
+        if link.is_symlink():
+            link.unlink()
+        try:
+            if self._git.has_tracked(path, WORK):
+                self._git.restore(path, WORK)
+            return self._git.merge_clean(path, base)
+        finally:
+            if link.is_dir() and not link.is_symlink():
+                shutil.rmtree(link)
+            link.symlink_to(Path(project.workspace) / WORK, target_is_directory=True)
+
     def reset(self, project: Project, ticket: str) -> None:
         """Drop the worktree's uncommitted code (left by earlier build tries) so a full rebuild starts from
         the branch; committed work, work/, ADR records and dependency links stay."""

@@ -73,10 +73,13 @@ class _Session:
     turns: dict[str, TurnPoint] = field(default_factory=dict)  # by message id, in order
     uses: dict[str, tuple[int, str, str]] = field(default_factory=dict)  # tool_use id: turn, tool, target
     results: list[tuple[str, int]] = field(default_factory=list)  # tool_use id, chars
+    output_tokens: int | None = None  # the CLI's final count; streamed per-message counts are partial
 
 
 def _target(raw: object) -> str:
     args = raw if isinstance(raw, dict) else {}
+    if isinstance(args.get("argv"), list):
+        return " ".join(str(a) for a in args["argv"])
     for key in _TARGET_KEYS:
         if isinstance(args.get(key), str):
             return str(args[key])
@@ -125,6 +128,8 @@ def _sessions(lines: Iterable[str]) -> list[_Session]:
         kind = event.get("type") if isinstance(event, dict) else None
         if kind == "limo.session":
             sessions.append(_Session(event))
+        elif sessions and kind == "result" and isinstance(event.get("usage"), dict):
+            sessions[-1].output_tokens = int(event["usage"].get("output_tokens") or 0)
         elif sessions and kind in ("assistant", "user") and isinstance(event.get("message"), dict):
             (_assistant if kind == "assistant" else _user)(sessions[-1], event["message"])
     return sessions
@@ -197,7 +202,10 @@ def analyse(run_id: str, lines: Iterable[str], top: int = 10) -> ContextReport:
     return ContextReport(
         run_id=run_id,
         sent_tokens=sum(t.context_tokens for t in turns),
-        output_tokens=sum(t.output_tokens for t in turns),
+        output_tokens=sum(
+            s.output_tokens if s.output_tokens is not None else sum(t.output_tokens for t in s.turns.values())
+            for s in sessions
+        ),
         sessions=summaries,
         top_reads=sorted(reads, key=lambda r: r.resent_tokens, reverse=True)[:top],
         repeats=_repeats(reads),
