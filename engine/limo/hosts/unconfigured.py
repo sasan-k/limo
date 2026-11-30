@@ -5,6 +5,9 @@ class UnconfiguredHost:
     def open_merge_request(self, project: HostProject, branch: str, base: str, title: str) -> MergeRequestRef:
         raise HostError("repo host adapter not configured")
 
+    def find_merge_request(self, project: HostProject, branch: str) -> MergeRequestRef | None:
+        raise HostError("repo host adapter not configured")
+
     def enable_auto_merge(self, project: HostProject, number: int) -> None:
         raise HostError("repo host adapter not configured")
 

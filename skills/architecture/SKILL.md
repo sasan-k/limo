@@ -1,7 +1,7 @@
 ---
 name: factory-architecture
-description: Factory stage 0. Create or refresh the context/ snapshot and ADRs of a project. Modes - init-existing, init-new, refresh, nfr <feature>.
-argument-hint: init-existing | init-new | refresh | nfr <feature>
+description: Factory stage 0. Create or refresh the context/ snapshot (and ADR records) of a project. Modes - init-existing, init-new, refresh. Runs only when a human starts it.
+argument-hint: init-existing | init-new | refresh
 ---
 # Architecture (stage 0)
 
@@ -10,35 +10,33 @@ Produce a small, accurate snapshot of the project in `context/` so planners star
   know where to look. Every tool result stays in your context for every later turn.
 
 ## Output (target project)
-`context/INDEX.md stack.md layout.md api.md code-rules.md security.md performance.md data.md testing.md glossary.md adr/INDEX.md adr/ADR-n.md`
+`context/INDEX.md stack.md layout.md api.md code-rules.md security.md performance.md data.md testing.md glossary.md adr/ADR-n.md`
++ `ui.md` (style guide) only when the project has a UI; it lists only tokens, icons and patterns the UI really uses.
 Templates: `templates/` in this skill dir. Read a template only when writing that file.
 
 ## Modes
 **init-existing** — codebase → snapshot
 1. Read manifests, build/CI config, top-level tree, entry points. Then 1–2 reference files per layer.
 2. Fill each template from evidence only. Every rule/pattern cites a real file (`ref:`).
-3. Existing conventions become `accepted` ADRs only if they are real decisions (protocol, persistence, messaging, auth, paradigm).
+3. Real decisions (protocol, persistence, messaging, auth, paradigm) → a rule line in their snapshot file + an `accepted` ADR record.
 4. code-rules.md: SOLID/DRY only as concrete rules seen in 2+ places; Quality gates = tools already configured
    (missing tool → `<none>` + question proposing one).
 
 **init-new** — inputs: requirements, NFRs, chosen stack (ask user if stack missing)
 1. Write the snapshot as intended structure. Mark not-yet-existing paths `(planned)`.
-2. Write ADRs for stack, protocol, persistence, paradigm, testing harness — status `accepted`.
+2. Stack, protocol, persistence, paradigm, testing harness → rule lines in the snapshot + `accepted` ADR records.
 
 **refresh** — fix drift
 1. For each context file, check its claims against the code (paths exist, refs valid, versions match).
 2. Fix wrong lines, add missing modules, delete stale lines. Edit as diffs, never rewrite whole files.
 3. Report: `fixed: <file>: <change>` lines only.
 
-**nfr <feature>** — `work/<feature>/nfr.md` rows with ADR `pending`
-1. One ADR per decision needed (may cover several NFRs). Status `accepted` if forced by constraint, else `proposed` + question in `work/<feature>/questions.md`.
-2. Set the ADR id in the nfr.md row. Add the L1 line to `adr/INDEX.md`.
-
 ## Rules
 - Evidence only. Unknown → `<unknown>` + a question in `context/questions.md`, never invent.
 - Each file ≤ 60 lines. Larger → split (e.g. `layout/<module>.md`) and link from INDEX.md routing table.
-- One fact, one file. Others link to it. Snapshot states *what*; ADR states *why*.
-- Point to code paths; never paste code except an ADR L3 pattern with no reference yet.
+- One fact, one file. Others link to it. The snapshot states every decision as a rule (*what*); agents read only that.
+- ADRs (`templates/adr.md`) are records for humans: no agent ever reads them, you included. Never link to them.
+- Point to code paths; never paste code except a short pattern in code-rules.md with no reference yet.
 - Scope tags: only those in INDEX.md. Add a tag there first if truly needed.
 - Read budget: grep/glob first; open files by line range; ≤ 30 files in init-existing.
 
@@ -46,4 +44,4 @@ Templates: `templates/` in this skill dir. Read a template only when writing tha
 - [ ] Every template placeholder filled or marked `<unknown>`
 - [ ] Every `ref:`/path exists (or marked `(planned)`)
 - [ ] INDEX.md commands run (init-existing/refresh: run build + test once)
-- [ ] Every ADR has an L1 line in adr/INDEX.md with matching status
+- [ ] Every ADR's decision is a rule line in a snapshot file

@@ -1,10 +1,10 @@
 # Code Rules
 <!-- Always read when writing or reviewing code. ≤ 60 lines. Each rule: one line, imperative, checkable. -->
-<!-- Link the ADR that justifies a rule instead of explaining it: (ADR-n). Principles are expressed as concrete rules. -->
+<!-- State rules only, no reasons. Principles are expressed as concrete rules. -->
 
 ## Paradigm
 - <e.g. OOP with constructor DI | functional core, imperative shell | …>
-- <e.g. domain logic is pure; side effects only in adapters> (ADR-n)
+- <e.g. domain logic is pure; side effects only in adapters>
 
 ## Structure (SOLID as project rules)
 - SRP: <e.g. handlers only map transport ↔ domain; no business logic> — ref: `<file>`

@@ -13,6 +13,13 @@ MAX_MATCHES = 50
 MAX_LINE = 200  # chars per grep match line; results stay in the agent's context every later turn
 MAX_WRITE = 1_000_000
 MAX_STDERR = 2_000
+MAX_FAILED_STDOUT = 3_000  # tail of stdout on failure: pytest, mypy and tsc print their findings there
+# a command's output stays in the context every later turn: keep its head (grep hits, file starts) and its
+# tail (test summaries) and say how to narrow it
+MAX_COMMAND_HEAD = 3_000
+MAX_COMMAND_TAIL = 1_000
+# Records for humans that no agent ever reads (decisions live as rules in the snapshot); writes are allowed.
+NEVER_READ = ("context/adr/",)
 
 
 def _tool(name: str, description: str, properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
@@ -26,7 +33,7 @@ _INT = {"type": "integer"}
 TOOL_SPECS: dict[str, dict[str, Any]] = {
     "read_file": _tool(
         "read_file",
-        "Read a text file in the workspace.",
+        "Read a text file in the workspace. A partial read starts with a `[path: lines a-b of n]` line.",
         {"path": _STR, "start_line": _INT, "end_line": _INT},
         ["path"],
     ),
@@ -53,6 +60,47 @@ TOOL_SPECS: dict[str, dict[str, Any]] = {
 }
 
 
+PYTHONS = frozenset({"python", "python3"})
+
+
+def factory_fx(argv: list[str]) -> list[str]:
+    """A project's own copy of fx (`scripts/fx.py`, `python3 scripts/fx.py`, ...) runs as the factory's `fx`:
+    the copy may be from an older factory and not know the current work/ layout."""
+    start = 1 if argv and argv[0] in PYTHONS else 0
+    if len(argv) > start and argv[start] != "fx" and Path(argv[start]).name in ("fx", "fx.py"):
+        return ["fx", *argv[start + 1 :]]
+    return argv
+
+
+@dataclass(frozen=True)
+class AccessScope:
+    """Paths (workspace-relative; a trailing `/` means the whole directory) an agent may read and write,
+    and the commands it may run. Enforced by the tools, not just asked for in the prompt."""
+
+    read: tuple[str, ...] | None  # None: the whole workspace
+    write: tuple[str, ...]
+    commands: tuple[str, ...] | None  # None: any command
+
+    def can_read(self, rel: str) -> bool:
+        return self.read is None or _under(rel, self.read)
+
+    def can_write(self, rel: str) -> bool:
+        return _under(rel, self.write)
+
+    def can_run(self, command: str) -> bool:
+        return self.commands is None or command in self.commands
+
+    def can_list(self, rel: str) -> bool:
+        """A readable dir, or a parent of one (so the agent can find its way down)."""
+        if self.can_read(rel):
+            return True
+        return any(p.startswith(f"{rel.rstrip('/')}/") for p in self.read or () if rel != ".")
+
+
+def _under(rel: str, prefixes: tuple[str, ...]) -> bool:
+    return any(rel == p.rstrip("/") or (p.endswith("/") and rel.startswith(p)) for p in prefixes)
+
+
 @dataclass(frozen=True)
 class ToolContext:
     agent: str
@@ -60,6 +108,7 @@ class ToolContext:
     agent_dir: Path
     readable: dict[str, tuple[int, int] | None] | None
     env: dict[str, str]
+    scope: AccessScope | None = None
 
 
 @dataclass(frozen=True)
@@ -67,6 +116,12 @@ class ToolOutcome:
     text: str
     status: Literal["ok", "error", "rejected"]
     target: str
+
+
+def _never_read(rel: str) -> ToolOutcome | None:
+    if _under(rel, NEVER_READ):
+        return ToolOutcome(f"read not allowed: {rel} (ADRs are records for humans)", "rejected", rel)
+    return None
 
 
 class _InvalidInput(Exception):
@@ -87,6 +142,17 @@ def _opt_str(tool_input: dict[str, Any], key: str, default: str) -> str:
     return value
 
 
+def _read_span(tool_input: dict[str, Any], pack: tuple[int, int] | None, total: int) -> tuple[int, int]:
+    """The asked lines, kept inside the context pack's range (the whole range if they miss it)."""
+    start = max(_opt_int(tool_input, "start_line", 1), 1)
+    end = min(_opt_int(tool_input, "end_line", total), total)
+    if pack is not None:
+        start, end = max(start, pack[0]), min(end, pack[1], total)
+        if start > end:
+            start, end = pack[0], min(pack[1], total)
+    return start, end
+
+
 def _opt_int(tool_input: dict[str, Any], key: str, default: int) -> int:
     value = tool_input.get(key, default)
     if not isinstance(value, int) or isinstance(value, bool):
@@ -94,22 +160,59 @@ def _opt_int(tool_input: dict[str, Any], key: str, default: int) -> int:
     return value
 
 
+SHARED_WORK = "work"  # in a ticket worktree, a link to the project's shared work/ dir
+
+
+def _bases(root: Path) -> list[tuple[Path, str]]:
+    """Real dirs a path under `root` may resolve into, with the prefix it has under `root`: `root` itself
+    and, in a ticket worktree, the shared work/ dir its `work` link points to."""
+    bases = [(root.resolve(), "")]
+    link = root / SHARED_WORK
+    if link.is_symlink():
+        bases.append((link.resolve(), f"{SHARED_WORK}/"))
+    return bases
+
+
 def _confine(root: Path, rel: str) -> Path | None:
-    """Resolve `rel` under `root`; None when it escapes `root`."""
+    """Resolve `rel` under `root`; None when it escapes `root` (and a worktree's shared work/ dir)."""
     target = (root / rel).resolve()
-    return target if target.is_relative_to(root.resolve()) else None
+    return target if any(target.is_relative_to(base) for base, _ in _bases(root)) else None
 
 
 def _outside(rel: str, label: str) -> ToolOutcome:
     return ToolOutcome(f"path {label}: {rel}", "rejected", rel)
 
 
-def _grep_lines(file: Path, base: Path, regex: re.Pattern[str]) -> list[str]:
+def _rel(ctx: ToolContext, path: Path) -> str:
+    """Workspace-relative path of a resolved path (from `_confine`)."""
+    for base, prefix in reversed(_bases(ctx.workspace)):
+        if path.is_relative_to(base):
+            rel = path.relative_to(base).as_posix()
+            return f"{prefix}{rel}".rstrip("/") if prefix else rel or "."
+    raise ValueError(f"{path} is outside the workspace")
+
+
+def _out_of_scope(scope: AccessScope, rel: str, what: str) -> ToolOutcome:
+    allowed = scope.write if what == "write" else scope.read or ()
+    return ToolOutcome(f"{what} not allowed: {rel} (allowed: {', '.join(allowed)})", "rejected", rel)
+
+
+def _grep_name(ctx: ToolContext, file: Path) -> str | None:
+    """Workspace-relative name of a file grep may search; None for dirs, .git, hidden ADRs and links out."""
+    if not file.is_file():
+        return None
+    try:
+        name = _rel(ctx, file.resolve())
+    except ValueError:
+        return None
+    return None if ".git" in name.split("/") or _never_read(name) else name
+
+
+def _grep_lines(file: Path, name: str, regex: re.Pattern[str]) -> list[str]:
     try:
         lines = file.read_text().splitlines()
     except UnicodeDecodeError:
         return []
-    name = file.relative_to(base).as_posix()
     return [f"{name}:{n}: {line[:MAX_LINE]}" for n, line in enumerate(lines, 1) if regex.search(line)]
 
 
@@ -144,23 +247,30 @@ class ToolBox:
         path = _confine(ctx.workspace, rel)
         if path is None:
             return _outside(rel, "outside workspace")
+        if (hidden := _never_read(_rel(ctx, path))) is not None:
+            return hidden
         if ctx.readable is not None and rel not in ctx.readable:
             return ToolOutcome(f"not in context pack: {rel}", "rejected", rel)
+        if ctx.scope is not None and not ctx.scope.can_read(_rel(ctx, path)):
+            return _out_of_scope(ctx.scope, rel, "read")
         if not path.is_file():
             return ToolOutcome(f"file not found: {rel}", "error", rel)
         lines = path.read_text().splitlines(keepends=True)
         pack = ctx.readable.get(rel) if ctx.readable is not None else None
-        start, end = pack or (
-            _opt_int(tool_input, "start_line", 1),
-            _opt_int(tool_input, "end_line", len(lines)),
-        )
-        return ToolOutcome("".join(lines[start - 1 : end]), "ok", rel)
+        start, end = _read_span(tool_input, pack, len(lines))
+        text = "".join(lines[start - 1 : end])
+        if start > 1 or end < len(lines):
+            limit = f"; the context pack allows only lines {pack[0]}-{pack[1]}" if pack else ""
+            text = f"[{rel}: lines {start}-{end} of {len(lines)}{limit}]\n{text}"
+        return ToolOutcome(text, "ok", rel)
 
     def _list_files(self, ctx: ToolContext, tool_input: dict[str, Any]) -> ToolOutcome:
         rel = _str(tool_input, "path")
         path = _confine(ctx.workspace, rel)
         if path is None:
             return _outside(rel, "outside workspace")
+        if ctx.scope is not None and not ctx.scope.can_list(_rel(ctx, path)):
+            return _out_of_scope(ctx.scope, rel, "list")
         if not path.is_dir():
             return ToolOutcome(f"not a directory: {rel}", "error", rel)
         names = sorted(p.name + ("/" if p.is_dir() else "") for p in path.iterdir())
@@ -172,16 +282,20 @@ class ToolBox:
         root = _confine(ctx.workspace, rel)
         if root is None:
             return _outside(rel, "outside workspace")
+        if ctx.scope is not None and not ctx.scope.can_read(_rel(ctx, root)):
+            return _out_of_scope(ctx.scope, rel, "grep")
+        if (hidden := _never_read(_rel(ctx, root))) is not None:
+            return hidden
         try:
             regex = re.compile(pattern)
         except re.error as e:
             raise _InvalidInput(f"pattern is not a valid regex: {e}") from e
-        base = ctx.workspace.resolve()
         files = [root] if root.is_file() else sorted(root.rglob("*"))
         matches: list[str] = []
         for file in files:
-            if file.is_file() and ".git" not in file.relative_to(base).parts:
-                matches.extend(_grep_lines(file, base, regex))
+            name = _grep_name(ctx, file)
+            if name is not None:
+                matches.extend(_grep_lines(file, name, regex))
         shown = matches[:MAX_MATCHES]
         if len(matches) > MAX_MATCHES:
             shown.append(f"... {len(matches) - MAX_MATCHES} more matches; narrow the pattern or path")
@@ -202,6 +316,8 @@ class ToolBox:
         path = _confine(ctx.workspace, rel)
         if path is None:
             return _outside(rel, "outside workspace")
+        if ctx.scope is not None and not ctx.scope.can_write(_rel(ctx, path)):
+            return _out_of_scope(ctx.scope, rel, "write")
         if len(content) > MAX_WRITE:
             return ToolOutcome(f"content too large: {rel}", "error", rel)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -212,16 +328,41 @@ class ToolBox:
         argv = tool_input.get("argv")
         if not isinstance(argv, list) or not all(isinstance(a, str) for a in argv):
             raise _InvalidInput("argv required")
+        argv = factory_fx(argv)
         target = " ".join(argv)
+        if ctx.scope is not None and (not argv or not ctx.scope.can_run(argv[0])):
+            allowed = ", ".join(ctx.scope.commands or ())
+            return ToolOutcome(f"command not allowed: {target} (allowed: {allowed})", "rejected", target)
         try:
             result = self._executor.run(argv, ctx.workspace, self._timeout_s, env=ctx.env)
         except ExecutorError as e:
             return ToolOutcome(f"command failed: {e}", "error", target)
         if result.code != 0:
-            text = f"command failed (exit {result.code}): {result.stderr[:MAX_STDERR]}"
+            text = f"command failed (exit {result.code}): {_failure_output(result.stdout, result.stderr)}"
             return ToolOutcome(text, "error", target)
-        return ToolOutcome(result.stdout, "ok", target)
+        return ToolOutcome(_capped(result.stdout), "ok", target)
 
     def _host_query(self, ctx: ToolContext, tool_input: dict[str, Any]) -> ToolOutcome:
         query = _str(tool_input, "query")
         return ToolOutcome("host_query is not available yet", "error", query)
+
+
+def _capped(out: str) -> str:
+    if len(out) <= MAX_COMMAND_HEAD + MAX_COMMAND_TAIL:
+        return out
+    cut = len(out) - MAX_COMMAND_HEAD - MAX_COMMAND_TAIL
+    note = (
+        f"\n… [{cut} chars cut: narrow the command (grep -m/-l, a path, sed -n 'a,bp'), or use read_file"
+        " with a line range]\n…"
+    )
+    return out[:MAX_COMMAND_HEAD] + note + out[-MAX_COMMAND_TAIL:]
+
+
+def _failure_output(stdout: str, stderr: str) -> str:
+    """What a failed command said: the ends of stdout and stderr, where the findings and errors are."""
+    out, err = stdout.strip(), stderr.strip()
+    parts = [err[-MAX_STDERR:]] if err else []
+    if out:
+        cut = "…" if len(out) > MAX_FAILED_STDOUT else ""
+        parts.append(f"stdout:\n{cut}{out[-MAX_FAILED_STDOUT:]}")
+    return "\n".join(parts)

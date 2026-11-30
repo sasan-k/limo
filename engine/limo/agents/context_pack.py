@@ -3,6 +3,7 @@ import re
 # `path`, `path:10-20`, `path`:10-20, and several ranges `path:10-20,30-40` (inside or after the backticks)
 _ENTRY = re.compile(r"^- `([^`:]+)(?::([\d,\- ]+))?`(?::([\d,\- ]+))?")
 _RANGE = re.compile(r"(\d+)-(\d+)")
+_STEP_FILE = re.compile(r"^- file: `([^`:]+)`")
 
 
 def _span(ranges: str | None) -> tuple[int, int] | None:
@@ -31,3 +32,8 @@ def parse_context_pack(plan_text: str) -> dict[str, tuple[int, int] | None]:
         path, inside, after = match.groups()
         result[path] = _span(inside or after)
     return result
+
+
+def step_files(plan_text: str) -> set[str]:
+    """Paths a step creates or edits (`- file:` lines): always readable whole, whatever the pack's range."""
+    return {m.group(1) for line in plan_text.splitlines() if (m := _STEP_FILE.match(line))}

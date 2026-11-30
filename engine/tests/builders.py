@@ -12,8 +12,23 @@ from fastapi.testclient import TestClient
 from limo.config import Settings
 from tests.fakes.llm import FakeLlm, stage_responder
 
+CART_FEATURE = """Feature: Cart
+
+  @SC-1 @REQ-1
+  Scenario: Cart shows a total
+    Given a cart
+
+  @SC-2 @REQ-2
+  Scenario: Cart total includes tax
+    Given a cart
+
+  @SC-3 @REQ-3
+  Scenario: Cart can be emptied
+    Given a cart
+"""
+CART_REQS = "# RQ-1 — Cart\n- REQ-1 [F] total\n- REQ-2 [F] tax\n- REQ-3 [F] empty\n"
 CART_PLAN = "# TKT-1\n\n## Context pack\n- `src/cart.py` — cart logic\n\n## Steps\n"
-CART_MAP = """feature: cart
+CART_MAP = """requirement: RQ-1
 tickets:
   - id: TKT-1
     title: Cart shows a total
@@ -69,23 +84,39 @@ def make_skills_repo(root: Path) -> Path:
     return app / "skills"
 
 
-def add_cart_project(client: TestClient, root: Path, name: str = "shop") -> None:
-    """Add project `name` whose repo has src/cart.py, src/payment.py, CLAUDE.md, the feature cart map and the
-    TKT-1 and TKT-3 plans."""
+CART_TICKETS = ("TKT-1", "TKT-2", "TKT-3")
+
+
+def add_cart_project(
+    client: TestClient,
+    root: Path,
+    name: str = "shop",
+    extra: dict[str, str] | None = None,
+    queue: bool = True,
+) -> None:
+    """Add project `name` whose repo has src/cart.py, src/payment.py, CLAUDE.md, the feature cart map, the
+    TKT-1 and TKT-3 plans, and any `extra` files. With `queue`, TKT-1..3 are queued so the runner plans
+    them."""
     url = make_git_repo(
         root,
         name,
         {
+            **(extra or {}),
             "src/cart.py": "def total() -> int:\n    return 0\n",
             "src/payment.py": "SECRET = 1\n",
             "CLAUDE.md": "secret house rules\n",
-            "work/cart/map.yaml": CART_MAP,
-            "work/cart/plans/TKT-1.md": CART_PLAN,
-            "work/cart/plans/TKT-3.md": CART_PLAN,
+            "work/requirements/RQ-1/map.yaml": CART_MAP,
+            "work/requirements/RQ-1/reqs.md": CART_REQS,
+            "work/requirements/RQ-1/scenarios/cart.feature": CART_FEATURE,
+            "work/plans/TKT-1.md": CART_PLAN,
+            "work/plans/TKT-3.md": CART_PLAN,
         },
     )
     r = client.post("/api/projects", json={"name": name, "git_url": url, "host": "github"})
     assert r.status_code == 201
+    if queue:
+        for ticket in CART_TICKETS:
+            assert client.put(f"/api/projects/{name}/board/queue/{ticket}").status_code == 200
 
 
 def fx_env(settings: Settings, project: str) -> dict[str, str]:
@@ -98,7 +129,7 @@ def fx_env(settings: Settings, project: str) -> dict[str, str]:
 
 def set_status(settings: Settings, project: str, ticket: str, status: str, *extra: str) -> None:
     subprocess.run(
-        ["fx", "set", "work/cart", ticket, f"status={status}", *extra],
+        ["fx", "set", "work", ticket, f"status={status}", *extra],
         cwd=settings.workspaces_dir / project,
         env=fx_env(settings, project),
         check=True,
@@ -108,7 +139,7 @@ def set_status(settings: Settings, project: str, ticket: str, status: str, *extr
 
 def get_status(settings: Settings, project: str, ticket: str) -> str:
     out = subprocess.run(
-        ["fx", "status", "work/cart", ticket],
+        ["fx", "status", "work", ticket],
         cwd=settings.workspaces_dir / project,
         env=fx_env(settings, project),
         check=True,
@@ -116,6 +147,17 @@ def get_status(settings: Settings, project: str, ticket: str) -> str:
         text=True,
     ).stdout
     return out.split("status=", 1)[1].split()[0]
+
+
+def ticket_dir(settings: Settings, project: str, ticket: str) -> Path:
+    """The ticket's own worktree."""
+    return settings.tickets_dir / project / ticket
+
+
+def write_ticket_file(settings: Settings, project: str, ticket: str, rel: str, text: str) -> None:
+    path = ticket_dir(settings, project, ticket) / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
 
 
 def write_workspace_file(settings: Settings, project: str, rel: str, text: str) -> None:
@@ -138,8 +180,8 @@ def wait_run(client: TestClient, run_id: str) -> dict[str, Any]:
 def start_and_wait(
     client: TestClient, agent: str, ticket: str | None = "TKT-1", project: str = "shop"
 ) -> dict[str, Any]:
-    """POST a run for feature cart and wait for it to finish (see wait_run)."""
-    body = {"agent": agent, "feature": "cart", "ticket": ticket}
+    """POST a run and wait for it to finish (see wait_run)."""
+    body = {"agent": agent, "ticket": ticket}
     r = client.post(f"/api/projects/{project}/runs", json=body)
     assert r.status_code == 202
     return wait_run(client, r.json()["id"])
@@ -166,7 +208,7 @@ def drive_to_review(client: TestClient, llm: FakeLlm, settings: Settings, projec
     for _ in range(8):
         if get_status(settings, project, "TKT-1") == "review":
             return
-        r = client.post(f"/api/projects/{project}/features/cart/step")
+        r = client.post(f"/api/projects/{project}/step")
         assert r.status_code == 200
         run = r.json()["run"]
         if run is not None:

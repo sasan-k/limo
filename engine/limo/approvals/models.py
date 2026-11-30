@@ -14,7 +14,6 @@ STAGE_INPUT: dict[str, str] = {"plan": "todo", "build": "planned", "verify": "bu
 
 class Approval(BaseModel):
     run_id: str
-    feature: str
     ticket: str
     stage: Stage
     result_status: str

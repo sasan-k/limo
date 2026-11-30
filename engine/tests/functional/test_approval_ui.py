@@ -7,12 +7,12 @@ from limo.config import Settings
 from tests.builders import add_cart_project, get_status, wait_run, write_workspace_file
 from tests.fakes.llm import FakeLlm, final, stage_responder, tool_use
 
-BASE = "/api/projects/shop/features/cart/tickets/TKT-1"
+BASE = "/api/projects/shop/tickets/TKT-1"
 REPORT = "# TKT-1 build report\nresult: done\n"
 
 
 def step(client: TestClient) -> Any:
-    r = client.post("/api/projects/shop/features/cart/step")
+    r = client.post("/api/projects/shop/step")
     assert r.status_code == 200
     return r.json()
 
@@ -50,10 +50,12 @@ def test_ft_204_1_inbox_lists_the_ticket_awaiting_approval(
         {
             "id": build["id"],
             "project": "shop",
-            "feature": "cart",
             "ticket": "TKT-1",
+            "requirement": None,
+            "question": None,
             "kind": "approval",
             "reason": "build finished (attempt 1); approve or reject",
+            "detail": None,
             "created_at": items[0]["created_at"],
             "link": None,
             "stage": "build",
@@ -92,10 +94,10 @@ def test_ft_204_4_report_route_returns_the_run_report(
     """FT-204.4 The report route returns the text a build run wrote to its report file."""
     add_cart_project(client, tmp_path)
     llm.script = [
-        tool_use("write_file", {"path": "work/cart/reports/TKT-1-build-r0-1.md", "content": REPORT}),
+        tool_use("write_file", {"path": "work/reports/TKT-1-build-r0-1.md", "content": REPORT}),
         final(),
     ]
-    r = client.post("/api/projects/shop/runs", json={"agent": "build", "feature": "cart", "ticket": "TKT-1"})
+    r = client.post("/api/projects/shop/runs", json={"agent": "build", "ticket": "TKT-1"})
     assert r.status_code == 202
     assert wait_run(client, r.json()["id"])["status"] == "succeeded"
     r = client.get(f"/api/runs/{r.json()['id']}/report")
@@ -108,7 +110,7 @@ def test_ft_204_5_report_not_found(client: TestClient, llm: FakeLlm, tmp_path: P
     """FT-204.5 Unknown runs and runs without a report answer 404 with their error code."""
     add_cart_project(client, tmp_path)
     llm.script = [final()]
-    r = client.post("/api/projects/shop/runs", json={"agent": "plan", "feature": "cart", "ticket": "TKT-1"})
+    r = client.post("/api/projects/shop/runs", json={"agent": "plan", "ticket": "TKT-1"})
     assert r.status_code == 202
     plan = wait_run(client, r.json()["id"])
     assert plan["status"] == "succeeded"
@@ -125,9 +127,9 @@ def test_ft_204_6_file_older_than_the_run_is_not_its_report(
 ) -> None:
     """FT-204.6 A report file written before the run started is not that run's report."""
     add_cart_project(client, tmp_path)
-    write_workspace_file(settings, "shop", "work/cart/reports/TKT-1-build-r0-1.md", "old")
+    write_workspace_file(settings, "shop", "work/reports/TKT-1-build-r0-1.md", "old")
     llm.script = [final()]
-    r = client.post("/api/projects/shop/runs", json={"agent": "build", "feature": "cart", "ticket": "TKT-1"})
+    r = client.post("/api/projects/shop/runs", json={"agent": "build", "ticket": "TKT-1"})
     assert r.status_code == 202
     build = wait_run(client, r.json()["id"])
     assert build["status"] == "succeeded"

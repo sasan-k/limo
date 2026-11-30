@@ -32,3 +32,4 @@ class IncidentRow:
     reply: str | None = None
     human_input: bool = False
     last_comment_id: str | None = None
+    detail: str | None = None

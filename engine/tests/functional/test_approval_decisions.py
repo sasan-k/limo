@@ -11,11 +11,11 @@ from tests.builders import add_cart_project, get_status, set_status, wait_run
 from tests.fakes.host import FakeHost
 from tests.fakes.llm import FakeLlm, stage_responder
 
-BASE = "/api/projects/shop/features/cart/tickets"
+BASE = "/api/projects/shop/tickets"
 
 
 def step(client: TestClient) -> Any:
-    r = client.post("/api/projects/shop/features/cart/step")
+    r = client.post("/api/projects/shop/step")
     assert r.status_code == 200
     return r.json()
 
@@ -87,7 +87,7 @@ def test_ft_202_2_approve_a_held_review_ships(  # noqa: PLR0913
     assert r.status_code == 200
     assert r.json()["reason"] == "shipped"
     assert get_status(settings, "shop", "TKT-1") == "review"
-    assert ("open_merge_request", "limo/cart/TKT-1") in host.calls
+    assert ("open_merge_request", "limo/TKT-1") in host.calls
     error(approval(client), 404, "approval_not_found")
 
 
@@ -115,7 +115,7 @@ def test_ft_202_3_reject_reruns_the_stage_with_the_note(
     assert pending["attempt"] == 2
     inbox = [i for i in client.get("/api/inbox").json() if i["ticket"] == "TKT-1"]
     assert [(i["kind"], i["stage"]) for i in inbox] == [("approval", "build")]
-    assert client.get("/api/projects/shop/features/cart/incidents").json() == []
+    assert client.get("/api/projects/shop/incidents").json() == []
 
 
 @pytest.mark.parametrize("body", [{"note": ""}, {"note": "   "}, {}, {"note": "x", "extra": 1}])
@@ -164,7 +164,7 @@ def test_ft_202_5_reject_at_the_attempt_limit_escalates(  # noqa: PLR0913
     assert stepped["run"] is None or stepped["run"]["ticket"] != "TKT-1"
     assert get_status(settings, "shop", "TKT-1") == "awaiting_approval"
     assert any(i["ticket"] == "TKT-1" and i["kind"] == "escalation" for i in client.get("/api/inbox").json())
-    incidents = client.get("/api/projects/shop/features/cart/incidents").json()
+    incidents = client.get("/api/projects/shop/incidents").json()
     assert len(incidents) == 1
     assert incidents[0]["trigger"] == "limits"
     assert incidents[0]["status"] == "needs_human"
@@ -220,17 +220,16 @@ def test_ft_202_8_second_decision_after_a_reject_conflicts(
 def test_ft_202_9_decisions_validate_and_find_the_project(
     client: TestClient, settings: Settings, tmp_path: Path
 ) -> None:
-    """FT-202.9 Decisions return 404 for an unknown project and 422 for an invalid feature or ticket."""
+    """FT-202.9 Decisions return 404 for an unknown project and 422 for an invalid ticket."""
     add_cart_project(client, tmp_path)
-    error(client.post("/api/projects/nope/features/cart/tickets/TKT-1/approve"), 404, "project_not_found")
+    error(client.post("/api/projects/nope/tickets/TKT-1/approve"), 404, "project_not_found")
     error(
-        client.post("/api/projects/nope/features/cart/tickets/TKT-1/reject", json={"note": "x"}),
+        client.post("/api/projects/nope/tickets/TKT-1/reject", json={"note": "x"}),
         404,
         "project_not_found",
     )
     error(approve(client, "TKT-x"), 422, "validation_error")
     error(reject(client, "x", "TKT-x"), 422, "validation_error")
-    error(client.post("/api/projects/shop/features/Cart/tickets/TKT-1/approve"), 422, "validation_error")
 
 
 def test_ft_202_10_reject_note_is_limited_to_500_characters(

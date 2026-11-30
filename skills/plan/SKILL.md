@@ -1,36 +1,48 @@
 ---
 name: factory-plan
 description: Factory stage 2. For one ticket, write a complete implementation plan (design, quality, operation matrix, functional tests, context pack, steps, doc updates) that a light model can follow without exploring. Also revises a plan after escalation.
-argument-hint: <feature> TKT-n
+argument-hint: TKT-n
 ---
 # Plan (stage 2)
 
 You are the only stage that designs. Build follows your plan literally and reads nothing else.
 
 ## Input (in this order, stop when you have enough)
-1. `work/<feature>/map.yaml` (this ticket) + its scenarios in `work/<feature>/features/`
-2. Always: `context/INDEX.md`, `code-rules.md`, `security.md`, `performance.md`, `testing.md`, `adr/INDEX.md`
+Already in your task (do not read them again): the context docs of 2 and `layout.md`, the ticket's
+`map.yaml`, `nfr.md`, `questions.md` and scenarios, and `templates/plan.md`.
+1. `fx tickets work` names this ticket's requirement RQ-n → `work/requirements/RQ-n/map.yaml` (this ticket),
+   its scenarios in `work/requirements/RQ-n/scenarios/`, and the `nfr.md` rows its scope touches
+2. Always: `context/INDEX.md`, `code-rules.md`, `security.md`, `performance.md`, `testing.md`
 3. Context files the INDEX routing table names for this ticket's scope
-4. ADR L2 for every ADR whose scope matches; L3 only to apply its pattern or resolve a conflict
-5. Plans of `depends_on` tickets — Design section only
-6. Code: reference files from layout.md first; grep + line ranges; ≤ 15 code files
-Revision (plan exists): read latest `work/<feature>/reports/TKT-n-verify-*.md`; change only what it requires; `revision` +1.
-  Steps before the first changed step passed and are untouched → set `run: from-STEP-n` (n = first changed step); else `run: all`.
-Review (`work/<feature>/reports/TKT-n-review-<k>.md` newer than the plan):
+4. Plans of `depends_on` tickets — Design section only
+5. Code: reference files from layout.md first; grep + line ranges; ≤ 15 code files. Count them: past 15, stop
+   reading and plan from what you have; a file you only need for one signature is a grep, not a read.
+Revision (plan exists): read the latest `work/reports/TKT-n-verify-*.md` or `TKT-n-build-*.md`; change only what it
+  requires; `revision` +1; set `run: all` (the engine resets the worktree first, so Build never resumes on code a
+  failed try left half-done or out of order).
+Review (`work/reports/TKT-n-review-<k>.md` newer than the plan):
 - **Fix pass** if every comment can be met by editing files already in the Context pack, with no change to
   Design contracts/data or the operation matrix → append `## Fix <k>` (template), set `run: fix-<k>`.
 - Otherwise → full revision as above, `run: all`. Unclear comment → question on the MR/PR, set `blocked`, stop.
-- Tools: issue independent reads, lists and searches together in one turn; read line ranges when you
-  know where to look. Every tool result stays in your context for every later turn.
+
+## Tools (every result stays in your context for every later turn, so each extra turn re-sends it all)
+- Batch: decide what you need, then issue all independent reads, lists and searches in one turn. Aim for
+  about 3 reading turns: requirement + routing, code files, the few signatures you still miss.
+- Read line ranges when you know where to look; use the `grep` tool, not `run_command grep`.
+- The engine merges the latest default branch into your branch before each stage: never `git show <ref>:…`, `git diff` other refs or
+  `git log` to find newer code.
 
 ## Output
-`work/<feature>/plans/TKT-n.md` from `templates/plan.md` (this skill dir). Proposed ADRs → `context/adr/ADR-n.md` + L1 line.
+`work/plans/TKT-n.md` from `templates/plan.md` (this skill dir).
+New decision (pattern, lib, protocol, data ownership, or an `nfr.md` row it touches whose ADR column is `pending`):
+1. its *what* as a rule line in Doc updates for the snapshot file it belongs in — that is what agents follow;
+2. a record for humans: `context/adr/ADR-n.md` from `read_ref adr.md` (next n: `list_files context/adr`),
+   status `proposed`; set the id in the `nfr.md` row. Close accepts it. You cannot read ADRs; never try.
 
 ## Rules — design
-- Follow code-rules.md and accepted ADRs. Conflict → write a question, set ticket `blocked`, stop.
+- Follow the rules in `context/`. Conflict → write a question, set ticket `blocked`, stop.
 - Reuse first: grep shared paths for existing helpers before designing new code; record what you searched.
 - One responsibility per new class/module. No speculative abstractions or interfaces.
-- New decision (pattern, lib, protocol, data ownership) → ADR `proposed`. Otherwise no ADR.
 - Quality: answer every Security and Performance line; `n/a: <reason>` only if truly not applicable.
 
 ## Rules — tests
@@ -43,14 +55,18 @@ Review (`work/<feature>/reports/TKT-n-review-<k>.md` newer than the plan):
 ## Rules — steps
 - Context pack: every file a step edits or imitates (line ranges for imitated). Nothing else.
 - Ordered, one file/concern each; exact names, signatures, types; snippet only when non-obvious.
+- Every function and file a step writes stays within code-rules.md's size limits after the formatter runs;
+  plan a component with many parts as several small ones from the start.
 - Every step has `verify` with expected result. Tests before the code they test (`FAIL: <reason>`).
+- Each verify must pass with only steps ≤ n applied: a verify that starts the app or runs tests comes only after
+  the wiring step that makes it start (until then verify with `types`, naming the errors expected).
 - Wiring (routes, DI, registration, migrations) as explicit steps.
 - Doc updates: every snapshot change, as exact lines; `none` where nothing changes.
 - No prose beyond the template.
 
 ## Finish
-1. `fx trace-check work/<feature> TKT-n` → OK
-2. `fx set work/<feature> TKT-n status=planned` (revision: also `plan_tries=+1`; fix pass: `build_tries=0` instead)
+1. `fx trace-check work TKT-n` → OK
+2. `fx set work TKT-n status=planned` (revision: also `plan_tries=+1`; fix pass: `build_tries=0` instead)
 
 ## Done when
 - [ ] trace-check OK; every step uses only context-pack files

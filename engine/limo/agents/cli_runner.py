@@ -17,6 +17,10 @@ class CliConfig:
     cwd: Path
     config_dir: Path
     timeout_s: float
+    tool_timeout_s: float = 600.0  # one MCP tool call (run_command); the CLI's own default is far shorter
+
+
+_TOOL_MARGIN_S = 30.0
 
 
 class CliRunner:
@@ -47,6 +51,7 @@ class CliRunner:
                 cwd=self._config.cwd,
                 timeout_s=self._config.timeout_s,
                 max_budget_usd=budget_usd,
+                tool_timeout_s=self._config.tool_timeout_s + _TOOL_MARGIN_S,
             )
             return self._cli.run(request, on_event)
         finally:
@@ -60,6 +65,9 @@ class CliRunner:
             "type": "http",
             "url": f"{self._config.engine_url}/mcp/runs/{run_id}",
             "headers": {"Authorization": f"Bearer {token}"},
+            # without this the CLI gives up on a long run_command (a full test suite) long before the
+            # engine's own command timeout, and the agent sees only "The operation timed out."
+            "timeout": int((self._config.tool_timeout_s + _TOOL_MARGIN_S) * 1000),
         }
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w") as f:

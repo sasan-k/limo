@@ -12,7 +12,7 @@ from limo.executor.local import LocalExecutor
 from limo.llm.ports import LlmRequest, LlmResponse
 from tests.builders import add_cart_project, set_status, wait_run, write_workspace_file
 from tests.fakes.host import FakeHost
-from tests.fakes.llm import FakeLlm, blocking_build, final
+from tests.fakes.llm import FakeLlm, blocking_build, final, resolver_responder
 
 RUNNER = "/api/runner"
 
@@ -114,16 +114,37 @@ def test_ft_16_5_invalid_switch_bodies_are_rejected(client: TestClient) -> None:
     assert client.get(RUNNER).json() == {"enabled": False}
 
 
-def test_ft_16_6_a_broken_feature_does_not_stop_the_runner(
+def test_ft_16_6_a_broken_project_does_not_stop_the_runner(
     client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
 ) -> None:
-    """FT-16.6 a feature whose map is invalid is skipped; the cart feature still gets its plan run."""
+    """FT-16.6 a project whose map is invalid is skipped; project shop still gets its plan run."""
+    add_cart_project(client, tmp_path, name="aaa")
     add_cart_project(client, tmp_path)
     write_workspace_file(
-        settings, "shop", "work/aaa/map.yaml", "feature: aaa\ntickets:\n  - id: TKT-1\n    bogus: x\n"
+        settings, "aaa", "work/requirements/RQ-1/map.yaml", "tickets:\n  - id: TKT-1\n    bogus: x\n"
     )
     llm.responder = _slow
     client.put(RUNNER, json={"enabled": True})
     _until(lambda: _card(client, "plan")["last_run"] is not None)
-    assert _card(client, "plan")["feature"] == "cart"
+    assert _card(client, "plan")["project"] == "shop"
     client.put(RUNNER, json={"enabled": False})
+
+
+ESCALATE = '```json\n{"type": "escalate", "summary": "Tax rule unclear", "ask": "Include tax?"}\n```'
+
+
+def test_runner_off_still_applies_finished_resolver(settings: Settings, llm: FakeLlm, tmp_path: Path) -> None:
+    """With the runner off, a finished resolver run (e.g. started by inbox Continue) is still applied:
+    its escalation reaches the inbox without a step, and no other run starts."""
+    llm.responder = resolver_responder(settings.skills_dir, ESCALATE)
+    deps = Deps(LocalExecutor(path_prefix=settings.scripts_dir), llm, FakeHost())
+    with TestClient(create_app(settings, deps)) as client:
+        add_cart_project(client, tmp_path)
+        set_status(settings, "shop", "TKT-1", "blocked")
+        started = client.post("/api/projects/shop/step").json()
+        assert started["reason"] == "resolving"
+        wait_run(client, started["run"]["id"])
+        _until(lambda: any(i["kind"] == "escalation" for i in client.get("/api/inbox").json()))
+        assert client.get("/api/projects/shop/incidents").json()[0]["status"] == "needs_human"
+        assert all(c["state"] != "active" for c in client.get("/api/agent-cards").json())
+        assert _card(client, "plan")["last_run"] is None

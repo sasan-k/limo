@@ -41,7 +41,8 @@ class McpGateway:
     def open(self, run_id: str, ctx: ToolContext) -> str:
         token = secrets.token_urlsafe(32)
         with self._lock:
-            self._sessions[run_id] = _Session(token, ctx)
+            # a run may hold several sessions (build windows): its tool log keeps counting
+            self._sessions[run_id] = _Session(token, ctx, self._runs.last_tool_seq(run_id))
         return token
 
     def close(self, run_id: str) -> None:

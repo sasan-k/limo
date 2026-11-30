@@ -6,7 +6,7 @@
 | Action | One allowlisted resolver decision: retry, answer, edit-ticket, escalate | `ResolverAction` | Tool call |
 | Agent | A configured role: prompt + reference files + model + tool allowlist | `Agent` | Run |
 | Agent card | UI tile for one agent: model, state, current ticket, cost, last run | `AgentCard` | Board |
-| Agent state | idle (no run), active (a run in progress), stuck (its ticket has an open incident) | `AgentState` | Ticket status |
+| Agent state | idle (no run), active (a run in progress), stuck (its latest run got stuck: an open incident on that run) | `AgentState` | Ticket status |
 | Allowlist | Tool names an agent may call; anything else is rejected | `allowlist` | Action |
 | Attempt | Number of a run for the same ticket and stage (1, 2, …) | `attempt` | Tries |
 | Board | UI view of tickets grouped by ticket status, with dependencies | `Board` | Agent card |
@@ -31,7 +31,7 @@
 | Re-plan | Plan rewrites the plan (`revision` +1) | `replan` | Fix pass |
 | Reference file | A template a prompt links by relative path | `ref` | Prompt |
 | Repo host | GitLab or GitHub, behind the RepoHost port | `RepoHost` | Remote |
-| Requirement document | The map a ticket is listed in, `work/<name>/map.yaml` (header `feature:` or `requirement:`); its id is `<name>` (ADR-21) | `requirement` | Feature, Ticket |
+| Requirement document | One RQ-n: `work/requirements/RQ-n/` (request, REQs, scenarios, map.yaml); a ticket's `requirement` is its RQ-n; the board filters by it (ADR-21) | `requirement` | Ticket |
 | Resolver | Agent that runs only when a ticket is stuck | `resolver` | Runner |
 | Review report | `reports/TKT-n-review-<k>.md`: reviewer comments for Plan | `review_report` | Resolve report |
 | Run | One execution of one agent on one ticket (or feature) | `Run` | Ticket |

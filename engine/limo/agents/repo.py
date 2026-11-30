@@ -4,6 +4,25 @@ from pathlib import Path
 from limo.agents.models import Run, RunStatus, ToolCall
 from limo.store.db import connect
 
+_BY_REQUIREMENT = (
+    "SELECT r.id, p.name AS project, r.agent, r.requirement, r.ticket, r.status, r.model,"
+    " r.output, r.error, r.created_at, r.finished_at, r.args, r.ticket_status, r.note, r.attempt"
+    " FROM runs r JOIN projects p ON p.id = r.project_id"
+    " WHERE r.project_id = ? AND r.requirement = ? ORDER BY r.created_at DESC"
+)
+_BY_TICKET = (
+    "SELECT r.id, p.name AS project, r.agent, r.requirement, r.ticket, r.status, r.model,"
+    " r.output, r.error, r.created_at, r.finished_at, r.args, r.ticket_status, r.note, r.attempt"
+    " FROM runs r JOIN projects p ON p.id = r.project_id"
+    " WHERE r.project_id = ? AND r.ticket = ? ORDER BY r.created_at DESC"
+)
+_BY_AGENT = (
+    "SELECT r.id, p.name AS project, r.agent, r.requirement, r.ticket, r.status, r.model,"
+    " r.output, r.error, r.created_at, r.finished_at, r.args, r.ticket_status, r.note, r.attempt"
+    " FROM runs r JOIN projects p ON p.id = r.project_id"
+    " WHERE r.project_id = ? AND r.agent = ? ORDER BY r.created_at DESC LIMIT ?"
+)
+
 
 class RunRepo:
     def __init__(self, db_path: Path) -> None:
@@ -14,14 +33,14 @@ class RunRepo:
         try:
             conn.execute(
                 "INSERT INTO runs"
-                " (id, project_id, agent, feature, ticket, status, model, output, error,"
+                " (id, project_id, agent, requirement, ticket, status, model, output, error,"
                 " created_at, finished_at, args, ticket_status, note, attempt)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     run.id,
                     project_id,
                     run.agent,
-                    run.feature,
+                    run.requirement,
                     run.ticket,
                     run.status,
                     run.model,
@@ -43,7 +62,7 @@ class RunRepo:
         conn = connect(self._db_path)
         try:
             row = conn.execute(
-                "SELECT r.id, p.name AS project, r.agent, r.feature, r.ticket, r.status, r.model,"
+                "SELECT r.id, p.name AS project, r.agent, r.requirement, r.ticket, r.status, r.model,"
                 " r.output, r.error, r.created_at, r.finished_at, r.args, r.ticket_status, r.note,"
                 " r.attempt"
                 " FROM runs r JOIN projects p ON p.id = r.project_id WHERE r.id = ?",
@@ -53,33 +72,50 @@ class RunRepo:
             conn.close()
         return None if row is None else Run(**dict(row))
 
-    def latest(self, project_id: str, feature: str, agent: str, args: str | None) -> Run | None:
+    def latest_for_requirement(self, project_id: str, agent: str, requirement: str) -> Run | None:
         conn = connect(self._db_path)
         try:
             row = conn.execute(
-                "SELECT r.id, p.name AS project, r.agent, r.feature, r.ticket, r.status, r.model,"
+                "SELECT r.id, p.name AS project, r.agent, r.requirement, r.ticket, r.status, r.model,"
                 " r.output, r.error, r.created_at, r.finished_at, r.args, r.ticket_status, r.note,"
                 " r.attempt"
                 " FROM runs r JOIN projects p ON p.id = r.project_id"
-                " WHERE r.project_id = ? AND r.feature = ? AND r.agent = ? AND r.args IS ?"
+                " WHERE r.project_id = ? AND r.agent = ? AND r.requirement = ?"
                 " ORDER BY r.created_at DESC LIMIT 1",
-                (project_id, feature, agent, args),
+                (project_id, agent, requirement),
             ).fetchone()
         finally:
             conn.close()
         return None if row is None else Run(**dict(row))
 
-    def latest_for_ticket(self, project_id: str, feature: str, ticket: str) -> Run | None:
+    def for_requirement(self, project_id: str, requirement: str) -> list[Run]:
+        return self._newest_first(_BY_REQUIREMENT, project_id, requirement)
+
+    def for_ticket(self, project_id: str, ticket: str) -> list[Run]:
+        return self._newest_first(_BY_TICKET, project_id, ticket)
+
+    def for_agent(self, project_id: str, agent: str, limit: int) -> list[Run]:
+        return self._newest_first(_BY_AGENT, project_id, agent, limit)
+
+    def _newest_first(self, query: str, project_id: str, *values: str | int) -> list[Run]:
+        conn = connect(self._db_path)
+        try:
+            rows = conn.execute(query, (project_id, *values)).fetchall()
+        finally:
+            conn.close()
+        return [Run(**dict(row)) for row in rows]
+
+    def latest_for_ticket(self, project_id: str, ticket: str) -> Run | None:
         conn = connect(self._db_path)
         try:
             row = conn.execute(
-                "SELECT r.id, p.name AS project, r.agent, r.feature, r.ticket, r.status, r.model,"
+                "SELECT r.id, p.name AS project, r.agent, r.requirement, r.ticket, r.status, r.model,"
                 " r.output, r.error, r.created_at, r.finished_at, r.args, r.ticket_status, r.note,"
                 " r.attempt"
                 " FROM runs r JOIN projects p ON p.id = r.project_id"
-                " WHERE r.project_id = ? AND r.feature = ? AND r.ticket = ? AND r.agent != 'resolver'"
+                " WHERE r.project_id = ? AND r.ticket = ? AND r.agent != 'resolver'"
                 " ORDER BY r.created_at DESC LIMIT 1",
-                (project_id, feature, ticket),
+                (project_id, ticket),
             ).fetchone()
         finally:
             conn.close()
@@ -115,7 +151,9 @@ class RunRepo:
         conn = connect(self._db_path)
         try:
             conn.execute(
-                "UPDATE runs SET status = ?, output = ?, error = ?, finished_at = ?"
+                "UPDATE runs SET status = ?, output = ?, error = ?, finished_at = ?,"
+                " end_status = (SELECT t.status FROM tickets t JOIN projects p ON t.scope = p.name"
+                " WHERE p.id = runs.project_id AND t.id = runs.ticket)"
                 " WHERE id = ? AND status IN ('queued', 'running')",
                 (status, output, error, datetime.now(UTC).isoformat(), run_id),
             )
@@ -123,27 +161,28 @@ class RunRepo:
         finally:
             conn.close()
 
-    def count_attempts(self, project_id: str, feature: str, ticket: str | None, agent: str) -> int:
+    def count_attempts(self, project_id: str, requirement: str | None, ticket: str | None, agent: str) -> int:
         conn = connect(self._db_path)
         try:
             row = conn.execute(
                 "SELECT COUNT(*) FROM runs"
-                " WHERE project_id = ? AND feature = ? AND ticket IS ? AND agent = ?",
-                (project_id, feature, ticket, agent),
+                " WHERE project_id = ? AND requirement IS ? AND ticket IS ? AND agent = ?",
+                (project_id, requirement, ticket, agent),
             ).fetchone()
         finally:
             conn.close()
         return int(row[0])
 
-    def active_runs(self) -> list[tuple[str, str]]:
+    def active_runs(self) -> list[tuple[str, str, str | None]]:
+        """(run id, project id, ticket) of every queued or running run."""
         conn = connect(self._db_path)
         try:
             rows = conn.execute(
-                "SELECT id, project_id FROM runs WHERE status IN ('queued', 'running')"
+                "SELECT id, project_id, ticket FROM runs WHERE status IN ('queued', 'running')"
             ).fetchall()
         finally:
             conn.close()
-        return [(str(row["id"]), str(row["project_id"])) for row in rows]
+        return [(str(row["id"]), str(row["project_id"]), row["ticket"]) for row in rows]
 
     def interrupt(self, run_id: str) -> None:
         conn = connect(self._db_path)
@@ -156,6 +195,17 @@ class RunRepo:
             conn.commit()
         finally:
             conn.close()
+
+    def last_tool_seq(self, run_id: str) -> int:
+        """The run's highest tool-call number so far (0: none); a run's later sessions count on from it."""
+        conn = connect(self._db_path)
+        try:
+            row = conn.execute(
+                "SELECT COALESCE(MAX(seq), 0) FROM tool_calls WHERE run_id = ?", (run_id,)
+            ).fetchone()
+        finally:
+            conn.close()
+        return int(row[0])
 
     def add_tool_call(self, run_id: str, call: ToolCall) -> None:
         conn = connect(self._db_path)
@@ -181,12 +231,20 @@ class RunRepo:
         conn = connect(self._db_path)
         try:
             rows = conn.execute(
-                "SELECT seq, name, target, status, summary FROM tool_calls WHERE run_id = ? ORDER BY seq",
+                "SELECT seq, name, target, status, summary FROM tool_calls WHERE run_id = ? ORDER BY seq, id",
                 (run_id,),
             ).fetchall()
         finally:
             conn.close()
         return [ToolCall(**dict(row)) for row in rows]
+
+    def tool_call_count(self, run_id: str) -> int:
+        conn = connect(self._db_path)
+        try:
+            row = conn.execute("SELECT COUNT(*) FROM tool_calls WHERE run_id = ?", (run_id,)).fetchone()
+            return int(row[0])
+        finally:
+            conn.close()
 
     def active_count(self) -> int:
         conn = connect(self._db_path)

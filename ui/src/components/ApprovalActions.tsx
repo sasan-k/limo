@@ -5,7 +5,7 @@ import { postJson } from "@/api/client";
 import type { StepResult } from "@/api/types";
 import { Button } from "@/components/ui/button";
 
-type Target = { project: string; feature: string; ticket: string };
+type Target = { project: string; ticket: string };
 type Action = "approve" | "reject";
 type ButtonsProps = {
   busy: boolean;
@@ -15,9 +15,9 @@ type ButtonsProps = {
 };
 
 /** API path of one ticket. */
-function ticketPath({ project, feature, ticket }: Target): string {
+function ticketPath({ project, ticket }: Target): string {
   const p = encodeURIComponent;
-  return `/api/projects/${p(project)}/features/${p(feature)}/tickets/${p(ticket)}`;
+  return `/api/projects/${p(project)}/tickets/${p(ticket)}`;
 }
 
 /** Posts approve, or reject with the trimmed note; then refreshes inbox, board and approval. */
@@ -41,7 +41,7 @@ function NoteField({ note, onChange }: { note: string; onChange: (note: string) 
     <label className="flex flex-col gap-1">
       Note
       <textarea
-        className="rounded-md border border-border bg-background p-2"
+        className="border-border bg-background rounded-md border p-2"
         value={note}
         maxLength={500}
         onChange={(e) => onChange(e.target.value)}

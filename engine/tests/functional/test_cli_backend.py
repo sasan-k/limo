@@ -56,8 +56,9 @@ def _call(client: TestClient, seen: SeenRun, name: str, arguments: dict[str, Any
 def test_cli_run_is_an_isolated_claude_session(
     client: TestClient, llm: FakeLlm, cli: FakeCli, settings: Settings, tmp_path: Path
 ) -> None:
-    """A plan run starts one CLI session with the agent's prompt, the task, the budget left and a
-    private MCP config; the API is not used; billed tokens and cost are recorded."""
+    """A plan run starts one CLI session with the agent's prompt, the task (with the ticket's requirement
+    files, scenarios and the plan template preloaded), the budget left and a private MCP config; the API
+    is not used; billed tokens and cost are recorded."""
     add_cart_project(client, tmp_path)
     cli.result = CliResult(
         ok=True, text="planned", error=None, usage=LlmUsage(1000, 200, 300, 400), cost_micros=123_456
@@ -66,11 +67,17 @@ def test_cli_run_is_an_isolated_claude_session(
     assert llm.requests == []
     seen = cli.seen[0]
     assert seen.request.model == "claude-opus-5-5"
-    assert seen.request.task == "feature=cart ticket=TKT-1"
+    assert seen.request.task.startswith("ticket=TKT-1\n\nThese files are already loaded below")
+    assert '<file path="work/requirements/RQ-1/map.yaml">' in seen.request.task
+    assert '<file path="work/requirements/RQ-1/scenarios/cart.feature">' in seen.request.task
+    assert '<file path="templates/plan.md (read_ref)">' in seen.request.task
     assert seen.system_prompt == (settings.skills_dir / "plan" / "SKILL.md").read_text()
     assert seen.request.cwd == settings.agent_cwd
     assert seen.request.max_budget_usd == 5.0
     assert seen.mcp["mcpServers"]["limo"]["url"] == f"{settings.engine_url}/mcp/runs/{run['id']}"
+    tool_ms = int((settings.command_timeout_s + 30) * 1000)
+    assert seen.mcp["mcpServers"]["limo"]["timeout"] == tool_ms
+    assert seen.request.tool_timeout_s == settings.command_timeout_s + 30
     assert seen.auth.startswith("Bearer ") and len(seen.auth) > 30
     assert seen.mcp_file_mode == 0o600
     assert not seen.request.mcp_config_file.exists()
@@ -87,7 +94,7 @@ def test_mcp_endpoint_serves_only_the_allowlist_and_records_calls(
     and the allowlist, records every call, and rejects bad or expired tokens."""
     add_cart_project(client, tmp_path)
     cli.hold = True
-    r = client.post("/api/projects/shop/runs", json={"agent": "build", "feature": "cart", "ticket": "TKT-1"})
+    r = client.post("/api/projects/shop/runs", json={"agent": "build", "ticket": "TKT-1"})
     assert cli.started.wait(5)
     seen = cli.seen[0]
     init = _rpc(client, seen, "initialize", {"protocolVersion": "2025-11-25", "capabilities": {}})

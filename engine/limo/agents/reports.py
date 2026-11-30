@@ -5,6 +5,8 @@ from limo.agents.models import Run
 from limo.agents.repo import RunRepo
 from limo.common.errors import NotFound
 from limo.projects.repo import ProjectRepo
+from limo.requirements.paths import WORK
+from limo.vcs.worktrees import stage_workspace
 
 MAX_REPORT_BYTES = 256 * 1024
 REPORT_GLOBS: dict[str, str] = {
@@ -18,9 +20,10 @@ REPORT_GLOBS: dict[str, str] = {
 class RunReports:
     """Reads the report a plan/build/verify/close run wrote: newest match written since the run started."""
 
-    def __init__(self, runs: RunRepo, projects: ProjectRepo) -> None:
+    def __init__(self, runs: RunRepo, projects: ProjectRepo, tickets_root: Path | None) -> None:
         self._runs = runs
         self._projects = projects
+        self._tickets_root = tickets_root
 
     def read(self, run_id: str) -> str:
         run = self._runs.get(run_id)
@@ -37,7 +40,8 @@ class RunReports:
         project = self._projects.get_by_name(run.project)
         if pattern is None or run.ticket is None or project is None:
             return None
-        root = (Path(project.workspace) / "work" / run.feature).resolve()
+        workspace = stage_workspace(self._tickets_root, project, run.agent, run.ticket)
+        root = (workspace / WORK).resolve()
         since = datetime.fromisoformat(run.created_at).timestamp()
         found = [
             p

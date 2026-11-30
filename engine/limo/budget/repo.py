@@ -7,7 +7,6 @@ from limo.store.db import connect
 @dataclass(frozen=True)
 class BudgetKey:
     project_id: str
-    feature: str
     ticket: str
 
 
@@ -38,13 +37,12 @@ class BudgetRepo:
         finally:
             conn.close()
 
-    def overrides(self, project_id: str, feature: str, ticket: str) -> dict[str, int]:
+    def overrides(self, project_id: str, ticket: str) -> dict[str, int]:
         conn = connect(self._db_path)
         try:
             rows = conn.execute(
-                "SELECT agent, budget_micros FROM ticket_budgets"
-                " WHERE project_id = ? AND feature = ? AND ticket = ?",
-                (project_id, feature, ticket),
+                "SELECT agent, budget_micros FROM ticket_budgets WHERE project_id = ? AND ticket = ?",
+                (project_id, ticket),
             ).fetchall()
         finally:
             conn.close()
@@ -54,11 +52,11 @@ class BudgetRepo:
         conn = connect(self._db_path)
         try:
             conn.execute(
-                "INSERT INTO ticket_budgets (project_id, feature, ticket, agent, budget_micros)"
-                " VALUES (?, ?, ?, ?, ?)"
-                " ON CONFLICT(project_id, feature, ticket, agent)"
+                "INSERT INTO ticket_budgets (project_id, ticket, agent, budget_micros)"
+                " VALUES (?, ?, ?, ?)"
+                " ON CONFLICT(project_id, ticket, agent)"
                 " DO UPDATE SET budget_micros = excluded.budget_micros",
-                (key.project_id, key.feature, key.ticket, agent, micros),
+                (key.project_id, key.ticket, agent, micros),
             )
             conn.commit()
         finally:

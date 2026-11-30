@@ -1,5 +1,5 @@
-# One file per capability: features/<capability>.feature
-# Tags: every Scenario has exactly one @SC-<n> (unique within the feature, never reused)
+# One file per capability: scenarios/<capability>.feature
+# Tags: every Scenario has exactly one @SC-<n> (unique across the project, never reused)
 #       and one or more @REQ-<n>. Terms must come from context/glossary.md.
 # Given = state reached through production actions · When = one action · Then = externally observable
 # Concrete values only. One behavior per scenario. Use Scenario Outline + Examples for variations.

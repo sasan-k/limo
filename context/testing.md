@@ -18,7 +18,7 @@ categories: happy, validation, not-found, conflict, invalid-state, idempotency, 
 - idempotency: same command retried → single effect
 - boundary: min/max/empty values, pagination caps, size limits
 - external-failure: Claude API or repo host errors/timeouts → correct status, error shape, ticket routing
-(No auth categories: no auth in v1, ADR-7.)
+(No auth categories: no auth in v1.)
 
 ## Harness
 - engine: `engine/tests/functional/`; pytest; run one: `mise run test:engine -- -k ft_<t>_<k>`
@@ -32,11 +32,11 @@ categories: happy, validation, not-found, conflict, invalid-state, idempotency, 
 ## Fakes (external boundaries only)
 | External system | Fake | Location |
 |---|---|---|
-| local `claude -p` (ADR-14) | `FakeCli` (records request + MCP config; `hold`/`release` to call the run's MCP endpoint; `result`, `fail_with`); adapter contract test with `tests/fakes/fake_claude.py`; tests default to backend `api` (`conftest.py`) | `engine/tests/fakes/cli.py` |
+| local `claude -p` | `FakeCli` (records request + MCP config; `hold`/`release` to call the run's MCP endpoint; `result`, `fail_with`); adapter contract test with `tests/fakes/fake_claude.py`; tests default to backend `api` (`conftest.py`) | `engine/tests/fakes/cli.py` |
 | Claude Messages API | `FakeLlm` (script, repeat, fail_with; records requests; echoes request model), helpers `tool_use(…, usage=)`, `final`, `final_with(usage)` | `engine/tests/fakes/llm.py` |
 | GitLab / GitHub | `FakeHost` (MRs: approve, request_changes, merge via real git on the bare repo; issues: titles, status + extra labels, comments (`reply(n, body)` = human); fail_next; records calls) | `engine/tests/fakes/host.py` |
 | git remote | real local bare repo (not a fake) | per-test temp dir |
-| GitHub / GitLab HTTP (adapter contract) | respx routes + JSON fixtures, both hosts (ADR-12) | `engine/tests/contract/` |
+| GitHub / GitLab HTTP (adapter contract) | respx routes + JSON fixtures, both hosts | `engine/tests/contract/` |
 
 ## Test data
 - builders: `engine/tests/builders.py` — tiny target project (context/, work/, map.yaml) reused by tests

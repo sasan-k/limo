@@ -3,25 +3,14 @@ import { beforeEach, expect, test, vi } from "vitest";
 
 import type { Approval, Board, InboxItem } from "@/api/types";
 
+import { board, detail } from "./boardFixtures";
 import { renderApp, serveApi } from "./harness";
 
-const BASE = "/api/projects/shop/features/cart/tickets/TKT-1";
-const STATUSES = [
-  "todo",
-  "planned",
-  "built",
-  "verified",
-  "review",
-  "done",
-  "blocked",
-  "abandoned",
-  "awaiting_approval",
-];
+const BASE = "/api/projects/shop/tickets/TKT-1";
 
 const HELD: InboxItem = {
   id: "run-b1",
   project: "shop",
-  feature: "cart",
   ticket: "TKT-1",
   kind: "approval",
   reason: "build finished (attempt 1); approve or reject",
@@ -33,7 +22,6 @@ const HELD: InboxItem = {
 
 const VERIFY_HELD: Approval = {
   run_id: "run-v1",
-  feature: "cart",
   ticket: "TKT-1",
   stage: "verify",
   result_status: "verified",
@@ -41,34 +29,21 @@ const VERIFY_HELD: Approval = {
   attempt: 2,
 };
 
-function board(tkt1Status: string): Board {
+/** The board with TKT-1 in `status`; awaiting_approval is one of the statuses the engine reports. */
+function heldBoard(status: string): Board {
+  const b = board(status);
+  return { ...b, statuses: [...b.statuses, "awaiting_approval"] };
+}
+
+/** Board routes for TKT-1 in `status`, with its details. */
+function boardRoutes(status: string): Record<string, unknown> {
+  const d = detail();
   return {
-    project: "shop",
-    statuses: STATUSES,
-    requirements: ["cart"],
-    features: [
-      {
-        name: "cart",
-        tickets: [
-          {
-            id: "TKT-1",
-            title: "Cart shows a total",
-            status: tkt1Status,
-            depends_on: [],
-            build_tries: 0,
-            plan_tries: 0,
-          },
-          {
-            id: "TKT-2",
-            title: "Cart total includes tax",
-            status: "todo",
-            depends_on: ["TKT-1"],
-            build_tries: 0,
-            plan_tries: 0,
-          },
-        ],
-      },
-    ],
+    "/api/projects": [{ name: "shop" }],
+    "/api/runner": { enabled: false },
+    "/api/inbox": [],
+    "/api/projects/shop/board": heldBoard(status),
+    "/api/projects/shop/board/TKT-1": { ...d, ticket: { ...d.ticket, status } },
   };
 }
 
@@ -212,79 +187,47 @@ test("FT-204.12 a decision the engine refuses shows its message in the entry", a
   expect(await entry.findByText("TKT-1 is not awaiting approval")).toBeInTheDocument();
 });
 
-test("FT-204.13 Board ticket Details shows the finished stage, attempt, links and decision buttons", async () => {
-  const routes: { current: Record<string, unknown> } = {
-    current: {
-      "/api/projects": [{ name: "shop" }],
-      "/api/runner": { enabled: false },
-      "/api/inbox": [],
-      "/api/projects/shop/board": board("awaiting_approval"),
-      [`${BASE}/approval`]: VERIFY_HELD,
-    },
-  };
-  serveApi(routes);
+async function openTicket(routes: Record<string, unknown>) {
+  const calls = serveApi({ current: routes });
   await open("Board");
-  fireEvent.click(await screen.findByRole("button", { name: "Open TKT-1" }));
-  const detail = within(await screen.findByRole("region", { name: "ticket TKT-1" }));
-  expect(await detail.findByText("Finished stage: verify")).toBeInTheDocument();
-  expect(detail.getByText("Attempt 2")).toBeInTheDocument();
-  expect(detail.getByRole("link", { name: "Run log" })).toHaveAttribute(
+  fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
+  return { calls, panel: within(await screen.findByRole("dialog", { name: "ticket TKT-1" })) };
+}
+
+test("FT-204.13 ticket details show the finished stage, attempt, links and decision buttons", async () => {
+  const { panel } = await openTicket({
+    ...boardRoutes("awaiting_approval"),
+    [`${BASE}/approval`]: VERIFY_HELD,
+  });
+  const approval = within(await panel.findByRole("region", { name: "approval" }));
+  expect(await approval.findByText("Finished stage: verify")).toBeInTheDocument();
+  expect(approval.getByText("Attempt 2")).toBeInTheDocument();
+  expect(approval.getByRole("link", { name: "Run log" })).toHaveAttribute(
     "href",
     "/api/runs/run-v1/tool-calls",
   );
-  expect(detail.getByRole("link", { name: "Report" })).toHaveAttribute("href", "/api/runs/run-v1/report");
-  expect(detail.getByRole("button", { name: "Approve" })).toBeInTheDocument();
-  expect(detail.getByRole("button", { name: "Reject" })).toBeInTheDocument();
+  expect(approval.getByRole("link", { name: "Report" })).toHaveAttribute("href", "/api/runs/run-v1/report");
+  expect(approval.getByRole("button", { name: "Approve" })).toBeInTheDocument();
+  expect(approval.getByRole("button", { name: "Reject" })).toBeInTheDocument();
 });
 
-test("FT-204.14 a failed approval lookup in Details shows the error and no decision buttons", async () => {
-  const routes: { current: Record<string, unknown> } = {
-    current: {
-      "/api/projects": [{ name: "shop" }],
-      "/api/runner": { enabled: false },
-      "/api/inbox": [],
-      "/api/projects/shop/board": board("awaiting_approval"),
-    },
-  };
-  serveApi(routes);
-  await open("Board");
-  fireEvent.click(await screen.findByRole("button", { name: "Open TKT-1" }));
-  const detail = within(await screen.findByRole("region", { name: "ticket TKT-1" }));
-  expect(await detail.findByText(/failed: 404/)).toBeInTheDocument();
-  expect(detail.queryByRole("button", { name: "Approve" })).toBeNull();
+test("FT-204.14 a failed approval lookup in details shows the error and no decision buttons", async () => {
+  const { panel } = await openTicket(boardRoutes("awaiting_approval"));
+  const approval = within(await panel.findByRole("region", { name: "approval" }));
+  expect(await approval.findByText(/failed: 404/)).toBeInTheDocument();
+  expect(approval.queryByRole("button", { name: "Approve" })).toBeNull();
 });
 
-test("FT-204.15 Details of a ticket not awaiting approval shows no approval", async () => {
-  const routes: { current: Record<string, unknown> } = {
-    current: {
-      "/api/projects": [{ name: "shop" }],
-      "/api/runner": { enabled: false },
-      "/api/inbox": [],
-      "/api/projects/shop/board": board("todo"),
-    },
-  };
-  const calls = serveApi(routes);
-  await open("Board");
-  fireEvent.click(await screen.findByRole("button", { name: "Open TKT-1" }));
-  const detail = within(await screen.findByRole("region", { name: "ticket TKT-1" }));
-  expect(detail.getByText("Cart shows a total")).toBeInTheDocument();
-  expect(detail.getByText(/todo/)).toBeInTheDocument();
-  expect(detail.queryByRole("button", { name: "Approve" })).toBeNull();
+test("FT-204.15 details of a ticket not awaiting approval show no approval", async () => {
+  const { calls, panel } = await openTicket(boardRoutes("planned"));
+  expect(await panel.findByRole("heading", { name: "Cart shows a total" })).toBeInTheDocument();
+  expect(panel.queryByRole("region", { name: "approval" })).toBeNull();
   expect(calls.some((c) => c.path === `${BASE}/approval`)).toBe(false);
 });
 
 test("FT-204.16 a ticket awaiting approval sits in the awaiting approval column", async () => {
-  const routes: { current: Record<string, unknown> } = {
-    current: {
-      "/api/projects": [{ name: "shop" }],
-      "/api/runner": { enabled: false },
-      "/api/inbox": [],
-      "/api/projects/shop/board": board("awaiting_approval"),
-    },
-  };
-  serveApi(routes);
+  serveApi({ current: boardRoutes("awaiting_approval") });
   await open("Board");
-  const column = within(await screen.findByRole("region", { name: "cart awaiting approval" }));
-  expect(column.getByText("TKT-1")).toBeInTheDocument();
-  expect(column.getByText("awaiting approval")).toBeInTheDocument();
+  const column = within(await screen.findByRole("region", { name: "awaiting approval" }));
+  expect(column.getByTestId("ticket-TKT-1")).toBeInTheDocument();
 });

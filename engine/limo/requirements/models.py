@@ -1,0 +1,39 @@
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from limo.agents.models import Run, ToolCall
+
+RequirementStatus = Literal["new", "specifying", "questions", "ticketed", "done", "failed"]
+
+
+class RequirementIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    body: str = Field(min_length=1, max_length=200_000)
+
+
+class Requirement(BaseModel):
+    id: str
+    title: str
+    status: RequirementStatus
+    error: str | None
+    created_at: str
+
+
+class RequirementFile(BaseModel):
+    path: str
+    content: str
+
+
+class SpecRun(BaseModel):
+    """One spec run and what it loaded: `preload` calls were put into the prompt, the rest were tool calls."""
+
+    run: Run
+    calls: list[ToolCall]
+
+
+class RequirementDetail(Requirement):
+    body: str
+    files: list[RequirementFile]
+    runs: list[SpecRun]

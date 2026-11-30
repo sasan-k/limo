@@ -9,9 +9,9 @@ from tests.builders import add_cart_project, set_status, wait_run
 from tests.fakes.host import FakeHost
 from tests.fakes.llm import FakeLlm, resolver_responder
 
-STEP = "/api/projects/shop/features/cart/step"
-POLL = "/api/projects/shop/features/cart/poll"
-INCIDENTS = "/api/projects/shop/features/cart/incidents"
+STEP = "/api/projects/shop/step"
+POLL = "/api/projects/shop/poll"
+INCIDENTS = "/api/projects/shop/incidents"
 INBOX = "/api/inbox"
 LABEL = "factory:needs-human"
 ESCALATE = (
@@ -106,7 +106,7 @@ def test_ft_10_3_reply_resumes_resolver(
     body = client.post(STEP).json()
     assert body["reason"] == "resolving"
     assert body["run"]["agent"] == "resolver"
-    bundle = (settings.workspaces_dir / "shop" / "work/cart/incidents/TKT-1-2.md").read_text()
+    bundle = (settings.workspaces_dir / "shop" / "work/incidents/TKT-1-2.md").read_text()
     assert "Yes, 21% VAT" in bundle
     incidents = client.get(INCIDENTS).json()
     assert incidents[0]["status"] == "resolved"
@@ -127,7 +127,7 @@ def test_ft_10_4_inbox_continue_resumes_resolver(
     assert r.json()["run"]["agent"] == "resolver"
     issue = _tkt1_issue(host)
     assert any(comment.mine and "Yes, 21% VAT" in comment.body for comment in issue.comments)
-    bundle = (settings.workspaces_dir / "shop" / "work/cart/incidents/TKT-1-4.md").read_text()
+    bundle = (settings.workspaces_dir / "shop" / "work/incidents/TKT-1-4.md").read_text()
     assert "Yes, 21% VAT" in bundle
     assert not any(entry["kind"] == "escalation" for entry in client.get(INBOX).json())
 

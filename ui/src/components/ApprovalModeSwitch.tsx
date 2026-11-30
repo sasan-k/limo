@@ -28,7 +28,7 @@ export function ApprovalModeSwitch() {
   const manual = state.data?.approval_mode === "manual";
   return (
     <div className="flex items-center gap-2">
-      {toggle.isError && <span className="text-destructive text-sm">{toggle.error.message}</span>}
+      {toggle.isError && <span className="text-tone-danger-fg text-sm">{toggle.error.message}</span>}
       <Button
         variant={manual ? "default" : "outline"}
         size="sm"

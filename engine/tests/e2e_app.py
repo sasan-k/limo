@@ -19,6 +19,12 @@ from tests.fakes.host import FakeHost
 from tests.fakes.llm import FakeLlm
 
 PORT = 8701
+CONTEXT = {
+    "context/INDEX.md": "# Shop — Context Index\n\n## Stack\nPython · FastAPI\n",
+    "context/code-rules.md": "# Code rules\n- functions ≤ 40 lines\n",
+    "context/adr/ADR-1.md": "# ADR-1: FastAPI engine\nstatus: accepted\n",
+    "context/questions.md": "# Questions (context)\n- Q-1 Which database? — blocks: none\n",
+}
 
 
 def build_app(seed: bool = True) -> FastAPI:
@@ -27,7 +33,9 @@ def build_app(seed: bool = True) -> FastAPI:
     deps = Deps(executor=LocalExecutor(path_prefix=settings.scripts_dir), llm=FakeLlm(), host=FakeHost())
     app = create_app(settings, deps)
     if seed:
-        add_cart_project(TestClient(app), data_dir / "repos")
+        client = TestClient(app)
+        add_cart_project(client, data_dir / "repos", extra=CONTEXT, queue=False)
+        client.post("/api/projects/shop/requirements", json={"body": "# Bulk import\nImport carts from CSV."})
     return app
 
 

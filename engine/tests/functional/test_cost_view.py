@@ -21,5 +21,7 @@ def test_ft_15_5_cost_totals_match_the_scenario(client: TestClient, llm: FakeLlm
     costs = client.get("/api/projects/shop/costs").json()
     assert costs["per_agent"] == {"build": "0.500000", "plan": "1.000000"}
     assert costs["per_ticket"] == {"TKT-1": "1.500000"}
-    assert {"agent": "build", "ticket": "TKT-1", "cost": "0.500000"} in costs["per_agent_ticket"]
+    assert {"agent": "build", "ticket": "TKT-1", "requirement": "RQ-1", "cost": "0.500000"} in costs[
+        "per_agent_ticket"
+    ]
     assert costs["overall"] == "1.500000"

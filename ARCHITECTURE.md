@@ -7,10 +7,11 @@ Keep it in sync whenever stages, artifacts, scripts, or install layout change.
 
 ```mermaid
 flowchart LR
-    H([Human: requirements]) --> S1
-    S0[0 · Architecture<br/>high model] -->|context/ snapshot + ADRs| S1
-    S1[1 · Spec<br/>high model] -->|map.yaml DAG<br/>features, nfr.md| S2
-    S1 -->|nfr.md| S0
+    H([Human: Plan page intake<br/>RQ-n request.md]) -->|Create tickets button| S1
+    S0[0 · Architecture<br/>high model · manual] -->|context/ snapshot| S1
+    S1[1 · Spec<br/>high model · manual] -->|RQ-n/map.yaml DAG<br/>scenarios, nfr.md| S2
+    S1 -->|open questions: pause| IN[[Inbox]]
+    IN -->|answers: resume| S1
     S2[2 · Plan<br/>high model] -->|plans/TKT-n.md| S3
     S3[3 · Build<br/>light model] -->|code + build report| S4
     S4{4 · Verify<br/>high model}
@@ -18,6 +19,7 @@ flowchart LR
     S4 -->|build failure<br/>build_tries < 2| S3
     S4 -->|plan failure<br/>plan_tries < 1| S2
     S4 -->|spec failure / limits hit<br/>blocked| R
+    S4 -->|blocked, resolver tried 2×<br/>since last plan revision / reply:<br/>inbox with report digest| H2
     R{{Resolver<br/>high model}}
     R -->|high confidence:<br/>retry / answer Q / edit ticket| S2
     R -.->|gitlab-query| GL[(GitLab<br/>issue + MR per ticket)]
@@ -34,26 +36,30 @@ flowchart LR
 
 ```mermaid
 flowchart TB
-    subgraph CTX["context/ — snapshot = now, ADR = why"]
+    subgraph CTX["context/ — snapshot: what agents follow"]
         IDX[INDEX.md · stack · layout · api · data<br/>code-rules · security · performance · testing<br/>glossary · questions]
-        ADR[adr/INDEX.md L1<br/>adr/ADR-n.md L2 top · L3 bottom]
     end
-    subgraph WORK["work/&lt;feature&gt;/"]
-        REQ[reqs.md · features/*.feature<br/>nfr.md · questions.md]
-        MAP[map.yaml<br/>ticket definitions + DAG]
+    ADR[(context/adr/ADR-n.md<br/>why, for humans only<br/>no agent reads)]
+    subgraph WORK["work/"]
+        RQD[requirements/RQ-n/request.md<br/>from intake]
+        REQ[RQ-n/ reqs.md · scenarios/*.feature<br/>nfr.md · questions.md]
+        MAP[RQ-n/map.yaml<br/>ticket definitions + DAG]
         PLAN[plans/TKT-n.md<br/>design · quality · op matrix · FTs<br/>context pack · steps · doc updates]
         REP[reports/TKT-n-build/verify/close]
     end
     CODE[(Target code + tests)]
 
-    Arch[Architecture] -->|writes| CTX
-    Spec[Spec] -->|writes| REQ & MAP
-    Spec -->|writes| IDX
+    Arch[Architecture] -->|writes, commits + pushes<br/>to default branch| CTX
+    Arch -->|writes accepted ADR records| ADR
+    Spec[Spec] -->|prompt: request.md,<br/>INDEX.md, glossary| RQD
+    Spec -->|writes| REQ & MAP
+    Spec -->|writes glossary| IDX
     Plan[Plan] -->|reads on demand| CTX
     Plan -->|writes| PLAN
-    Plan -->|proposed ADRs| ADR
+    Plan -->|writes proposed ADR record<br/>+ rule as doc update| ADR
     Build[Build] -->|reads only context pack| PLAN
     Build -->|writes| CODE & REP
+    Build -->|long build: one fresh session per window of steps,<br/>hand-over via build-progress file| REP
     Verify[Verify] -->|runs tests, reviews diff| CODE
     Verify -->|writes| REP
     Close[Close] -->|applies doc updates,<br/>code wins| CTX
@@ -64,8 +70,8 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-    REQ[REQ-n<br/>reqs.md] --> SC[SC-n<br/>.feature tag] --> TKT[TKT-n<br/>map.yaml] --> OP[OP-n<br/>plan operation] --> FT[FT-ticket.k<br/>plan + test name] --> STEP[STEP-n<br/>plan]
-    NFR[NFR-n<br/>nfr.md] --> ADRn[ADR-n]
+    RQ[RQ-n<br/>request.md] --> REQ[REQ-n<br/>reqs.md] --> SC[SC-n<br/>.feature tag] --> TKT[TKT-n<br/>map.yaml] --> OP[OP-n<br/>plan operation] --> FT[FT-ticket.k<br/>plan + test name] --> STEP[STEP-n<br/>plan]
+    NFR[NFR-n<br/>nfr.md] -->|Plan| ADRn[ADR-n]
     SC -.->|covered by| FT
     OP -.->|op × category cell| FT
 ```
@@ -88,6 +94,12 @@ stateDiagram-v2
     review --> todo: changes requested, re-plan
     todo --> abandoned: Close abandon
     planned --> abandoned: Close abandon
+    planned --> awaiting_approval: Manual mode, stage result held
+    built --> awaiting_approval: Manual mode
+    verified --> awaiting_approval: Manual mode
+    review --> awaiting_approval: Manual mode
+    awaiting_approval --> planned: approve (stage result) or reject (rerun stage with note)
+    awaiting_approval --> blocked: reject at attempt limit (limits incident)
     blocked --> [*]: human
     done --> [*]
     abandoned --> [*]
@@ -99,10 +111,14 @@ stateDiagram-v2
 flowchart LR
     subgraph APP["factory repo = the app (clone and run)"]
         AG[agents/&lt;name&gt;/prompt.md<br/>+ refs/ templates]
-        UI[ui/<br/>agent cards · ticket board · runner switch<br/>intake form · prompt editor<br/>inbox: escalations + budgets · cost]
+        UI[ui/ — style guide context/ui.md · Radix Colors<br/>home dashboard · sidebar shell + total cost · project picker · runner switch<br/>agent cards in agent hues: working now · model picker · runs list (agent, ticket, result, cost) · Context audit switch · one ticket board + ticket details (per run: Context report) · drag to queue for planning<br/>Plan: intake · RQ list · Create tickets · spec log<br/>Architecture: 3 run buttons · context/ docs · git history · run log<br/>prompt editor<br/>inbox: escalations · budgets · spec questions · approvals (approve / reject with note)<br/>top bar: runner switch + Approval mode (Auto / Manual)<br/>cost: per requirement · filters<br/>pipelines: per-ticket stage strip · node drawer]
         subgraph ENG["engine/ (Python)"]
-            RUN[Runner<br/>dispatch by status · stuck guard]
-            RT[Agent runtime<br/>claude -p per run · or Messages API loop]
+            RUN[Runner<br/>dispatch by ticket status · plans only queued tickets · active-ticket cap · stuck guard<br/>manual mode: approval after each stage<br/>writes ticket_events<br/>never starts spec/architecture]
+            RQS[Requirements<br/>RQ-n status · Create tickets]
+            ARS[Architecture<br/>3 run buttons · push context/<br/>docs · git history]
+            RT[Agent runtime<br/>claude -p per run · or Messages API loop<br/>build of > 10 steps: one session per step window<br/>plan starts with its standard docs preloaded · command output ≤ 4k chars]
+            APR[Approvals<br/>ApprovalGate holds a stage result as awaiting_approval · approvals table<br/>approve → result status · reject → rerun stage with note · limit → escalate]
+            AUD[Context audit — off by default<br/>switch: /api/context-audit · mise run audit:on/off<br/>transcript per run · report: context per turn, reads × turns re-sent, repeats]
             MCP[Per-run MCP endpoint<br/>run token · allowlist]
             TOOLS[Tools per agent<br/>allowlist enforced]
             FX[fx<br/>checks · status flips]
@@ -111,13 +127,23 @@ flowchart LR
         end
     end
     UI <-->|REST + SSE| RUN
+    UI -->|intake · Create tickets · answers| RQS
+    RQS -->|spec run: preloads + scope| RT
+    UI -->|run · push · docs · history| ARS
+    ARS -->|architecture run: preloads snapshot, no ADRs · write context/ only| RT
+    ARS -->|commit + push context/ to default branch| WS
     UI -->|edit, versioned| AG
     RUN -->|stage run| RT
+    RT -->|run succeeded: Manual mode gate| APR
+    RUN -->|approve · reject · rerun| APR
+    RT -->|while on: every session event| AUD
+    AUD -->|.factory/transcripts/run.jsonl| TR[(Transcripts)]
     RUN -->|stuck: incident| RT
     RT -->|system = prompt.md| AG
     RT --> TOOLS
     TOOLS --> FX
-    TOOLS -->|read/write, run tests| WS[(Workspace:<br/>cloned target repo<br/>context/ + work/ + code)]
+    TOOLS -->|read/write, run tests| WT[(Ticket worktree per ticket:<br/>.factory/tickets/project/TKT-n<br/>branch limo/TKT-n · code<br/>default branch merged in before each stage)]
+    WT -->|work/ link| WS[(Project workspace:<br/>cloned target repo on default branch<br/>context/ + shared work/)]
     RT -->|claude -p, user login| CC[Claude Code CLI]
     CC -->|tool calls| MCP
     MCP --> TOOLS

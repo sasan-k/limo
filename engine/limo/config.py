@@ -16,8 +16,9 @@ class Settings(BaseSettings):
     scripts_dir: Path = REPO_ROOT / "scripts"
     command_timeout_s: float = 600.0
     run_timeout_s: float = 1800.0
-    max_concurrent_tickets: int = 1
-    approval_attempt_limit: int = 3
+    max_concurrent_tickets: int = 1  # agent runs at the same time (ADR-11)
+    max_active_tickets: int = Field(default=1, ge=1)  # tickets planned, built or verified at the same time
+    approval_attempt_limit: int = 3  # Manual mode: a reject at this stage attempt escalates (ADR-20)
     anthropic_api_key: SecretStr | None = Field(
         default=None, validation_alias=AliasChoices("ANTHROPIC_API_KEY", "anthropic_api_key")
     )
@@ -29,6 +30,8 @@ class Settings(BaseSettings):
         "close": "claude-sonnet-5-5",
     }
     max_turns: int = 50
+    build_window_steps: int = Field(default=10, ge=0)  # plan steps per build session; 0: one session
+    context_audit: bool = False  # record agent session transcripts (ADR-22); switchable at /api/context-audit
     default_ticket_budget: float = 10.0
     default_agent_budget: float = 5.0
     github_token: SecretStr | None = Field(
@@ -59,3 +62,13 @@ class Settings(BaseSettings):
     @property
     def workspaces_dir(self) -> Path:
         return self.data_dir / "workspaces"
+
+    @property
+    def transcripts_dir(self) -> Path:
+        """Context-audit transcripts, one `<run_id>.jsonl` per run."""
+        return self.data_dir / "transcripts"
+
+    @property
+    def tickets_dir(self) -> Path:
+        """One git worktree per active ticket: `<tickets_dir>/<project>/<ticket>`."""
+        return self.data_dir / "tickets"

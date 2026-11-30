@@ -12,7 +12,7 @@ from tests.fakes.llm import FakeLlm, stage_responder
 
 
 def step(client: TestClient) -> Any:
-    r = client.post("/api/projects/shop/features/cart/step")
+    r = client.post("/api/projects/shop/step")
     assert r.status_code == 200
     return r.json()
 
@@ -22,11 +22,11 @@ def set_mode(client: TestClient, mode: str) -> Any:
 
 
 def approval(client: TestClient) -> Any:
-    return client.get("/api/projects/shop/features/cart/tickets/TKT-1/approval")
+    return client.get("/api/projects/shop/tickets/TKT-1/approval")
 
 
 def poll(client: TestClient) -> Any:
-    r = client.post("/api/projects/shop/features/cart/poll")
+    r = client.post("/api/projects/shop/poll")
     assert r.status_code == 200
     return r.json()
 
@@ -113,7 +113,7 @@ def test_ft_203_3_failed_stage_run_is_never_held(
     assert a.json()["error"]["code"] == "approval_not_found"
     assert nxt["reason"] == "resolving"
     assert nxt["run"]["agent"] == "resolver"
-    incidents = client.get("/api/projects/shop/features/cart/incidents").json()
+    incidents = client.get("/api/projects/shop/incidents").json()
     assert len(incidents) == 1
     assert incidents[0]["ticket"] == "TKT-1"
     assert incidents[0]["trigger"] == ("crash" if fail else "no-transition")
@@ -133,7 +133,7 @@ def test_ft_203_4_manual_review_ticket_ships_then_poll_merges(
     a = approval(client)
     assert a.status_code == 404
     assert a.json()["error"]["code"] == "approval_not_found"
-    assert ("open_merge_request", "limo/cart/TKT-1") in host.calls
+    assert ("open_merge_request", "limo/TKT-1") in host.calls
     assert ("enable_auto_merge", 1) in host.calls
     assert not any(name == "merge" for name, _ in host.calls)
     first = poll(client)
@@ -158,6 +158,6 @@ def test_ft_203_5_repeated_manual_step_does_not_reship(
     if s["run"] is not None:
         wait_run(client, s["run"]["id"])
     assert s["reason"] != "shipped"
-    assert host.calls.count(("open_merge_request", "limo/cart/TKT-1")) == 1
+    assert host.calls.count(("open_merge_request", "limo/TKT-1")) == 1
     assert get_status(settings, "shop", "TKT-1") == "review"
     assert s["run"] is None or s["run"]["ticket"] != "TKT-1"

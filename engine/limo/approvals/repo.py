@@ -14,12 +14,11 @@ class ApprovalRepo:
         try:
             conn.execute(
                 "INSERT OR IGNORE INTO approvals"
-                " (run_id, project_id, feature, ticket, stage, result_status, created_at, attempt)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                " (run_id, project_id, ticket, stage, result_status, created_at, attempt)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (
                     approval.run_id,
                     project_id,
-                    approval.feature,
                     approval.ticket,
                     approval.stage,
                     approval.result_status,
@@ -31,14 +30,14 @@ class ApprovalRepo:
         finally:
             conn.close()
 
-    def pending(self, project_id: str, feature: str, ticket: str) -> Approval | None:
+    def pending(self, project_id: str, ticket: str) -> Approval | None:
         conn = connect(self._db_path)
         try:
             row = conn.execute(
-                "SELECT run_id, feature, ticket, stage, result_status, created_at, attempt FROM approvals"
-                " WHERE project_id = ? AND feature = ? AND ticket = ? AND decided_at IS NULL"
+                "SELECT run_id, ticket, stage, result_status, created_at, attempt FROM approvals"
+                " WHERE project_id = ? AND ticket = ? AND decided_at IS NULL"
                 " ORDER BY created_at DESC LIMIT 1",
-                (project_id, feature, ticket),
+                (project_id, ticket),
             ).fetchone()
         finally:
             conn.close()
@@ -48,7 +47,7 @@ class ApprovalRepo:
         conn = connect(self._db_path)
         try:
             rows = conn.execute(
-                "SELECT p.name AS project, a.run_id, a.feature, a.ticket, a.stage, a.result_status,"
+                "SELECT p.name AS project, a.run_id, a.ticket, a.stage, a.result_status,"
                 " a.created_at, a.attempt"
                 " FROM approvals a JOIN projects p ON p.id = a.project_id"
                 " WHERE a.decided_at IS NULL ORDER BY a.created_at, a.run_id"
@@ -69,13 +68,13 @@ class ApprovalRepo:
         finally:
             conn.close()
 
-    def rejected(self, project_id: str, feature: str) -> list[Rejected]:
+    def rejected(self, project_id: str) -> list[Rejected]:
         conn = connect(self._db_path)
         try:
             rows = conn.execute(
                 "SELECT run_id, ticket, stage, note FROM approvals"
-                " WHERE project_id = ? AND feature = ? AND decision = 'rejected' ORDER BY decided_at",
-                (project_id, feature),
+                " WHERE project_id = ? AND decision = 'rejected' ORDER BY decided_at",
+                (project_id,),
             ).fetchall()
         finally:
             conn.close()

@@ -25,6 +25,7 @@ def test_ft_2_2_disallowed_tool_is_rejected_and_recorded(
     assert result["content"] == "tool not allowed: write_file"
     calls = client.get(f"/api/runs/{run['id']}/tool-calls").json()
     assert [(c["seq"], c["name"], c["status"]) for c in calls] == [(1, "write_file", "rejected")]
+    assert client.get(f"/api/runs/{run['id']}").json()["tool_calls"] == 1
 
 
 def test_ft_2_3_build_reads_file_in_context_pack(client: TestClient, llm: FakeLlm, tmp_path: Path) -> None:
@@ -70,6 +71,7 @@ def test_ft_2_11_missing_file_is_an_error(client: TestClient, llm: FakeLlm, tmp_
     assert result["is_error"] is True
     assert result["content"] == "file not found: src/nope.py"
     calls = client.get(f"/api/runs/{run['id']}/tool-calls").json()
+    calls = [c for c in calls if c["name"] != "preload"]  # plan runs log their preloads first
     assert calls[0]["status"] == "error"
 
 
@@ -91,6 +93,23 @@ def test_ft_2_13_failing_command_is_an_error(client: TestClient, llm: FakeLlm, t
     result = _first_tool_result(llm)
     assert result["is_error"] is True
     assert result["content"].startswith("command failed (exit 1)")
+
+
+def test_failing_command_shows_the_end_of_its_stdout(
+    client: TestClient, llm: FakeLlm, tmp_path: Path
+) -> None:
+    """A failing command's result carries its stderr and the tail of its stdout, where test runners and type
+    checkers print why they failed; a long stdout is cut from the front."""
+    add_cart_project(client, tmp_path)
+    script = (
+        "import sys; print('x' * 5000); print('FAILED test_cart.py::test_total'); sys.exit('task failed')"
+    )
+    llm.script = [tool_use("run_command", {"argv": ["python3", "-c", script]})]
+    start_and_wait(client, "build")
+    content = _first_tool_result(llm)["content"]
+    assert content.startswith("command failed (exit 1): task failed\nstdout:\n…")
+    assert content.endswith("FAILED test_cart.py::test_total")
+    assert len(content) < 3_200
 
 
 def test_grep_results_are_capped_and_lines_shortened(
@@ -124,7 +143,7 @@ def test_context_pack_line_ranges_inside_or_after_backticks(
     """Build may read files whose pack entry has a range inside or after the backticks; several ranges
     read as one span from the first start to the last end."""
     add_cart_project(client, tmp_path)
-    write_workspace_file(settings, "shop", "work/cart/plans/TKT-1.md", RANGE_PLAN)
+    write_workspace_file(settings, "shop", "work/plans/TKT-1.md", RANGE_PLAN)
     write_workspace_file(settings, "shop", "notes.txt", "".join(f"line {n}\n" for n in range(1, 9)))
     llm.script = [
         tool_use("read_file", {"path": "src/cart.py"}, "tu_1"),
@@ -134,6 +153,97 @@ def test_context_pack_line_ranges_inside_or_after_backticks(
     start_and_wait(client, "build")
     results = [r.messages[-1]["content"][0] for r in llm.requests[1:4]]
     assert [r["is_error"] for r in results] == [False, False, False]
-    assert results[0]["content"] == "    return 0\n"
+    assert results[0]["content"] == (
+        "[src/cart.py: lines 2-2 of 2; the context pack allows only lines 2-2]\n    return 0\n"
+    )
     assert results[1]["content"] == "SECRET = 1\n"
-    assert results[2]["content"] == "line 2\nline 3\nline 4\nline 5\nline 6\n"
+    assert results[2]["content"] == (
+        "[notes.txt: lines 2-6 of 8; the context pack allows only lines 2-6]\n"
+        "line 2\nline 3\nline 4\nline 5\nline 6\n"
+    )
+
+
+EDIT_PLAN = """# TKT-1
+
+## Context pack
+- `src/cart.py:2-2` — function to edit
+- `notes.txt:2-6` — imitated
+
+## Steps
+### STEP-1 Edit
+- file: `src/cart.py` (edit)
+"""
+
+
+def test_step_file_reads_whole_and_ranges_stay_in_pack(
+    client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
+) -> None:
+    """A file a step edits is readable whole despite its pack range; a ranged read inside the pack range
+    returns those lines, one outside it returns the pack range, both marked as a part of the file."""
+    add_cart_project(client, tmp_path)
+    write_workspace_file(settings, "shop", "work/plans/TKT-1.md", EDIT_PLAN)
+    write_workspace_file(settings, "shop", "notes.txt", "".join(f"line {n}\n" for n in range(1, 9)))
+    llm.script = [
+        tool_use("read_file", {"path": "src/cart.py"}, "tu_1"),
+        tool_use("read_file", {"path": "notes.txt", "start_line": 3, "end_line": 4}, "tu_2"),
+        tool_use("read_file", {"path": "notes.txt", "start_line": 7, "end_line": 8}, "tu_3"),
+    ]
+    start_and_wait(client, "build")
+    results = [r.messages[-1]["content"][0]["content"] for r in llm.requests[1:4]]
+    assert results[0] == "def total() -> int:\n    return 0\n"
+    assert results[1] == (
+        "[notes.txt: lines 3-4 of 8; the context pack allows only lines 2-6]\nline 3\nline 4\n"
+    )
+    assert results[2].startswith("[notes.txt: lines 2-6 of 8;")
+
+
+def test_no_agent_reads_adr_records(
+    client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
+) -> None:
+    """ADRs are records for humans: read_file and grep never return them, for any agent."""
+    add_cart_project(client, tmp_path)
+    write_workspace_file(settings, "shop", "context/adr/ADR-1.md", "# ADR-1: SQLite\nstatus: accepted\n")
+    write_workspace_file(settings, "shop", "context/data.md", "# Data\n- SQLite, plain SQL\n")
+    llm.script = [
+        tool_use("read_file", {"path": "context/adr/ADR-1.md"}, "tu_1"),
+        tool_use("grep", {"pattern": "SQLite", "path": "context"}, "tu_2"),
+        tool_use("grep", {"pattern": "SQLite", "path": "context/adr"}, "tu_3"),
+    ]
+    run = start_and_wait(client, "plan")
+    results = [m["content"][0] for m in (r.messages[-1] for r in llm.requests[1:])]
+    assert results[0]["content"] == "read not allowed: context/adr/ADR-1.md (ADRs are records for humans)"
+    assert results[1]["content"] == "context/data.md:2: - SQLite, plain SQL"
+    assert results[2]["is_error"] is True
+    calls = client.get(f"/api/runs/{run['id']}/tool-calls").json()
+    calls = [c for c in calls if c["name"] != "preload"]  # plan runs log their preloads first
+    assert [c["status"] for c in calls] == ["rejected", "ok", "rejected"]
+
+
+def test_project_copy_of_fx_runs_as_factory_fx(
+    client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
+) -> None:
+    """A run of the project's own scripts/fx.py (maybe from an older factory) runs the factory's fx."""
+    add_cart_project(client, tmp_path)
+    write_workspace_file(settings, "shop", "scripts/fx.py", "raise SystemExit('old copy')\n")
+    llm.script = [
+        tool_use("run_command", {"argv": ["python3", "scripts/fx.py", "status", "work", "TKT-1"]}, "tu_1"),
+        tool_use("run_command", {"argv": ["./scripts/fx.py", "status", "work", "TKT-1"]}, "tu_2"),
+    ]
+    start_and_wait(client, "build")
+    results = [r.messages[-1]["content"][0] for r in llm.requests[1:3]]
+    assert [r["is_error"] for r in results] == [False, False]
+    assert all(r["content"].startswith("TKT-1: status=") for r in results)
+
+
+def test_long_command_output_keeps_head_and_tail(client: TestClient, llm: FakeLlm, tmp_path: Path) -> None:
+    """A successful command's long output keeps its first 3,000 and last 1,000 chars and says how much was
+    cut and how to narrow it; it stays in the context every later turn."""
+    add_cart_project(client, tmp_path)
+    script = "print('HEAD' + 'x' * 9000); print('5 passed')"
+    llm.script = [tool_use("run_command", {"argv": ["python3", "-c", script]})]
+    start_and_wait(client, "build")
+    content = _first_tool_result(llm)["content"]
+    assert content.startswith("HEAD")
+    assert content.endswith("5 passed\n")
+    assert "chars cut: narrow the command" in content
+    assert len(content) < 4_200

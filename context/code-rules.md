@@ -2,7 +2,7 @@
 <!-- Always read when writing or reviewing code. ≤ 60 lines. Each rule: one line, imperative, checkable. -->
 
 ## Paradigm
-- Ports & adapters: services depend on Protocols in `ports.py`; adapters implement them (ADR-4)
+- Ports & adapters: services depend on Protocols in `ports.py`; adapters implement them
 - Constructor injection; all wiring in `engine/limo/app.py`; no module-level singletons or globals
 - UI: function components + hooks; server state only via react-query; no global store
 
@@ -23,8 +23,8 @@
 - function ≤ 40 lines · file ≤ 300 lines · cyclomatic complexity ≤ 10 · params ≤ 5
 
 ## Patterns — use
-- app factory `create_app(settings, deps)` so tests inject fakes (ADR-5)
-- streaming Messages API calls with SDK retries; log usage per call (ADR-6)
+- app factory `create_app(settings, deps)` so tests inject fakes
+- streaming Messages API calls with SDK retries; log usage per call
 - SQL only in `<module>/repo.py` (and the `store/db.py` migrator), parameterized (`?`) — ref: `engine/limo/projects/repo.py`
 
 ## Patterns — avoid

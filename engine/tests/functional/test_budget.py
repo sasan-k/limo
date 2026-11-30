@@ -8,8 +8,8 @@ from limo.llm.ports import LlmUsage
 from tests.builders import add_cart_project, set_status, start_and_wait
 from tests.fakes.llm import FakeLlm, final_with, tool_use
 
-B = "/api/projects/shop/features/cart/tickets/TKT-1/budget"
-RUNNER = "/api/projects/shop/features/cart/step"
+B = "/api/projects/shop/tickets/TKT-1/budget"
+RUNNER = "/api/projects/shop/step"
 
 
 def _price(client: TestClient) -> None:
@@ -65,7 +65,7 @@ def test_ft_17_2_ticket_budget_stops_run_and_opens_hold(
     holds = client.get("/api/inbox").json()
     assert len(holds) == 1
     assert holds[0]["project"] == "shop"
-    assert holds[0]["feature"] == "cart"
+    assert holds[0]["ticket"] == "TKT-1"
     assert holds[0]["ticket"] == "TKT-1"
     assert holds[0]["kind"] == "budget"
     assert holds[0]["reason"] == "ticket budget reached: $5.90 of $5.00"
@@ -151,14 +151,14 @@ def test_ft_17_9_override_validation(client: TestClient, tmp_path: Path) -> None
     """FT-17.9 override validation: unknown agent, bad ticket id and negative amount are 422."""
     add_cart_project(client, tmp_path)
     assert client.put(B, json={"amount": 1, "agent": "deploy"}).status_code == 422
-    url = "/api/projects/shop/features/cart/tickets/T1/budget"
+    url = "/api/projects/shop/tickets/T1/budget"
     assert client.put(url, json={"amount": 1, "agent": None}).status_code == 422
     assert client.put(B, json={"amount": -1, "agent": None}).status_code == 422
 
 
 def test_ft_17_10_unknown_project_is_404(client: TestClient) -> None:
     """FT-17.10 GET and PUT on an unknown project return 404 project_not_found."""
-    url = "/api/projects/nope/features/cart/tickets/TKT-1/budget"
+    url = "/api/projects/nope/tickets/TKT-1/budget"
     for r in (client.get(url), client.put(url, json={"amount": 1, "agent": None})):
         assert r.status_code == 404
         assert r.json()["error"]["code"] == "project_not_found"

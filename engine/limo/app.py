@@ -1,3 +1,4 @@
+import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -15,24 +16,28 @@ from limo.agents.settings_repo import AgentSettingsRepo
 from limo.agents.tools import ToolBox
 from limo.api.agents_routes import agents_router
 from limo.api.approvals_routes import approvals_router
+from limo.api.architecture_routes import architecture_router
+from limo.api.audit_routes import audit_router
 from limo.api.board_routes import board_router
 from limo.api.budget_routes import budget_router
 from limo.api.cards_routes import cards_router
 from limo.api.cost_routes import cost_router
 from limo.api.errors import install_error_handlers
 from limo.api.events import events_router
-from limo.api.features_routes import features_router
 from limo.api.inbox_routes import inbox_router
 from limo.api.incidents_routes import incidents_router
 from limo.api.mcp_routes import mcp_router
 from limo.api.projects_routes import projects_router
 from limo.api.prompts_routes import prompts_router
+from limo.api.requirements_routes import requirements_router
 from limo.api.runner_routes import runner_router
 from limo.api.runs_routes import runs_router
 from limo.api.switch_routes import switch_router
 from limo.approvals.gate import ApprovalGate
 from limo.approvals.repo import ApprovalRepo
 from limo.approvals.service import ApprovalService
+from limo.architecture.service import ArchitectureService
+from limo.audit.recorder import ContextAudit
 from limo.board.service import BoardService
 from limo.budget.repo import BudgetRepo
 from limo.budget.service import BudgetService
@@ -46,9 +51,6 @@ from limo.cost.service import CostService
 from limo.events.bus import EventBus
 from limo.executor.local import LocalExecutor
 from limo.executor.ports import Executor
-from limo.features.phases import PhaseService
-from limo.features.repo import FeatureRepo
-from limo.features.service import FeatureService
 from limo.hosts.github import GitHubHost
 from limo.hosts.gitlab import GitLabHost
 from limo.hosts.issue_repo import IssueRepo
@@ -68,13 +70,18 @@ from limo.projects.repo import ProjectRepo
 from limo.projects.service import ProjectService
 from limo.prompts.repo import PromptSaveRepo
 from limo.prompts.service import PromptService
+from limo.requirements.index import BoardRequirementIndex
+from limo.requirements.repo import RequirementRepo
+from limo.requirements.service import RequirementService
 from limo.runner.loop import LoopConfig, RunnerLoop
 from limo.runner.recovery import RecoveryService
+from limo.runner.repo import QueueRepo
 from limo.runner.service import RunnerDeps, RunnerService
 from limo.runner.shipping import ShippingService
 from limo.runner.tickets import TicketBoard
 from limo.store.db import migrate
 from limo.vcs.git import GitOps
+from limo.vcs.worktrees import TicketWorkspaces
 
 
 @dataclass(frozen=True)
@@ -100,6 +107,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
         RunRepo(settings.db_path),
         ProjectRepo(settings.db_path),
         GitOps(deps.executor, settings.command_timeout_s),
+        settings.tickets_dir,
     ).recover()
     events = EventBus()
     projects = ProjectService(
@@ -107,7 +115,13 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     )
     agent_settings = AgentSettingsRepo(settings.db_path)
     usage = UsageRepo(settings.db_path)
-    cost = CostService(PriceRepo(settings.db_path), usage, ProjectRepo(settings.db_path))
+    board = TicketBoard(deps.executor, settings.db_path, settings.command_timeout_s)
+    cost = CostService(
+        PriceRepo(settings.db_path),
+        usage,
+        ProjectRepo(settings.db_path),
+        BoardRequirementIndex(board, RequirementRepo(settings.db_path)),
+    )
     budget = BudgetService(
         BudgetRepo(settings.db_path),
         usage,
@@ -115,18 +129,22 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
         (to_micros(settings.default_ticket_budget), to_micros(settings.default_agent_budget)),
     )
     inbox = InboxService(HoldRepo(settings.db_path))
-    feature_repo = FeatureRepo(settings.db_path)
-    features = FeatureService(feature_repo, ProjectRepo(settings.db_path))
     models = {agent: settings.model_for(agent) for agent in AGENT_NAMES}
     tools = ToolBox(deps.executor, settings.command_timeout_s)
     gateway = McpGateway(tools, RunRepo(settings.db_path))
     cli = CliRunner(
         deps.cli or ClaudeCli(settings.claude_bin),
         gateway,
-        CliConfig(settings.engine_url, settings.agent_cwd, settings.data_dir / "mcp", settings.run_timeout_s),
+        CliConfig(
+            settings.engine_url,
+            settings.agent_cwd,
+            settings.data_dir / "mcp",
+            settings.run_timeout_s,
+            settings.command_timeout_s,
+        ),
     )
-    board = TicketBoard(deps.executor, settings.db_path, settings.command_timeout_s)
     approval_repo = ApprovalRepo(settings.db_path)
+    audit = ContextAudit(settings.transcripts_dir, settings.context_audit)
     runs = RunService(
         RunStores(
             RunRepo(settings.db_path),
@@ -136,6 +154,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             budget,
             inbox,
             ApprovalGate(approval_repo, ProjectRepo(settings.db_path), board),
+            audit,
         ),
         Backends(deps.llm, cli),
         tools,
@@ -145,12 +164,19 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             settings.max_turns,
             fx_db=settings.db_path,
             backend=settings.agent_backend,
+            tickets_root=settings.tickets_dir,
+            build_window=settings.build_window_steps,
         ),
         events,
     )
     git = GitOps(deps.executor, settings.command_timeout_s)
-    shipping = ShippingService(git, host, MergeRequestRepo(settings.db_path), board)
+    workspace_lock = threading.RLock()  # one git checkout per project: runner steps and architecture
+    worktrees = TicketWorkspaces(git, settings.tickets_dir)
+    shipping = ShippingService(git, host, MergeRequestRepo(settings.db_path), board, worktrees)
     incident_repo = IncidentRepo(settings.db_path)
+    requirements = RequirementService(
+        RequirementRepo(settings.db_path), ProjectRepo(settings.db_path), runs, board, events
+    )
     applier = ActionApplier(board, host, IssueRepo(settings.db_path), incident_repo)
     approvals = ApprovalService(
         approval_repo, ProjectRepo(settings.db_path), board, settings.approval_attempt_limit
@@ -162,8 +188,6 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             board,
             inbox,
             shipping,
-            git,
-            PhaseService(feature_repo, runs, board),
             IssueService(host, IssueRepo(settings.db_path), board),
             IncidentService(
                 IncidentDeps(
@@ -179,15 +203,17 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
                 settings.run_timeout_s,
             ),
             issue_repo=IssueRepo(settings.db_path),
+            requirements=requirements,
+            queue=QueueRepo(settings.db_path),
+            worktrees=worktrees,
             approvals=approvals,
         ),
-        settings.max_concurrent_tickets,
+        (settings.max_concurrent_tickets, settings.max_active_tickets),
+        workspace_lock,
     )
+    architecture = ArchitectureService(ProjectRepo(settings.db_path), runs, git, workspace_lock)
     loop = RunnerLoop(
-        runner,
-        ProjectRepo(settings.db_path),
-        feature_repo,
-        LoopConfig(settings.runner_tick_s, settings.host_poll_s),
+        runner, ProjectRepo(settings.db_path), LoopConfig(settings.runner_tick_s, settings.host_poll_s)
     )
 
     @asynccontextmanager
@@ -206,13 +232,25 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
         agents_router(AgentService(AgentRegistry(settings.skills_dir), agent_settings, models))
     )
     app.include_router(cards_router(AgentCardService(CardRepo(settings.db_path), agent_settings, models)))
-    app.include_router(board_router(BoardService(ProjectRepo(settings.db_path), board)))
+    app.include_router(
+        board_router(
+            BoardService(
+                ProjectRepo(settings.db_path),
+                board,
+                runs,
+                (QueueRepo(settings.db_path), MergeRequestRepo(settings.db_path)),
+            )
+        )
+    )
     app.include_router(
         prompts_router(PromptService(settings.skills_dir, git, PromptSaveRepo(settings.db_path), events))
     )
     app.include_router(events_router(events, settings.sse_heartbeat_s))
     app.include_router(
-        runs_router(runs, RunReports(RunRepo(settings.db_path), ProjectRepo(settings.db_path)))
+        runs_router(
+            runs,
+            RunReports(RunRepo(settings.db_path), ProjectRepo(settings.db_path), settings.tickets_dir),
+        )
     )
     app.include_router(cost_router(cost))
     app.include_router(runner_router(runner))
@@ -221,8 +259,10 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     app.include_router(incidents_router(runner))
     app.include_router(budget_router(budget))
     app.include_router(inbox_router(runner))
+    app.include_router(requirements_router(requirements))
+    app.include_router(architecture_router(architecture))
     app.include_router(approvals_router(approvals, runner))
-    app.include_router(features_router(features))
+    app.include_router(audit_router(audit))
     return app
 
 

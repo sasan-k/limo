@@ -11,6 +11,8 @@ from limo.incidents.actions import RETRY_STATUS
 from limo.incidents.models import IncidentRow
 from limo.incidents.repo import IncidentRepo
 from limo.projects.models import Project
+from limo.requirements.paths import reports_dir
+from limo.requirements.questions import answer_anywhere
 from limo.runner.tickets import TicketBoard, TicketRef
 
 NEEDS_HUMAN_LABEL = "factory:needs-human"
@@ -20,7 +22,6 @@ QUESTION_ID = re.compile(r"^Q-\d+$")
 @dataclass(frozen=True)
 class ApplyContext:
     project: Project
-    feature: str
     incident: IncidentRow
 
 
@@ -77,7 +78,7 @@ class ActionApplier:
         return handler is not None and handler(ctx, action)
 
     def _ref(self, ctx: ApplyContext) -> TicketRef:
-        return TicketRef(Path(ctx.project.workspace), ctx.project.name, ctx.feature, ctx.incident.ticket)
+        return TicketRef(Path(ctx.project.workspace), ctx.project.name, ctx.incident.ticket)
 
     def _host_project(self, ctx: ApplyContext) -> HostProject:
         return HostProject(name=ctx.project.name, git_url=ctx.project.git_url, kind=ctx.project.host)
@@ -95,23 +96,13 @@ class ActionApplier:
             return False
         if not (_line(answer, 500) and _line(source, 500)):
             return False
-        path = Path(ctx.project.workspace) / "work" / ctx.feature / "questions.md"
-        if not path.is_file():
+        workspace = Path(ctx.project.workspace)
+        if not answer_anywhere(workspace, question, str(answer), str(source)):
             return False
-        lines = path.read_text().splitlines(keepends=True)
-        head = next((i for i, line in enumerate(lines) if line.startswith(f"## {question} [open]")), None)
-        if head is None:
-            return False
-        end = next((j for j in range(head + 1, len(lines)) if lines[j].startswith("## ")), len(lines))
-        lines[head] = lines[head].replace(f"## {question} [open]", f"## {question} [answered]", 1)
-        text = f"- answer: {answer} (source: {source})\n"
-        found = next((j for j in range(head + 1, end) if lines[j].startswith("- answer:")), None)
-        if found is not None:
-            lines[found] = text
-        else:
-            last = max(j for j in range(head, end) if lines[j].strip())
-            lines.insert(last + 1, text)
-        path.write_text("".join(lines))
+        # the stage that asked stopped the ticket as blocked: back to todo so plan runs again with the answer
+        states, _ = self._board.read(workspace, ctx.project.name)
+        if any(s.id == ctx.incident.ticket and s.status == "blocked" for s in states):
+            self._board.set_status(self._ref(ctx), "todo")
         return True
 
     def _edit_ticket(self, ctx: ApplyContext, action: dict[str, Any]) -> bool:
@@ -123,7 +114,7 @@ class ActionApplier:
             self._board.retitle(ref, title)
         except Conflict:
             return False
-        issue = self._issues.for_feature(ctx.project.id, ctx.feature).get(ctx.incident.ticket)
+        issue = self._issues.for_project(ctx.project.id).get(ctx.incident.ticket)
         if issue is not None:
             self._host.set_issue_title(
                 self._host_project(ctx), issue.number, f"{ctx.incident.ticket}: {title}"
@@ -133,14 +124,11 @@ class ActionApplier:
 
     def _replan(self, ctx: ApplyContext, action: dict[str, Any]) -> bool:
         fix = action.get("fix")
-        if not _lines(fix, 500, 3) or self._has_replan(ctx):
+        # once per ticket on the resolver's own judgment; a replan a human asked for is always allowed
+        if not _lines(fix, 500, 3) or (self._has_replan(ctx) and not ctx.incident.human_input):
             return False
         report = (
-            Path(ctx.project.workspace)
-            / "work"
-            / ctx.feature
-            / "reports"
-            / f"{ctx.incident.ticket}-replan-{ctx.incident.k}.md"
+            reports_dir(Path(ctx.project.workspace)) / f"{ctx.incident.ticket}-replan-{ctx.incident.k}.md"
         )
         report.parent.mkdir(parents=True, exist_ok=True)
         report.write_text(f"{fix}\n")
@@ -149,11 +137,11 @@ class ActionApplier:
         return True
 
     def _has_replan(self, ctx: ApplyContext) -> bool:
-        actions = self._repo.actions_for(ctx.project.id, ctx.feature, ctx.incident.ticket)
+        actions = self._repo.actions_for(ctx.project.id, ctx.incident.ticket)
         return any(json.loads(text).get("type") == "replan" for text in actions)
 
     def escalate(self, ctx: ApplyContext, summary: str, ask: str) -> None:
-        issue = self._issues.for_feature(ctx.project.id, ctx.feature).get(ctx.incident.ticket)
+        issue = self._issues.for_project(ctx.project.id).get(ctx.incident.ticket)
         if issue is not None:
             self._host.add_issue_label(self._host_project(ctx), issue.number, NEEDS_HUMAN_LABEL)
             self._host.comment_issue(
@@ -161,4 +149,4 @@ class ActionApplier:
                 issue.number,
                 f"Limo needs a human.\n\n{summary}\n\nQuestion: {ask}",
             )
-        self._repo.set_ask(ctx.incident.id, ask)
+        self._repo.set_ask(ctx.incident.id, ask, summary or None)

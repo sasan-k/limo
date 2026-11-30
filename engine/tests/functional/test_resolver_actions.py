@@ -12,8 +12,8 @@ from tests.builders import add_cart_project, fx_env, get_status, set_status, wai
 from tests.fakes.host import FakeHost
 from tests.fakes.llm import FakeLlm, resolver_responder
 
-STEP = "/api/projects/shop/features/cart/step"
-INCIDENTS = "/api/projects/shop/features/cart/incidents"
+STEP = "/api/projects/shop/step"
+INCIDENTS = "/api/projects/shop/incidents"
 LABEL = "factory:needs-human"
 QUESTION = "## Q-3 [open] Which currency?\n- blocks: TKT-1\n- answer:\n"
 
@@ -42,7 +42,7 @@ def _flow(client: TestClient) -> dict[str, Any]:
 
 def _ticket_line(settings: Settings) -> str:
     out = subprocess.run(
-        ["fx", "tickets", "work/cart"],
+        ["fx", "tickets", "work"],
         cwd=settings.workspaces_dir / "shop",
         env=fx_env(settings, "shop"),
         check=True,
@@ -61,17 +61,37 @@ def test_ft_19_1_answer_marks_question_answered(
 ) -> None:
     """FT-19.1 an answer action marks the open question answered and sends its ticket back to todo."""
     add_cart_project(client, tmp_path)
-    write_workspace_file(settings, "shop", "work/cart/questions.md", QUESTION)
+    write_workspace_file(settings, "shop", "work/requirements/RQ-1/questions.md", QUESTION)
     llm.responder = resolver_responder(
         settings.skills_dir,
         _answer({"type": "answer", "question": "Q-3", "answer": "use EUR", "source": "context/data.md:12"}),
     )
     body = _flow(client)
-    text = (settings.workspaces_dir / "shop" / "work/cart/questions.md").read_text()
+    text = (settings.workspaces_dir / "shop" / "work/requirements/RQ-1/questions.md").read_text()
     assert body["reason"] == "resolved"
     assert "## Q-3 [answered]" in text
     assert "- answer: use EUR (source: context/data.md:12)" in text
     assert get_status(settings, "shop", "TKT-1") == "todo"
+
+
+def test_answer_unblocks_a_ticket_its_plan_blocked(
+    client: TestClient, tmp_path: Path, settings: Settings, llm: FakeLlm
+) -> None:
+    """Plan stopped TKT-1 as blocked on an open question; an answer action sends it back to todo, so plan
+    runs again with the answer, and the bundle says the ticket has no plan yet."""
+    add_cart_project(client, tmp_path)
+    write_workspace_file(settings, "shop", "work/requirements/RQ-1/questions.md", QUESTION)
+    set_status(settings, "shop", "TKT-1", "blocked")
+    (settings.workspaces_dir / "shop" / "work/plans/TKT-1.md").unlink()
+    llm.responder = resolver_responder(
+        settings.skills_dir,
+        _answer({"type": "answer", "question": "Q-3", "answer": "use EUR", "source": "human reply"}),
+    )
+    body = _flow(client)
+    assert body["reason"] == "resolved"
+    assert get_status(settings, "shop", "TKT-1") == "todo"
+    bundle = (settings.workspaces_dir / "shop" / "work/incidents/TKT-1-1.md").read_text()
+    assert "- plan: none (work/plans/TKT-1.md missing" in bundle
 
 
 def test_ft_19_2_edit_ticket_retitles(
@@ -88,7 +108,7 @@ def test_ft_19_2_edit_ticket_retitles(
     body = _flow(client)
     nxt = client.post(STEP).json()
     assert body["reason"] == "resolved"
-    assert _ticket_line(settings) == "TKT-1\tCart total includes tax"
+    assert _ticket_line(settings) == "TKT-1\tCart total includes tax\tRQ-1"
     assert _tkt1_issue(host).title == "TKT-1: Cart total includes tax"
     assert nxt["run"]["agent"] == "plan"
     assert nxt["run"]["ticket"] == "TKT-1"
@@ -118,11 +138,29 @@ def test_ft_19_4_replan_note_reaches_next_plan(
     wait_run(client, plan["run"]["id"])
     notes = [r for r in llm.requests if f"note: {fix}" in r.messages[0]["content"]]
     assert notes
-    assert (settings.workspaces_dir / "shop" / "work/cart/reports/TKT-1-replan-1.md").exists()
+    assert (settings.workspaces_dir / "shop" / "work/reports/TKT-1-replan-1.md").exists()
     set_status(settings, "shop", "TKT-1", "blocked")
     again = _flow(client)
     assert again["reason"] == "needs_human"
     assert LABEL in _tkt1_issue(host).labels
+
+
+def test_replan_a_human_asks_for_is_allowed_after_the_limit(
+    client: TestClient, tmp_path: Path, settings: Settings, llm: FakeLlm
+) -> None:
+    """The once-per-ticket replan limit covers the resolver's own judgment, not a replan a human asked for
+    through inbox Continue."""
+    replan = {"type": "replan", "fix": "verify STEP-9 with types only", "source": "x"}
+    _block_with(client, tmp_path, settings, llm, replan)
+    assert _flow(client)["reason"] == "resolved"
+    set_status(settings, "shop", "TKT-1", "blocked")
+    assert _flow(client)["reason"] == "needs_human"
+    item = next(i for i in client.get("/api/inbox").json() if i["kind"] == "escalation")
+    started = client.post(f"/api/inbox/{item['id']}/continue", json={"response": "Replan with run: all"})
+    assert started.json()["reason"] == "resolving"
+    wait_run(client, started.json()["run"]["id"])
+    assert client.post(STEP).json()["reason"] == "resolved"
+    assert get_status(settings, "shop", "TKT-1") == "todo"
 
 
 @pytest.mark.parametrize(
@@ -137,7 +175,7 @@ def test_ft_19_5_bad_answer_escalates(
 ) -> None:
     """FT-19.5 an answer for an unknown question or with an empty answer escalates."""
     _block_with(client, tmp_path, settings, llm, action)
-    write_workspace_file(settings, "shop", "work/cart/questions.md", QUESTION)
+    write_workspace_file(settings, "shop", "work/requirements/RQ-1/questions.md", QUESTION)
     body = _flow(client)
     assert body["reason"] == "needs_human"
 
@@ -150,7 +188,7 @@ def test_ft_19_6_bad_title_escalates(
     _block_with(client, tmp_path, settings, llm, {"type": "edit-ticket", "title": title, "source": "x"})
     body = _flow(client)
     assert body["reason"] == "needs_human"
-    assert _ticket_line(settings) == "TKT-1\tCart shows a total"
+    assert _ticket_line(settings) == "TKT-1\tCart shows a total\tRQ-1"
 
 
 def test_ft_19_7_host_failure_keeps_incident_open(
@@ -187,7 +225,7 @@ def test_ft_19_8_resolve_report_written(
     else:
         llm.fail_with = LlmError("down")
     _flow(client)
-    report = (settings.workspaces_dir / "shop" / "work/cart/reports/TKT-1-resolve-1.md").read_text()
+    report = (settings.workspaces_dir / "shop" / "work/reports/TKT-1-resolve-1.md").read_text()
     if case == "retry":
         assert "retry" in report
     else:
@@ -222,7 +260,7 @@ def test_ft_19_10_answer_to_closed_question_escalates(
         {"type": "answer", "question": "Q-3", "answer": "EUR", "source": "y"},
     )
     closed = "## Q-3 [answered] Which currency?\n- blocks: TKT-1\n- answer: EUR\n"
-    write_workspace_file(settings, "shop", "work/cart/questions.md", closed)
+    write_workspace_file(settings, "shop", "work/requirements/RQ-1/questions.md", closed)
     body = _flow(client)
     assert body["reason"] == "needs_human"
 

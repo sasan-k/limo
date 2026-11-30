@@ -10,7 +10,6 @@ from limo.store.db import connect
 @dataclass(frozen=True)
 class NewMr:
     project_id: str
-    feature: str
     ticket: str
     branch: str
 
@@ -19,7 +18,6 @@ class NewMr:
 class MrRecord:
     id: int
     project_id: str
-    feature: str
     ticket: str
     number: int
     url: str
@@ -44,11 +42,10 @@ class MergeRequestRepo:
         try:
             conn.execute(
                 "INSERT INTO merge_requests"
-                " (project_id, feature, ticket, number, url, branch, state, last_review_id, needs_push,"
-                " created_at) VALUES (?, ?, ?, ?, ?, ?, 'open', '', 0, ?)",
+                " (project_id, ticket, number, url, branch, state, last_review_id, needs_push,"
+                " created_at) VALUES (?, ?, ?, ?, ?, 'open', '', 0, ?)",
                 (
                     new.project_id,
-                    new.feature,
                     new.ticket,
                     ref.number,
                     ref.url,
@@ -60,22 +57,34 @@ class MergeRequestRepo:
         finally:
             conn.close()
 
-    def open_for(self, project_id: str, feature: str) -> list[MrRecord]:
+    def open_for(self, project_id: str) -> list[MrRecord]:
         conn = connect(self._db_path)
         try:
             rows = conn.execute(
-                "SELECT id, project_id, feature, ticket, number, url, branch, state,"
+                "SELECT id, project_id, ticket, number, url, branch, state,"
                 " last_review_id, needs_push FROM merge_requests"
-                " WHERE project_id = ? AND feature = ?"
-                " AND state = 'open' ORDER BY id",
-                (project_id, feature),
+                " WHERE project_id = ? AND state = 'open' ORDER BY id",
+                (project_id,),
             ).fetchall()
         finally:
             conn.close()
         return [_record(row) for row in rows]
 
-    def open_for_ticket(self, project_id: str, feature: str, ticket: str) -> MrRecord | None:
-        for record in self.open_for(project_id, feature):
+    def latest_by_ticket(self, project_id: str) -> dict[str, MrRecord]:
+        """Each ticket's newest MR/PR, in any state."""
+        conn = connect(self._db_path)
+        try:
+            rows = conn.execute(
+                "SELECT id, project_id, ticket, number, url, branch, state,"
+                " last_review_id, needs_push FROM merge_requests WHERE project_id = ? ORDER BY id",
+                (project_id,),
+            ).fetchall()
+        finally:
+            conn.close()
+        return {row["ticket"]: _record(row) for row in rows}
+
+    def open_for_ticket(self, project_id: str, ticket: str) -> MrRecord | None:
+        for record in self.open_for(project_id):
             if record.ticket == ticket:
                 return record
         return None

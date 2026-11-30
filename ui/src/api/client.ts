@@ -29,3 +29,9 @@ export function postJson<T>(path: string, body: unknown): Promise<T> {
 export function putJson<T>(path: string, body: unknown): Promise<T> {
   return sendJson<T>("PUT", path, body);
 }
+
+/** DELETE a resource; throws with the engine's error message on a non-2xx status. */
+export async function deleteResource(path: string): Promise<void> {
+  const response = await fetch(path, { method: "DELETE" });
+  if (!response.ok) throw await failure("DELETE", path, response);
+}

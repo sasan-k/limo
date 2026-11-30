@@ -15,11 +15,11 @@ class IssueService:
         self._repo = repo
         self._board = board
 
-    def sync(self, project: Project, feature: str, states: list[TicketState]) -> None:
-        rows = self._repo.for_feature(project.id, feature)
+    def sync(self, project: Project, states: list[TicketState]) -> None:
+        rows = self._repo.for_project(project.id)
         titles: dict[str, str] = {}
         if any(state.id not in rows for state in states):
-            titles = self._board.titles(Path(project.workspace), project.name, feature)
+            titles = self._board.titles(Path(project.workspace), project.name)
         hp = HostProject(name=project.name, git_url=project.git_url, kind=project.host)
         try:
             for state in states:
@@ -31,11 +31,10 @@ class IssueService:
                     self._host.set_issue_status(hp, ref.number, state.status)
                     self._repo.add(
                         project.id,
-                        feature,
                         IssueRow(ticket=state.id, number=ref.number, url=ref.url, status=state.status),
                     )
                 elif row.status != state.status:
                     self._host.set_issue_status(hp, row.number, state.status)
-                    self._repo.set_status(project.id, feature, state.id, state.status)
+                    self._repo.set_status(project.id, state.id, state.status)
         except HostError as e:
             raise ExternalError("host_error", "repo host call failed") from e

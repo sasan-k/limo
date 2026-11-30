@@ -13,7 +13,7 @@ from tests.fakes.llm import FakeLlm, stage_responder
 
 
 def step(client: TestClient) -> Any:
-    r = client.post("/api/projects/shop/features/cart/step")
+    r = client.post("/api/projects/shop/step")
     assert r.status_code == 200
     return r.json()
 
@@ -23,7 +23,7 @@ def set_mode(client: TestClient, mode: str) -> Any:
 
 
 def approval(client: TestClient, ticket: str = "TKT-1") -> Any:
-    return client.get(f"/api/projects/shop/features/cart/tickets/{ticket}/approval")
+    return client.get(f"/api/projects/shop/tickets/{ticket}/approval")
 
 
 def test_ft_201_1_new_project_runs_in_auto_mode(client: TestClient, tmp_path: Path) -> None:
@@ -116,7 +116,6 @@ def test_ft_201_7_manual_mode_holds_the_ticket_after_a_finished_stage(
     assert body["run_id"] == run["id"]
     assert body["result_status"] == "planned"
     assert body["ticket"] == "TKT-1"
-    assert body["feature"] == "cart"
     second = step(client)
     if second["run"] is not None:
         wait_run(client, second["run"]["id"])
@@ -232,7 +231,7 @@ def test_ft_201_12_missing_or_invalid_approval_is_reported(client: TestClient, t
     r = approval(client)
     assert r.status_code == 404
     assert r.json()["error"]["code"] == "approval_not_found"
-    r = client.get("/api/projects/nope/features/cart/tickets/TKT-1/approval")
+    r = client.get("/api/projects/nope/tickets/TKT-1/approval")
     assert r.status_code == 404
     assert r.json()["error"]["code"] == "project_not_found"
     r = approval(client, "TKT-x")

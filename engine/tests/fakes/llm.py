@@ -35,7 +35,7 @@ def stage_responder(skills_dir: Path) -> Callable[[LlmRequest], LlmResponse]:
             return final()
         agent = agents[request.system]
         fields = dict(part.split("=", 1) for part in request.messages[0]["content"].splitlines()[0].split())
-        argv = ["fx", "set", f"work/{fields['feature']}", fields["ticket"], f"status={NEXT_STATUS[agent]}"]
+        argv = ["fx", "set", "work", fields["ticket"], f"status={NEXT_STATUS[agent]}"]
         return tool_use("run_command", {"argv": argv})
 
     return respond

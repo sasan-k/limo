@@ -6,7 +6,6 @@ from pydantic import BaseModel, ConfigDict, Field
 class Hold(BaseModel):
     id: str
     project: str
-    feature: str
     ticket: str
     kind: Literal["budget"]
     reason: str
@@ -14,12 +13,16 @@ class Hold(BaseModel):
 
 
 class InboxItem(BaseModel):
+    """Something waiting for a human: a budget hold, a resolver escalation, or an open spec question."""
+
     id: str
     project: str
-    feature: str
-    ticket: str
-    kind: Literal["budget", "escalation", "approval"]
+    ticket: str | None = None
+    requirement: str | None = None
+    question: str | None = None
+    kind: Literal["budget", "escalation", "question", "approval"]
     reason: str
+    detail: str | None = None
     created_at: str
     link: str | None = None
     stage: Literal["plan", "build", "verify", "close"] | None = None

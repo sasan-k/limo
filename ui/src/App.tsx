@@ -1,18 +1,29 @@
-import { useState } from "react";
+import { cn } from "@/lib/utils";
+import { FolderGit2 } from "lucide-react";
+import { useState, type ComponentType } from "react";
 
 import { useLiveEvents } from "@/api/events";
+import { ProjectProvider, useChosenProject } from "@/api/projects";
 import { ApprovalModeSwitch } from "@/components/ApprovalModeSwitch";
 import { RunnerSwitch } from "@/components/RunnerSwitch";
+import { Select } from "@/components/Select";
+import { Sidebar } from "@/components/Sidebar";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { Button } from "@/components/ui/button";
+import { PAGE_ICON } from "@/lib/icons";
 import { AgentsPage } from "@/pages/AgentsPage";
+import { ArchitecturePage } from "@/pages/ArchitecturePage";
 import { BoardPage } from "@/pages/BoardPage";
 import { CostPage } from "@/pages/CostPage";
+import { HomePage, type Go } from "@/pages/HomePage";
 import { InboxPage } from "@/pages/InboxPage";
+import { PlanPage } from "@/pages/PlanPage";
 import { PromptsPage } from "@/pages/PromptsPage";
 
 const PAGES = {
+  Home: HomePage,
   Agents: AgentsPage,
+  Plan: PlanPage,
+  Architecture: ArchitecturePage,
   Board: BoardPage,
   Inbox: InboxPage,
   Prompts: PromptsPage,
@@ -20,38 +31,59 @@ const PAGES = {
 };
 type PageName = keyof typeof PAGES;
 
+/** Pages that show one project; the top bar offers the project picker only on these. */
+const PROJECT_PAGES: PageName[] = ["Home", "Plan", "Architecture", "Board", "Cost"];
+
+function ProjectPicker() {
+  const { names, project, setProject } = useChosenProject();
+  if (project === null) return null;
+  return (
+    <Select
+      label="Project"
+      hideLabel
+      icon={FolderGit2}
+      value={project}
+      options={names}
+      onChange={setProject}
+    />
+  );
+}
+
+function TopBar({ page }: { page: PageName }) {
+  return (
+    <header className="bg-background/40 sticky top-0 z-[5] flex h-14 items-center justify-between gap-4 px-6 backdrop-blur">
+      <div>{PROJECT_PAGES.includes(page) && <ProjectPicker />}</div>
+      <div className="flex items-center gap-2">
+        <div role="group" aria-label="Runner controls" className="flex items-center gap-2">
+          <RunnerSwitch />
+          <ApprovalModeSwitch />
+        </div>
+        <ThemeToggle />
+      </div>
+    </header>
+  );
+}
+
 export function App() {
   useLiveEvents();
-  const [page, setPage] = useState<PageName>("Agents");
-  const Page = PAGES[page];
+  const [page, setPage] = useState<PageName>("Home");
+  const Page: ComponentType<{ go: Go }> = PAGES[page];
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <header className="flex items-center justify-between gap-4 border-b border-border px-6 py-3">
-        <h1 className="text-lg font-semibold">Limo</h1>
-        <nav className="flex gap-1">
-          {(Object.keys(PAGES) as PageName[]).map((name) => (
-            <Button
-              key={name}
-              variant={name === page ? "default" : "ghost"}
-              size="sm"
-              aria-current={name === page ? "page" : undefined}
-              onClick={() => setPage(name)}
-            >
-              {name}
-            </Button>
-          ))}
-        </nav>
-        <div className="flex items-center gap-2">
-          <div role="group" aria-label="Runner controls" className="flex items-center gap-2">
-            <RunnerSwitch />
-            <ApprovalModeSwitch />
-          </div>
-          <ThemeToggle />
+    <ProjectProvider>
+      <div className="bg-background text-foreground flex min-h-screen bg-(image:--app-bg) bg-fixed">
+        <Sidebar pages={PAGE_ICON} page={page} onSelect={setPage} />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <TopBar page={page} />
+          <main
+            className={cn(
+              "flex w-full min-w-0 flex-1 flex-col gap-6 p-6",
+              page !== "Board" && "mx-auto max-w-[75rem]",
+            )}
+          >
+            <Page go={(name) => setPage(name as PageName)} />
+          </main>
         </div>
-      </header>
-      <main className="p-6">
-        <Page />
-      </main>
-    </div>
+      </div>
+    </ProjectProvider>
   );
 }

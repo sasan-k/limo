@@ -1,15 +1,25 @@
 import subprocess
 import time
 from pathlib import Path
+from unittest.mock import patch
 
+import pytest
 from fastapi.testclient import TestClient
 
 from limo.config import Settings
-from tests.builders import add_cart_project, drive_to_review, get_status, write_workspace_file
+from limo.hosts.repo import MergeRequestRepo
+from tests.builders import (
+    add_cart_project,
+    drive_to_review,
+    get_status,
+    ticket_dir,
+    write_ticket_file,
+    write_workspace_file,
+)
 from tests.fakes.llm import FakeLlm
 
-S = "/api/projects/shop/features/cart/step"
-P = "/api/projects/shop/features/cart/poll"
+S = "/api/projects/shop/step"
+P = "/api/projects/shop/poll"
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -39,16 +49,16 @@ def test_ft_7_1_ship_pushes_ticket_branch_without_work(client, llm, settings, ho
     """FT-7.1 SC-24 OP-1:happy"""
     add_cart_project(client, tmp_path)
     drive_to_review(client, llm, settings)
-    write_workspace_file(settings, "shop", "src/cart.py", "def total() -> int:\n    return 1\n")
-    write_workspace_file(settings, "shop", "work/cart/reports/x.md", "local")
+    write_ticket_file(settings, "shop", "TKT-1", "src/cart.py", "def total() -> int:\n    return 1\n")
+    write_workspace_file(settings, "shop", "work/reports/x.md", "local")
     r = client.post(S)
     assert r.status_code == 200
     assert r.json()["reason"] == "shipped"
     bare = tmp_path / "shop.git"
-    assert "return 1" in _git(bare, "show", "limo/cart/TKT-1:src/cart.py")
-    assert "work/cart/reports/x.md" not in _git(bare, "ls-tree", "-r", "--name-only", "limo/cart/TKT-1")
+    assert "return 1" in _git(bare, "show", "limo/TKT-1:src/cart.py")
+    assert "work/reports/x.md" not in _git(bare, "ls-tree", "-r", "--name-only", "limo/TKT-1")
     mr = host.mrs[1]
-    assert (mr.branch, mr.base, mr.state) == ("limo/cart/TKT-1", "main", "open")
+    assert (mr.branch, mr.base, mr.state) == ("limo/TKT-1", "main", "open")
     assert get_status(settings, "shop", "TKT-1") == "review"
 
 
@@ -93,8 +103,10 @@ def test_ft_7_5_next_ticket_branches_from_merged_base(client, llm, settings, hos
     run = r.json()["run"]
     assert (run["agent"], run["ticket"]) == ("plan", "TKT-2")
     _wait_run(client, run)
-    ws = _workspace(settings)
-    assert _git(ws, "rev-parse", "--abbrev-ref", "HEAD").strip() == "limo/cart/TKT-2"
+    assert not ticket_dir(settings, "shop", "TKT-1").exists()
+    ws = ticket_dir(settings, "shop", "TKT-2")
+    assert _git(ws, "rev-parse", "--abbrev-ref", "HEAD").strip() == "limo/TKT-2"
+    assert _git(_workspace(settings), "rev-parse", "--abbrev-ref", "HEAD").strip() == "main"
     main_sha = _git(tmp_path / "shop.git", "rev-parse", "main").strip()
     check = subprocess.run(["git", "-C", str(ws), "merge-base", "--is-ancestor", main_sha, "HEAD"])
     assert check.returncode == 0
@@ -107,14 +119,17 @@ def test_ft_7_6_requested_changes_return_ticket_to_todo(client, llm, settings, h
     host.request_changes(1, "rename total() to cart_total()")
     r = client.post(P)
     assert r.json()["changes_requested"] == ["TKT-1"]
-    report = _workspace(settings) / "work/cart/reports/TKT-1-review-1.md"
+    report = _workspace(settings) / "work/reports/TKT-1-review-1.md"
     assert "rename total() to cart_total()" in report.read_text()
     assert get_status(settings, "shop", "TKT-1") == "todo"
     r = client.post(S)
     run = r.json()["run"]
     assert (run["agent"], run["ticket"]) == ("plan", "TKT-1")
     _wait_run(client, run)
-    assert _git(_workspace(settings), "rev-parse", "--abbrev-ref", "HEAD").strip() == "limo/cart/TKT-1"
+    assert (
+        _git(ticket_dir(settings, "shop", "TKT-1"), "rev-parse", "--abbrev-ref", "HEAD").strip()
+        == "limo/TKT-1"
+    )
 
 
 def test_ft_7_7_reship_updates_existing_mr(client, llm, settings, host, tmp_path):
@@ -126,11 +141,11 @@ def test_ft_7_7_reship_updates_existing_mr(client, llm, settings, host, tmp_path
     r = client.post(S)
     _wait_run(client, r.json()["run"])
     drive_to_review(client, llm, settings)
-    write_workspace_file(settings, "shop", "src/cart.py", "def total() -> int:\n    return 2\n")
+    write_ticket_file(settings, "shop", "TKT-1", "src/cart.py", "def total() -> int:\n    return 2\n")
     r = client.post(S)
     assert r.json()["reason"] == "shipped"
     assert len(host.mrs) == 1
-    assert "return 2" in _git(tmp_path / "shop.git", "show", "limo/cart/TKT-1:src/cart.py")
+    assert "return 2" in _git(tmp_path / "shop.git", "show", "limo/TKT-1:src/cart.py")
 
 
 def test_ft_7_8_ship_is_idempotent(client, llm, settings, host, tmp_path):
@@ -158,18 +173,10 @@ def test_ft_7_9_host_failure_is_retried_by_next_step(client, llm, settings, host
     assert len(host.mrs) == 1
 
 
-def test_ft_7_10_poll_rejects_invalid_feature(client, llm, settings, host, tmp_path):
-    """FT-7.10 OP-2:validation"""
-    add_cart_project(client, tmp_path)
-    r = client.post("/api/projects/shop/features/Bad!/poll")
-    assert r.status_code == 422
-    assert r.json()["error"]["code"] == "validation_error"
-
-
 def test_ft_7_11_poll_unknown_project(client, llm, settings, host, tmp_path):
     """FT-7.11 OP-2:not-found"""
     add_cart_project(client, tmp_path)
-    r = client.post("/api/projects/nope/features/cart/poll")
+    r = client.post("/api/projects/nope/poll")
     assert r.status_code == 404
     assert r.json()["error"]["code"] == "project_not_found"
 
@@ -202,3 +209,54 @@ def test_ft_7_14_poll_host_failure(client, llm, settings, host, tmp_path):
     assert r.status_code == 502
     assert r.json()["error"]["code"] == "host_error"
     assert get_status(settings, "shop", "TKT-1") == "review"
+
+
+def test_auto_merge_failure_still_records_the_mr(client, llm, settings, host, tmp_path):
+    """Auto-merge off in the repo: the MR is still recorded, so merging it by hand finishes the ticket."""
+    add_cart_project(client, tmp_path)
+    drive_to_review(client, llm, settings)
+    host.fail_next.add("enable_auto_merge")
+    assert client.post(S).json()["reason"] == "shipped"
+    host.merge(1)
+    assert client.post(P).json()["merged"] == ["TKT-1"]
+    assert get_status(settings, "shop", "TKT-1") == "done"
+
+
+def test_ship_adopts_an_mr_opened_but_not_recorded(client, llm, settings, host, tmp_path):
+    """An MR already open for the ticket branch (an earlier ship failed before recording it) is adopted, not
+    opened again; once merged, the next poll finishes the ticket."""
+    add_cart_project(client, tmp_path)
+    drive_to_review(client, llm, settings)
+    host.fail_next.add("enable_auto_merge")
+    crash = patch.object(MergeRequestRepo, "add", side_effect=RuntimeError("crash before recording"))
+    with crash, pytest.raises(RuntimeError):
+        client.post(S)
+    host.merge(1)
+    assert client.post(S).json()["reason"] == "shipped"
+    assert len(host.mrs) == 1
+    assert client.post(P).json()["merged"] == ["TKT-1"]
+    assert get_status(settings, "shop", "TKT-1") == "done"
+
+
+def test_ship_never_commits_linked_dependencies(client, llm, settings, host, tmp_path):
+    """Installed dependencies linked into the ticket worktree are not part of its branch."""
+    add_cart_project(client, tmp_path)
+    (_workspace(settings) / "node_modules" / "pkg").mkdir(parents=True)
+    drive_to_review(client, llm, settings)
+    assert client.post(S).json()["reason"] == "shipped"
+    files = _git(tmp_path / "shop.git", "ls-tree", "-r", "--name-only", "limo/TKT-1")
+    assert "node_modules" not in files
+
+
+def test_board_shows_each_tickets_mr_and_its_state(client, llm, settings, host, tmp_path):
+    """Board and ticket details carry the ticket's MR/PR (number, link, state); none before shipping."""
+    add_cart_project(client, tmp_path)
+    board = "/api/projects/shop/board"
+    assert all(t["mr"] is None for t in client.get(board).json()["tickets"])
+    _ship(client, llm, settings)
+    mr = {"number": 1, "url": "https://host.example/mr/1", "state": "open", "kind": "PR"}
+    assert client.get(f"{board}/TKT-1").json()["ticket"]["mr"] == mr
+    host.merge(1)
+    client.post(P)
+    tkt1 = next(t for t in client.get(board).json()["tickets"] if t["id"] == "TKT-1")
+    assert tkt1["mr"]["state"] == "merged"

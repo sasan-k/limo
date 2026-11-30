@@ -24,7 +24,7 @@ class RunIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     agent: Literal["architecture", "spec", "plan", "build", "verify", "close", "resolver"]
-    feature: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,39}$")
+    requirement: str | None = Field(default=None, pattern=r"^RQ-\d+$")
     ticket: str | None = Field(default=None, pattern=r"^TKT-\d+$")
     args: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9 =-]{0,79}$")
     ticket_status: str | None = Field(default=None, pattern=r"^[a-z]+$")
@@ -35,7 +35,7 @@ class Run(BaseModel):
     id: str
     project: str
     agent: str
-    feature: str
+    requirement: str | None
     ticket: str | None
     status: RunStatus
     model: str
@@ -49,6 +49,7 @@ class Run(BaseModel):
     ticket_status: str | None = None
     note: str | None = None
     attempt: int = 1
+    tool_calls: int | None = None  # tools the agent called in this run
 
 
 class ToolCall(BaseModel):

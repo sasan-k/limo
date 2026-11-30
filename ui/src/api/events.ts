@@ -3,13 +3,25 @@ import { useEffect } from "react";
 
 /** SSE event type → REST queries it invalidates (api.md › SSE events; REST stays the truth). */
 export const INVALIDATES: Record<string, QueryKey[]> = {
-  "run.started": [["agent-cards"]],
+  "run.started": [["agent-cards"], ["agent-runs"], ["architecture"]],
   "run.updated": [["agent-cards"]],
-  "run.finished": [["agent-cards"], ["board"], ["inbox"], ["costs"], ["approval"]],
+  "run.finished": [
+    ["agent-cards"],
+    ["agent-runs"],
+    ["board"],
+    ["inbox"],
+    ["costs"],
+    ["costs-total"],
+    ["requirements"],
+    ["requirement"],
+    ["architecture"],
+    ["approval"],
+  ],
   "incident.opened": [["agent-cards"], ["board"], ["inbox"]],
-  "cost.updated": [["agent-cards"], ["costs"]],
+  "cost.updated": [["agent-cards"], ["agent-runs"], ["costs"], ["costs-total"]],
   "ticket.changed": [["board"], ["inbox"], ["approval"]],
   "prompt.saved": [["prompt"], ["prompt-history"]],
+  "requirement.changed": [["requirements"], ["requirement"], ["inbox"]],
 };
 
 /** Opens one EventSource on /api/events and refetches the matching queries on each event. */

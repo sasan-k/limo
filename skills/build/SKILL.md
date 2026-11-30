@@ -1,27 +1,30 @@
 ---
 name: factory-build
 description: Factory stage 3. Implement one ticket by following its plan step by step, reading only the plan's context pack. Stops and reports instead of improvising.
-argument-hint: <feature> TKT-n
+argument-hint: TKT-n
 ---
 # Build (stage 3)
 
 Follow the plan exactly. You do not design, explore, or improve.
 
 ## Input
-- `work/<feature>/plans/TKT-n.md`
+- `work/plans/TKT-n.md`
 - Only the files listed in its **Context pack**:
   - file a step edits → read the whole file
   - file only imitated (`like:`) → read only its line range; no range given → read the whole file
   - file marked `read` → read it whole; it may show routes, helpers and signatures your steps need
   - files any step of this plan creates or edits (`file:` lines) are always yours to read and fix
+  - a read that returns only part of a file starts with `[path: lines a-b of n]`: the rest of the
+    file exists, you just cannot read it; never treat that part as the whole file
 - `context/INDEX.md` → **Commands** section only
 - Tools: issue independent reads, lists and searches together in one turn; read line ranges when you
-  know where to look. Every tool result stays in your context for every later turn.
+  know where to look. Every tool result stays in your context for every later turn. Long command output is
+  cut to its head and tail: narrow a command rather than rerun it whole.
 
 ## Output
 - Code and tests changed as the steps say. No commit.
-- `work/<feature>/reports/TKT-n-build-r<rev>-<try>.md` from `templates/build-report.md` (this skill dir)
-  `<rev>` = plan `revision`; `<try>` = `build_tries` from `fx status work/<feature> TKT-n` + 1
+- `work/reports/TKT-n-build-r<rev>-<try>.md` from `templates/build-report.md` (this skill dir)
+  `<rev>` = plan `revision`; `<try>` = `build_tries` from `fx status work TKT-n` + 1
 
 ## Steps
 Run the steps the plan's `run:` names — `all`: every STEP under Steps; `from-STEP-<n>`: STEP-n and the ones after it
@@ -43,6 +46,17 @@ After the last step:
 2. Run the ticket's functional tests (test-one command per FT file).
 3. A failure here → stop with the last step = `final check`.
 
+## Windows (long builds)
+The engine runs a long build as several fresh sessions. A task with `window=STEP-a..STEP-b`:
+- Run only STEP-a to STEP-b. Earlier steps passed in an earlier session: trust their files.
+- Read the `progress:` file first if it exists; it lists the earlier sessions' steps.
+- Each time a step passes, rewrite the progress file with one more line at its end:
+  `- STEP-n ✅ verify passed — files: <paths this step created or edited>`. The engine checks the last one.
+- Without `final`: after STEP-b passes, end at once with `window done: STEP-b`. No final check, no report, no `fx set`.
+- With `final`: after STEP-b, do the after-last-step checks, then write the report for all steps (earlier ones and
+  their files from the progress file) and Finish.
+- A stop in any window: write the report (the progress file's steps plus yours) and Finish as stopped.
+
 ## Stop (write report with result `stopped`) when
 - A step needs a file not in the context pack
 - An instruction is impossible, ambiguous, or conflicts with the code
@@ -57,5 +71,5 @@ On stop, leave the code as it is (no rollback). The report names the last step t
 - Report facts only; error excerpts ≤ 10 lines.
 
 ## Finish
-- Done: `fx set work/<feature> TKT-n status=built build_tries=+1`
-- Stopped: `fx set work/<feature> TKT-n build_tries=+1`
+- Done: `fx set work TKT-n status=built build_tries=+1`
+- Stopped: `fx set work TKT-n build_tries=+1`

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { vi } from "vitest";
 
 import type { AgentCard } from "@/api/types";
@@ -32,7 +32,11 @@ export function serveCards(cards: { current: AgentCard[] }, status = 200): void 
   vi.stubGlobal("EventSource", FakeEventSource);
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => new Response(JSON.stringify(cards.current), { status })),
+    vi.fn(async (path: string) =>
+      path.startsWith("/api/agent-runs")
+        ? new Response("[]", { status: 200 })
+        : new Response(JSON.stringify(cards.current), { status }),
+    ),
   );
 }
 
@@ -59,14 +63,15 @@ export function serveApi(routes: { current: Record<string, unknown> }): ApiCall[
   return calls;
 }
 
-/** Renders the whole app with a fresh query client (no retries). */
-export function renderApp(): void {
+/** Renders the whole app with a fresh query client (no retries), then opens `page` (Home by default). */
+export function renderApp(page?: string): void {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
       <App />
     </QueryClientProvider>,
   );
+  if (page) fireEvent.click(screen.getByRole("button", { name: page }));
 }
 
 export function card(overrides: Partial<AgentCard> = {}): AgentCard {
@@ -75,7 +80,7 @@ export function card(overrides: Partial<AgentCard> = {}): AgentCard {
     model: "claude-haiku-5-5",
     state: "idle",
     project: "shop",
-    feature: "cart",
+    requirement: null,
     ticket: "TKT-1",
     cost: "0.400000",
     last_run: {

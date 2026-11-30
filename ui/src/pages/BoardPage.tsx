@@ -1,83 +1,234 @@
-import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useCallback, useState, type DragEvent } from "react";
 
-import { useBoard } from "@/api/board";
-import { useChosenProject } from "@/api/projects";
-import type { Board, BoardTicket } from "@/api/types";
+import { TICKET_DRAG, useBoard, useQueue } from "@/api/board";
+import { getJson } from "@/api/client";
+import type { AgentCard, Board, BoardTicket, CostTotals, InboxItem } from "@/api/types";
 import { BoardFilterBar } from "@/components/BoardFilterBar";
-import { Select } from "@/components/Select";
-import { TicketCard } from "@/components/TicketCard";
-import { TicketDetail } from "@/components/TicketDetail";
-import { statusLabel } from "@/lib/format";
+import { ErrorNote, Loading } from "@/components/Notice";
+import { PageHeader } from "@/components/PageHeader";
+import { ProjectGate } from "@/components/ProjectGate";
+import { TicketCard, type Activity } from "@/components/TicketCard";
+import { TicketView } from "@/components/TicketView";
 import { useBoardFilter } from "@/lib/boardFilter";
+import { PAGE_ICON } from "@/lib/icons";
+import { boardStages, stageLook, stageOf, type Stage } from "@/lib/stages";
+import { TONE_BADGE, TONE_SOLID } from "@/lib/status";
+import { cn } from "@/lib/utils";
 
-type Opened = { feature: string; id: string };
-
-function findTicket(board: Board | undefined, open: Opened | null): BoardTicket | undefined {
-  if (!board || !open) return undefined;
-  return board.features.find((f) => f.name === open.feature)?.tickets.find((t) => t.id === open.id);
+/** Drop target props for a column: a ticket card dropped here calls `onDrop` with its id. */
+function useDropTarget(onDrop: ((id: string) => void) | undefined) {
+  const [over, setOver] = useState(false);
+  if (onDrop === undefined) return { over: false, handlers: {} };
+  const accepts = (e: DragEvent) => e.dataTransfer.types.includes(TICKET_DRAG);
+  const handlers = {
+    onDragOver: (e: DragEvent) => {
+      if (!accepts(e)) return;
+      e.preventDefault();
+      setOver(true);
+    },
+    onDragLeave: () => setOver(false),
+    onDrop: (e: DragEvent) => {
+      setOver(false);
+      const id = e.dataTransfer.getData(TICKET_DRAG);
+      if (id) onDrop(id);
+    },
+  };
+  return { over, handlers };
 }
 
-function FeatureBoard({ board, onOpen }: { board: Board; onOpen: (opened: Opened) => void }) {
+function ColumnHeader({ stage, count }: { stage: Stage; count: number }) {
+  const { tone } = stageLook(stage);
+  return (
+    <h2 className="flex items-center gap-2 px-1 pt-1 text-sm font-semibold">
+      <span aria-hidden className={cn("size-2 rounded-full", TONE_SOLID[tone])} />
+      {stage.label}
+      <span
+        className={cn(
+          "ml-auto rounded-full border px-2 text-xs leading-5 font-semibold tabular-nums",
+          TONE_BADGE[tone],
+        )}
+      >
+        {count}
+      </span>
+    </h2>
+  );
+}
+
+function Column(props: {
+  stage: Stage;
+  tickets: BoardTicket[];
+  selected: string | null;
+  activity: ReadonlyMap<string, Activity>;
+  queued: ReadonlySet<string>;
+  costs: Readonly<Record<string, string>>;
+  onOpen: (id: string) => void;
+  onDrop?: (id: string) => void;
+}) {
+  const { over, handlers } = useDropTarget(props.onDrop);
+  return (
+    <section
+      aria-label={props.stage.label}
+      data-drop-over={over ? "true" : undefined}
+      className={cn(
+        "bg-muted flex w-64 shrink-0 flex-col gap-2 rounded-lg p-2.5 outline-2 outline-transparent outline-dashed",
+        over && "outline-ring",
+      )}
+      {...handlers}
+    >
+      <ColumnHeader stage={props.stage} count={props.tickets.length} />
+      {props.tickets.map((ticket) => (
+        <TicketCard
+          key={ticket.id}
+          ticket={ticket}
+          selected={ticket.id === props.selected}
+          activity={props.activity.get(ticket.id)}
+          queued={props.queued.has(ticket.id)}
+          cost={props.costs[ticket.id]}
+          onOpen={() => props.onOpen(ticket.id)}
+        />
+      ))}
+    </section>
+  );
+}
+
+/** The stage column a ticket shows in: a todo ticket is planning once queued or while its plan runs. */
+function shownIn(ticket: BoardTicket, queued: ReadonlySet<string>, activity: ReadonlyMap<string, Activity>) {
+  return stageOf(ticket, queued.has(ticket.id) || activity.get(ticket.id)?.kind === "working");
+}
+
+/** Drop handlers per column: Planning queues a ticket for planning, todo takes it off the queue. */
+function dropFor(stage: string, queued: ReadonlySet<string>, set: (id: string, queued: boolean) => void) {
+  if (stage === "planning") return (id: string) => set(id, true);
+  if (stage === "todo")
+    return (id: string) => {
+      if (queued.has(id)) set(id, false);
+    };
+  return undefined;
+}
+
+const DOING: Record<string, string> = {
+  plan: "planning",
+  build: "building",
+  verify: "verifying",
+  close: "closing",
+  resolver: "resolving",
+};
+
+/** An agent working on a ticket, or stuck on it. */
+function agentActivity(card: AgentCard): Activity {
+  const doing = DOING[card.agent] ?? card.agent;
+  return card.state === "active"
+    ? { kind: "working", label: `${doing}…` }
+    : { kind: "stuck", label: `stuck ${doing}` };
+}
+
+/** What is happening to each ticket of the project right now: an agent working on it, an agent stuck on it,
+ * or a hold waiting for a human in the inbox. An agent beats a hold. */
+function useTicketActivity(project: string): ReadonlyMap<string, Activity> {
+  const agents = useQuery({
+    queryKey: ["agent-cards"],
+    queryFn: () => getJson<AgentCard[]>("/api/agent-cards"),
+  });
+  const inbox = useQuery({ queryKey: ["inbox"], queryFn: () => getJson<InboxItem[]>("/api/inbox") });
+  const holds = (Array.isArray(inbox.data) ? inbox.data : []).filter(
+    (i) => i.project === project && i.ticket,
+  );
+  const busy = (agents.data ?? []).filter((a) => a.project === project && a.ticket && a.state !== "idle");
+  return new Map<string, Activity>([
+    ...holds.map((i): [string, Activity] => [i.ticket!, { kind: "waiting", label: "waiting for you" }]),
+    ...busy.map((a): [string, Activity] => [a.ticket!, agentActivity(a)]),
+  ]);
+}
+
+function Columns(props: {
+  project: string;
+  board: Board;
+  selected: string | null;
+  onOpen: (id: string) => void;
+}) {
+  const activity = useTicketActivity(props.project);
+  const queue = useQueue(props.project);
+  const costs = useQuery({
+    queryKey: ["costs", props.project],
+    queryFn: () => getJson<CostTotals>(`/api/projects/${encodeURIComponent(props.project)}/costs`),
+  });
+  const { statuses, tickets } = props.board;
+  const queued = new Set(props.board.queued);
+  const shown = new Map(tickets.map((t) => [t.id, shownIn(t, queued, activity)]));
   return (
     <>
-      {board.features.map((feature) => (
-        <section key={feature.name} aria-label={`feature ${feature.name}`} className="flex flex-col gap-3">
-          <h2 className="font-semibold">{feature.name}</h2>
-          <div className="grid auto-cols-[minmax(12rem,1fr)] grid-flow-col gap-3 overflow-x-auto">
-            {board.statuses.map((status) => (
-              <section
-                key={status}
-                aria-label={`${feature.name} ${statusLabel(status)}`}
-                className="flex flex-col gap-2 rounded-lg bg-muted p-2"
-              >
-                <h3 className="text-muted-foreground text-xs font-medium uppercase">{statusLabel(status)}</h3>
-                {feature.tickets
-                  .filter((t) => t.status === status)
-                  .map((ticket) => (
-                    <TicketCard
-                      key={ticket.id}
-                      ticket={ticket}
-                      onOpen={() => onOpen({ feature: feature.name, id: ticket.id })}
-                    />
-                  ))}
-              </section>
-            ))}
-          </div>
-        </section>
-      ))}
+      {queue.isError && <ErrorNote message={queue.error.message} />}
+      <div className="flex gap-3 overflow-x-auto pb-2">
+        {boardStages(statuses).map((stage) => (
+          <Column
+            key={stage.id}
+            stage={stage}
+            tickets={tickets.filter((t) => shown.get(t.id) === stage.id)}
+            selected={props.selected}
+            activity={activity}
+            queued={queued}
+            costs={costs.data?.per_ticket ?? {}}
+            onOpen={props.onOpen}
+            onDrop={dropFor(stage.id, queued, (id, q) => queue.mutate({ id, queued: q }))}
+          />
+        ))}
+      </div>
     </>
   );
 }
 
-/** Tickets of every feature of one project, in one column per ticket status (REQ-40); a ticket's Details opens its detail (REQ-77, REQ-83); filtered by requirement and text, remembered and reset on project change (REQ-95, REQ-96). */
-export function BoardPage() {
-  const { projects, names, project, setProject } = useChosenProject();
+function BoardBody({ project }: { project: string }) {
+  const [selected, setSelected] = useState<string | null>(null);
+  const close = useCallback(() => setSelected(null), []);
   const { filter, setFilter, clear } = useBoardFilter(project);
-  const [open, setOpen] = useState<Opened | null>(null);
   const board = useBoard(project, filter);
-  if (projects.isPending) return <p className="text-muted-foreground">Loading projects…</p>;
-  if (projects.isError) return <p className="text-destructive">Could not load projects.</p>;
-  if (project === null) return <p className="text-muted-foreground">No projects yet.</p>;
-  const selected = findTicket(board.data, open);
+  const bar = (
+    <BoardFilterBar
+      requirements={board.data?.requirements ?? []}
+      filter={filter}
+      onChange={setFilter}
+      onClear={clear}
+    />
+  );
+  if (board.isPending) return <Loading label="Loading board" />;
+  if (board.isError)
+    return (
+      <>
+        {bar}
+        <ErrorNote message={board.error.message} onRetry={() => void board.refetch()} />
+      </>
+    );
   return (
-    <div className="flex flex-col gap-4">
-      <Select label="Project" value={project} options={names} onChange={setProject} />
-      <BoardFilterBar
-        requirements={board.data?.requirements ?? []}
-        filter={filter}
-        onChange={setFilter}
-        onClear={clear}
-      />
-      {board.isError && <p className="text-destructive">{board.error.message}</p>}
-      {selected && open && (
-        <TicketDetail
+    <>
+      {bar}
+      <Columns project={project} board={board.data} selected={selected} onOpen={setSelected} />
+      {selected !== null && (
+        <TicketView
           project={project}
-          feature={open.feature}
-          ticket={selected}
-          onClose={() => setOpen(null)}
+          id={selected}
+          queued={board.data.queued.includes(selected)}
+          onClose={close}
         />
       )}
-      {board.data && <FeatureBoard board={board.data} onOpen={setOpen} />}
-    </div>
+    </>
+  );
+}
+
+/** Every ticket of one project, from all its requirement documents, in one column per status (REQ-40).
+ * Clicking a ticket opens its details beside the board. Filtered by requirement and text, remembered per browser
+ * and reset when the project changes (REQ-95, REQ-96). Columns are stages: a ticket sits in the stage it is in now (planned → building until build
+ * finishes) and moves on as each stage ends. Dragging a todo ticket onto Planning (or Queue to plan in
+ * its details) queues it: the runner plans only queued tickets, in dependency order. Dragging it back to todo dequeues it. */
+export function BoardPage() {
+  return (
+    <>
+      <PageHeader
+        icon={PAGE_ICON.Board}
+        title="Board"
+        description="Every ticket of this project, by stage: each column is the stage a ticket is in now. Drag a todo ticket onto planning to queue it for the runner."
+      />
+      <ProjectGate>{(project) => <BoardBody project={project} />}</ProjectGate>
+    </>
   );
 }

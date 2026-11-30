@@ -7,33 +7,35 @@ import { type ApiCall, renderApp, serveApi } from "./harness";
 
 const SHOP = "/api/projects/shop/board";
 
-function ticket(id: string, title: string): BoardTicket {
-  return { id, title, status: "todo", depends_on: [], build_tries: 0, plan_tries: 0 };
+function ticket(id: string, title: string, requirement: string): BoardTicket {
+  return {
+    id,
+    title,
+    requirement,
+    status: "todo",
+    scope: ["ui"],
+    scenarios: [],
+    depends_on: [],
+    build_tries: 0,
+    plan_tries: 0,
+  };
 }
 
-function board(project: string, requirements: string[], features: Board["features"]): Board {
-  return { project, statuses: ["todo"], requirements, features };
+function board(project: string, requirements: string[], tickets: BoardTicket[]): Board {
+  return { project, statuses: ["todo"], requirements, tickets, queued: [] };
 }
 
-const RQ1 = { name: "RQ-1", tickets: [ticket("TKT-1", "Runner works")] };
-const TKT20 = ticket("TKT-20", "Projects page lists projects");
-const RQ2 = { name: "RQ-2", tickets: [TKT20, ticket("TKT-21", "Header remembers choice")] };
+const RQ1 = [ticket("TKT-1", "Runner works", "RQ-1")];
+const TKT20 = ticket("TKT-20", "Projects page lists projects", "RQ-2");
+const RQ2 = [TKT20, ticket("TKT-21", "Header remembers choice", "RQ-2")];
 
 const ROUTES = {
   current: {
     "/api/projects": [{ name: "shop" }, { name: "other" }],
-    [SHOP]: board("shop", ["RQ-1", "RQ-2"], [RQ1, RQ2]),
-    [`${SHOP}?requirement=RQ-2`]: board("shop", ["RQ-1", "RQ-2"], [RQ2]),
-    [`${SHOP}?requirement=RQ-2&text=project`]: board(
-      "shop",
-      ["RQ-1", "RQ-2"],
-      [{ name: "RQ-2", tickets: [TKT20] }],
-    ),
-    "/api/projects/other/board": board(
-      "other",
-      ["RQ-7"],
-      [{ name: "RQ-7", tickets: [ticket("TKT-70", "Other ticket")] }],
-    ),
+    [SHOP]: board("shop", ["RQ-1", "RQ-2"], [...RQ1, ...RQ2]),
+    [`${SHOP}?requirement=RQ-2`]: board("shop", ["RQ-1", "RQ-2"], RQ2),
+    [`${SHOP}?requirement=RQ-2&text=project`]: board("shop", ["RQ-1", "RQ-2"], [TKT20]),
+    "/api/projects/other/board": board("other", ["RQ-7"], [ticket("TKT-70", "Other ticket", "RQ-7")]),
   } as Record<string, unknown>,
 };
 

@@ -1,10 +1,17 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Path, Query
 
-from limo.board.models import REQUIREMENT_MAX_LENGTH, REQUIREMENT_PATTERN, TEXT_MAX_LENGTH, Board
+from limo.board.models import (
+    REQUIREMENT_MAX_LENGTH,
+    REQUIREMENT_PATTERN,
+    TEXT_MAX_LENGTH,
+    Board,
+    TicketDetail,
+)
 from limo.board.service import BoardService
 
+TKT = r"^TKT-\d+$"
 RequirementFilter = Annotated[
     str | None, Query(pattern=REQUIREMENT_PATTERN, max_length=REQUIREMENT_MAX_LENGTH)
 ]
@@ -17,5 +24,17 @@ def board_router(service: BoardService) -> APIRouter:
     @router.get("/api/projects/{name}/board", response_model=Board)
     def get_board(name: str, requirement: RequirementFilter = None, text: TextFilter = None) -> Board:
         return service.board(name, requirement, text)
+
+    @router.put("/api/projects/{name}/board/queue/{ticket}", response_model=Board)
+    def enqueue(name: str, ticket: Annotated[str, Path(pattern=TKT)]) -> Board:
+        return service.enqueue(name, ticket)
+
+    @router.delete("/api/projects/{name}/board/queue/{ticket}", response_model=Board)
+    def dequeue(name: str, ticket: Annotated[str, Path(pattern=TKT)]) -> Board:
+        return service.dequeue(name, ticket)
+
+    @router.get("/api/projects/{name}/board/{ticket}", response_model=TicketDetail)
+    def get_ticket(name: str, ticket: Annotated[str, Path(pattern=TKT)]) -> TicketDetail:
+        return service.ticket(name, ticket)
 
     return router

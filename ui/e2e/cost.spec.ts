@@ -6,7 +6,7 @@ test("FT-15.6 cost page renders empty totals in light and dark with AA contrast"
     await page.goto("/");
     await page.evaluate((m) => localStorage.setItem("limo-theme", m), mode);
     await page.reload();
-    await page.getByRole("button", { name: "Cost" }).click();
+    await page.getByRole("navigation", { name: "pages" }).getByRole("button", { name: "Cost" }).click();
     await expect(page.getByTestId("cost-overall")).toHaveText("$0.00");
     await expect(
       page.getByRole("region", { name: "Per agent", exact: true }).getByText("No cost yet."),

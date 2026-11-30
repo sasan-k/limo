@@ -28,6 +28,17 @@ class TokenCounts(BaseModel):
 class AgentTicketCost(BaseModel):
     agent: str
     ticket: str
+    requirement: str | None = None  # the ticket's RQ-n, or the spec run's; None for work outside any
+    cost: str
+
+
+class RequirementCost(BaseModel):
+    """What one requirement document cost: its spec runs plus every agent run on its tickets."""
+
+    requirement: str
+    title: str
+    status: str
+    tickets: list[str]
     cost: str
 
 
@@ -35,4 +46,11 @@ class CostTotals(BaseModel):
     per_agent: dict[str, str]
     per_ticket: dict[str, str]
     per_agent_ticket: list[AgentTicketCost]
+    per_requirement: list[RequirementCost] = []
+    overall: str
+
+
+class CostOverall(BaseModel):
+    """What every agent run has cost so far, across all projects."""
+
     overall: str

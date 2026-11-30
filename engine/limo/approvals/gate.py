@@ -23,16 +23,13 @@ class ApprovalGate:
         if project is None or project.approval_mode != "manual":
             return
         workspace = Path(project.workspace)
-        states, _ = self._board.read(workspace, project.name, run.feature)
+        states, _ = self._board.read(workspace, project.name)
         if next((s.status for s in states if s.id == run.ticket), None) != result:
             return  # stage did not move the ticket to its result: failures stay as today
-        self._board.set_status(
-            TicketRef(workspace, project.name, run.feature, run.ticket), "awaiting_approval"
-        )
+        self._board.set_status(TicketRef(workspace, project.name, run.ticket), "awaiting_approval")
         self._repo.add(
             Approval(
                 run_id=run.id,
-                feature=run.feature,
                 ticket=run.ticket,
                 stage=cast(Stage, run.agent),
                 result_status=result,

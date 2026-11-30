@@ -7,7 +7,9 @@ EVENT_TYPES: tuple[str, ...] = (
     "incident.opened",
     "cost.updated",
     "prompt.saved",
+    "requirement.changed",
 )
+REQUIREMENT_STATUSES: tuple[str, ...] = ("new", "specifying", "questions", "ticketed", "done", "failed")
 TICKET_STATUSES: tuple[str, ...] = (
     "todo",
     "planned",

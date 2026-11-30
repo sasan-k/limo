@@ -53,6 +53,14 @@ class FakeHost:
         self.calls.append(("open_merge_request", branch))
         return MergeRequestRef(number=number, url=f"https://host.example/mr/{number}")
 
+    def find_merge_request(self, project: HostProject, branch: str) -> MergeRequestRef | None:
+        self._check("find_merge_request")
+        self.calls.append(("find_merge_request", branch))
+        found = [n for n, mr in self.mrs.items() if mr.branch == branch]
+        return (
+            MergeRequestRef(number=found[-1], url=f"https://host.example/mr/{found[-1]}") if found else None
+        )
+
     def enable_auto_merge(self, project: HostProject, number: int) -> None:
         self._check("enable_auto_merge")
         self.calls.append(("enable_auto_merge", number))

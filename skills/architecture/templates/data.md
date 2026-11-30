@@ -18,7 +18,7 @@
 - rules: <e.g. forward-only, no destructive change without ADR>
 
 ## Ownership
-- a module only reads/writes its own tables; cross-module via <API/events> (ADR-n)
+- a module only reads/writes its own tables; cross-module via <API/events>
 
 ## Main entities
 <!-- one line each; the schema files are the source of truth -->

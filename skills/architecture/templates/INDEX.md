@@ -16,13 +16,13 @@
 |---|---|
 | writes or reviews any code | code-rules.md (always) |
 | plans any ticket | security.md, performance.md (always) |
+| changes UI code (if ui.md exists) | ui.md |
 | needs to find where things live | layout.md |
 | adds/changes an endpoint, message, or contract | api.md |
 | adds/changes tables, fields, migrations | data.md |
 | defines functional tests | testing.md |
 | needs versions, libs, build/test commands | stack.md |
 | uses domain terms | glossary.md |
-| touches a scope listed in adr/INDEX.md | adr/ADR-n.md (L2 first) |
 
 ## Commands
 - build: `<cmd>`
@@ -31,5 +31,5 @@
 - lint/format: `<cmd>`
 - quality gates: see code-rules.md › Quality gates
 
-## Scope tags (fixed vocabulary for ADRs and tickets)
+## Scope tags (fixed vocabulary for tickets)
 `api` `persistence` `events` `auth` `ui` `infra` `testing` `<add project-specific>`
