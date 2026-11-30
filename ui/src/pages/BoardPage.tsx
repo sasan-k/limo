@@ -1,14 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useState, type DragEvent } from "react";
 
-import { TICKET_DRAG, useQueue } from "@/api/board";
+import { TICKET_DRAG, useBoard, useQueue } from "@/api/board";
 import { getJson } from "@/api/client";
 import type { AgentCard, Board, BoardTicket, CostTotals, InboxItem } from "@/api/types";
+import { BoardFilterBar } from "@/components/BoardFilterBar";
 import { ErrorNote, Loading } from "@/components/Notice";
 import { PageHeader } from "@/components/PageHeader";
 import { ProjectGate } from "@/components/ProjectGate";
 import { TicketCard, type Activity } from "@/components/TicketCard";
 import { TicketView } from "@/components/TicketView";
+import { useBoardFilter } from "@/lib/boardFilter";
 import { PAGE_ICON } from "@/lib/icons";
 import { boardStages, stageLook, stageOf, type Stage } from "@/lib/stages";
 import { TONE_BADGE, TONE_SOLID } from "@/lib/status";
@@ -179,14 +181,27 @@ function Columns(props: {
 function BoardBody({ project }: { project: string }) {
   const [selected, setSelected] = useState<string | null>(null);
   const close = useCallback(() => setSelected(null), []);
-  const board = useQuery({
-    queryKey: ["board", project],
-    queryFn: () => getJson<Board>(`/api/projects/${encodeURIComponent(project)}/board`),
-  });
+  const { filter, setFilter, clear } = useBoardFilter(project);
+  const board = useBoard(project, filter);
+  const bar = (
+    <BoardFilterBar
+      requirements={board.data?.requirements ?? []}
+      filter={filter}
+      onChange={setFilter}
+      onClear={clear}
+    />
+  );
   if (board.isPending) return <Loading label="Loading board" />;
-  if (board.isError) return <ErrorNote message={board.error.message} onRetry={() => void board.refetch()} />;
+  if (board.isError)
+    return (
+      <>
+        {bar}
+        <ErrorNote message={board.error.message} onRetry={() => void board.refetch()} />
+      </>
+    );
   return (
     <>
+      {bar}
       <Columns project={project} board={board.data} selected={selected} onOpen={setSelected} />
       {selected !== null && (
         <TicketView
@@ -201,7 +216,8 @@ function BoardBody({ project }: { project: string }) {
 }
 
 /** Every ticket of one project, from all its requirement documents, in one column per status (REQ-40).
- * Clicking a ticket opens its details beside the board. Columns are stages: a ticket sits in the stage it is in now (planned → building until build
+ * Clicking a ticket opens its details beside the board. Filtered by requirement and text, remembered per browser
+ * and reset when the project changes (REQ-95, REQ-96). Columns are stages: a ticket sits in the stage it is in now (planned → building until build
  * finishes) and moves on as each stage ends. Dragging a todo ticket onto Planning (or Queue to plan in
  * its details) queues it: the runner plans only queued tickets, in dependency order. Dragging it back to todo dequeues it. */
 export function BoardPage() {

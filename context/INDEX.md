@@ -28,7 +28,7 @@ Entry points: HTTP API + SSE (`engine`), web UI (`ui`), `mise` tasks, `fx` CLI (
 - `engine/limo/prompts` — prompt editor: read/save/history/rollback of `skills/<agent>/` files as git commits → `vcs`, `store`
 - `engine/limo/board` — project board: every ticket of every `work/requirements/RQ-n/map.yaml` via `fx board` → `runner/tickets`; filters by requirement (RQ-n) and text (title, scenario blocks, plan; ADR-21); ticket details; plan queue
 - `engine/limo/cards` — agent card read model (one SQL query) → `store`
-- `ui` — React SPA → `engine/limo/api` via REST + SSE (react-query, invalidated by SSE); header "Runner controls" group = Runner switch + Approval mode switch (chosen project); Board ticket details (TicketView) show TicketApproval while awaiting approval
+- `ui` — React SPA → `engine/limo/api` via REST + SSE (react-query, invalidated by SSE); header "Runner controls" group = Runner switch + Approval mode switch (chosen project); Board ticket details (TicketView) show TicketApproval while awaiting approval; Board filter (Requirement, Search, Clear) remembered per browser and reset when the project changes
 real GitHub/GitLab adapters (TKT-18); see layout.md.
 
 ## Stack

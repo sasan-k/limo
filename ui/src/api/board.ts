@@ -1,7 +1,8 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { deleteResource, putJson } from "@/api/client";
+import { deleteResource, getJson, putJson } from "@/api/client";
 import type { Board } from "@/api/types";
+import type { BoardFilter } from "@/lib/boardFilter";
 
 /** Drag payload type for a ticket card. */
 export const TICKET_DRAG = "application/x-limo-ticket";
@@ -19,5 +20,25 @@ export function useQueue(project: string) {
       else await deleteResource(queueUrl(project, id));
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: ["board", project] }),
+  });
+}
+
+/** Board URL; `requirement` only when chosen, `text` only when not blank (api.md › board). */
+export function boardPath(project: string, filter: BoardFilter): string {
+  const params = new URLSearchParams();
+  if (filter.requirement !== null) params.set("requirement", filter.requirement);
+  const text = filter.text.trim();
+  if (text) params.set("text", text);
+  const query = params.toString();
+  return `/api/projects/${encodeURIComponent(project)}/board${query ? `?${query}` : ""}`;
+}
+
+/** Filtered board of one project; keeps the previous board while a new filter loads. */
+export function useBoard(project: string, filter: BoardFilter) {
+  const path = boardPath(project, filter);
+  return useQuery({
+    queryKey: ["board", project, "filtered", path],
+    queryFn: () => getJson<Board>(path),
+    placeholderData: (previous: Board | undefined) => previous,
   });
 }
