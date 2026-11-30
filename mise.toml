@@ -12,9 +12,17 @@ description = "Start the engine on 127.0.0.1:8700"
 dir = "engine"
 run = "uv run uvicorn limo.app:app_from_env --factory --host 127.0.0.1 --port 8700"
 
+[tasks."deps:ui"]
+description = "Install UI dependencies when package-lock.json changed or node_modules is missing"
+dir = "ui"
+run = "npm ci"
+sources = ["package-lock.json"]
+outputs = ["node_modules/.package-lock.json"]
+
 [tasks."up:ui"]
 description = "Start the UI dev server on 127.0.0.1:5173 (proxies /api to the engine)"
 dir = "ui"
+depends = ["deps:ui"]
 run = "npx vite"
 
 [tasks.up]
