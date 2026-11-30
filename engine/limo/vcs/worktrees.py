@@ -85,6 +85,23 @@ class TicketWorkspaces:
                 shutil.rmtree(link)
             link.symlink_to(Path(project.workspace) / WORK, target_is_directory=True)
 
+    def freshness(self, project: Project, ticket: str) -> str | None:
+        """One line on how the ticket's branch stands against the default branch; None without a worktree."""
+        path = self.path(project, ticket)
+        if not path.is_dir():
+            return None
+        base = project.default_branch
+        behind = self._git.behind_count(path, base)
+        branch = ticket_branch(ticket)
+        if behind is None:
+            return f"{branch}: not compared with origin/{base}"
+        if behind == 0:
+            return f"{branch}: up to date with origin/{base}"
+        return (
+            f"{branch}: {behind} commits behind origin/{base} (merge not clean or code uncommitted):"
+            " code merged on the default branch since may be missing from this checkout"
+        )
+
     def reset(self, project: Project, ticket: str) -> None:
         """Drop the worktree's uncommitted code (left by earlier build tries) so a full rebuild starts from
         the branch; committed work, work/, ADR records and dependency links stay."""

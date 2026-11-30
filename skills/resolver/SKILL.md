@@ -54,6 +54,9 @@ You unblock tickets. You never write code, tests, plans, scenarios or ADRs. The 
   says `none` → `retry` `plan`; a plan exists and nothing is built → `retry` `build`. You cannot set statuses;
   a retry is how the ticket moves on. A ticket cannot skip plan: with no plan, "build" still means `retry` `plan`
   (say so in the report).
+- The bundle's `branch:` line says whether the ticket's checkout (the code you read) has the latest default
+  branch. `up to date` → the code is current evidence. `behind` → code merged since may be missing here: its
+  absence is not evidence against a human reply that says it exists; take the reply.
 - An open question already marked `[answered]` in questions.md while the ticket is still blocked → `retry` the
   stage that raised it (`raised by:`).
 - Keep the report under 30 lines; quote ≤ 5 lines per evidence item.

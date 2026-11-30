@@ -10,7 +10,7 @@ from limo.projects.repo import ProjectRepo
 from limo.vcs.git import GitOps
 from limo.vcs.worktrees import TicketWorkspaces
 from tests.builders import CART_PLAN, add_cart_project, set_status, ticket_dir, wait_run
-from tests.fakes.llm import FakeLlm, tool_use
+from tests.fakes.llm import FakeLlm, resolver_responder, tool_use
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -199,3 +199,25 @@ def test_ticket_branch_catches_up_with_main_before_a_stage(
     assert _git(tree, "rev-parse", "HEAD") == head
     assert (tree / "src/cart.py").read_text() == "mine\n"
     assert (tree / "work").is_symlink()
+
+
+def test_resolver_checkout_catches_up_and_bundle_says_so(
+    client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
+) -> None:
+    """Before a resolver run the ticket's checkout merges the latest main, as before a stage, and the
+    incident bundle's branch line says it is up to date: the resolver reads current code."""
+    add_cart_project(client, tmp_path)
+    project = ProjectRepo(settings.db_path).get_by_name("shop")
+    assert project is not None
+    tree = _worktrees(settings).ensure(project, "TKT-1")
+    _push_to_main(tmp_path, {"src/runs.py": "RUNS = []\n"})
+    set_status(settings, "shop", "TKT-1", "blocked")
+    llm.responder = resolver_responder(
+        settings.skills_dir, '```json\n{"type": "escalate", "summary": "s", "ask": "a"}\n```'
+    )
+    first = _step(client)
+    assert first["reason"] == "resolving"
+    wait_run(client, first["run"]["id"])
+    assert (tree / "src/runs.py").read_text() == "RUNS = []\n"
+    bundle = (settings.workspaces_dir / "shop" / "work/incidents/TKT-1-1.md").read_text()
+    assert "- branch: limo/TKT-1: up to date with origin/main" in bundle
