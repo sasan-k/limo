@@ -1,6 +1,7 @@
+import json
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -17,13 +18,14 @@ from limo.agents.repo import RunRepo
 from limo.agents.settings_repo import AgentSettingsRepo
 from limo.agents.spec_context import spec_preloads, spec_scope, spec_task
 from limo.agents.tools import AccessScope, ToolBox, ToolContext, ToolOutcome
+from limo.audit.recorder import AuditSession, ContextAudit
 from limo.budget.service import BudgetService
 from limo.common.errors import NotFound, Unprocessable
 from limo.cost.service import CallRef, CostService
 from limo.events.bus import EventBus
 from limo.inbox.repo import NewHold
 from limo.inbox.service import InboxService
-from limo.llm.ports import LlmClient, LlmError, LlmRequest
+from limo.llm.ports import LlmClient, LlmError, LlmRequest, LlmUsage
 from limo.projects.repo import ProjectRepo
 from limo.requirements.paths import plan_rel
 from limo.vcs.worktrees import stage_workspace
@@ -45,6 +47,17 @@ def _task(run: Run) -> str:
     return task
 
 
+def _assistant_event(turn: int, content: list[dict[str, Any]], usage: LlmUsage) -> dict[str, Any]:
+    """An API-backend turn in the CLI's stream-json shape, so one analysis reads both."""
+    raw = {
+        "input_tokens": usage.input_tokens,
+        "output_tokens": usage.output_tokens,
+        "cache_read_input_tokens": usage.cache_read_tokens,
+        "cache_creation_input_tokens": usage.cache_write_tokens,
+    }
+    return {"type": "assistant", "message": {"id": f"turn-{turn}", "content": content, "usage": raw}}
+
+
 @dataclass(frozen=True)
 class _Outcome:
     """How one agent session ended."""
@@ -63,6 +76,7 @@ class RunStores:
     budget: BudgetService
     inbox: InboxService
     gate: StageGate
+    audit: ContextAudit = field(default_factory=lambda: ContextAudit(Path(), enabled=False))
 
 
 @dataclass(frozen=True)
@@ -250,7 +264,7 @@ class RunService:
     def _session(self, run: Run, ctx: ToolContext, ref: CallRef, task: str, n: int) -> _Outcome:
         if self._config.backend == "claude-cli" and self._cli is not None:
             return self._cli_session(run, ctx, ref, task, n)
-        return self._loop(run, ctx, ref, task)
+        return self._loop(run, ctx, ref, task, n)
 
     def _windowed(self, run: Run, ctx: ToolContext, ref: CallRef, task: str, wins: list[Window]) -> _Outcome:
         """A fresh session per window of plan steps; the next starts only if this one passed its last step."""
@@ -283,7 +297,11 @@ class RunService:
         if budget is not None and budget <= 0:
             return self._stop_for_budget(ref, self._stores.budget.exceeded(ref) or "budget reached")
 
+        audit = self._audit(run, task, n)
+
         def on_event(event: dict[str, Any]) -> None:
+            if audit is not None:
+                audit.write(event)
             if event.get("type") == "assistant":
                 self._events.publish("run.updated", ref.project_id, _payload(run))
 
@@ -292,10 +310,11 @@ class RunService:
         self._events.publish("cost.updated", ref.project_id, {"run_id": run.id})
         return _Outcome(result.ok, result.text, None if result.ok else result.error)
 
-    def _loop(self, run: Run, ctx: ToolContext, ref: CallRef, task: str) -> _Outcome:
+    def _loop(self, run: Run, ctx: ToolContext, ref: CallRef, task: str, n: int) -> _Outcome:
         system = (self._config.skills_dir / run.agent / "SKILL.md").read_text()
         messages: list[dict[str, Any]] = [{"role": "user", "content": task}]
         seq = self._stores.runs.last_tool_seq(run.id)
+        audit = self._audit(run, task, n)
         call_no = 0
         for _ in range(self._config.max_turns):
             request = LlmRequest(run.model, system, list(messages), self._tools.specs(run.agent))
@@ -307,6 +326,8 @@ class RunService:
             if reason:
                 return self._stop_for_budget(ref, reason)
             messages.append({"role": "assistant", "content": resp.content})
+            if audit is not None:
+                audit.write(_assistant_event(call_no, resp.content, resp.usage))
             uses = [b for b in resp.content if b.get("type") == "tool_use"]
             if resp.stop_reason != "tool_use" or not uses:
                 text = "\n".join(b["text"] for b in resp.content if b.get("type") == "text")
@@ -317,7 +338,25 @@ class RunService:
                 seq += 1
                 results.append(self._tool_result(run, ctx, use, seq))
             messages.append({"role": "user", "content": results})
+            if audit is not None:
+                audit.write({"type": "user", "message": {"role": "user", "content": results}})
         return _Outcome(False, None, "max turns reached")
+
+    def _audit(self, run: Run, task: str, n: int) -> AuditSession | None:
+        """This session's transcript while the context audit is on (ADR-21)."""
+        if not self._stores.audit.enabled:
+            return None
+        prompt = self._config.skills_dir / run.agent / "SKILL.md"
+        header = {
+            "run_id": run.id,
+            "agent": run.agent,
+            "model": run.model,
+            "session": n,
+            "system_prompt_chars": len(prompt.read_text()) if prompt.is_file() else 0,
+            "tools_chars": len(json.dumps(self._tools.specs(run.agent))),
+            "task": task,
+        }
+        return self._stores.audit.session(run.id, header)
 
     def _stop_for_budget(self, ref: CallRef, reason: str) -> _Outcome:
         if ref.ticket is not None:

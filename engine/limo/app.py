@@ -17,6 +17,7 @@ from limo.agents.tools import ToolBox
 from limo.api.agents_routes import agents_router
 from limo.api.approvals_routes import approvals_router
 from limo.api.architecture_routes import architecture_router
+from limo.api.audit_routes import audit_router
 from limo.api.board_routes import board_router
 from limo.api.budget_routes import budget_router
 from limo.api.cards_routes import cards_router
@@ -36,6 +37,7 @@ from limo.approvals.gate import ApprovalGate
 from limo.approvals.repo import ApprovalRepo
 from limo.approvals.service import ApprovalService
 from limo.architecture.service import ArchitectureService
+from limo.audit.recorder import ContextAudit
 from limo.board.service import BoardService
 from limo.budget.repo import BudgetRepo
 from limo.budget.service import BudgetService
@@ -142,6 +144,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
         ),
     )
     approval_repo = ApprovalRepo(settings.db_path)
+    audit = ContextAudit(settings.transcripts_dir, settings.context_audit)
     runs = RunService(
         RunStores(
             RunRepo(settings.db_path),
@@ -151,6 +154,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             budget,
             inbox,
             ApprovalGate(approval_repo, ProjectRepo(settings.db_path), board),
+            audit,
         ),
         Backends(deps.llm, cli),
         tools,
@@ -258,6 +262,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     app.include_router(requirements_router(requirements))
     app.include_router(architecture_router(architecture))
     app.include_router(approvals_router(approvals, runner))
+    app.include_router(audit_router(audit))
     return app
 
 

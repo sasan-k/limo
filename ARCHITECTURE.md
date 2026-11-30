@@ -118,6 +118,7 @@ flowchart LR
             ARS[Architecture<br/>3 run buttons · push context/<br/>docs · git history]
             RT[Agent runtime<br/>claude -p per run · or Messages API loop<br/>build of > 10 steps: one session per step window]
             APR[Approvals<br/>ApprovalGate holds a stage result as awaiting_approval · approvals table<br/>approve → result status · reject → rerun stage with note · limit → escalate]
+            AUD[Context audit — off by default<br/>switch: /api/context-audit · mise run audit:on/off<br/>transcript per run · report: context per turn, reads × turns re-sent, repeats]
             MCP[Per-run MCP endpoint<br/>run token · allowlist]
             TOOLS[Tools per agent<br/>allowlist enforced]
             FX[fx<br/>checks · status flips]
@@ -135,6 +136,8 @@ flowchart LR
     RUN -->|stage run| RT
     RT -->|run succeeded: Manual mode gate| APR
     RUN -->|approve · reject · rerun| APR
+    RT -->|while on: every session event| AUD
+    AUD -->|.factory/transcripts/run.jsonl| TR[(Transcripts)]
     RUN -->|stuck: incident| RT
     RT -->|system = prompt.md| AG
     RT --> TOOLS

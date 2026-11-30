@@ -728,6 +728,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/context-audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Switch */
+        get: operations["get_switch_api_context_audit_get"];
+        /** Set Switch */
+        put: operations["set_switch_api_context_audit_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/{run_id}/context": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Context */
+        get: operations["get_context_api_runs__run_id__context_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -830,6 +865,11 @@ export interface components {
             /** Stack */
             stack?: string | null;
         };
+        /** AuditSwitch */
+        AuditSwitch: {
+            /** Enabled */
+            enabled: boolean;
+        };
         /**
          * Board
          * @description One board per project: every ticket of every requirement document.
@@ -901,6 +941,23 @@ export interface components {
             group: "snapshot" | "rules" | "decisions" | "questions";
             /** Status */
             status?: string | null;
+        };
+        /** ContextReport */
+        ContextReport: {
+            /** Run Id */
+            run_id: string;
+            /** Sent Tokens */
+            sent_tokens: number;
+            /** Output Tokens */
+            output_tokens: number;
+            /** Sessions */
+            sessions: components["schemas"]["SessionContext"][];
+            /** Top Reads */
+            top_reads: components["schemas"]["ToolRead"][];
+            /** Repeats */
+            repeats: components["schemas"]["Repeat"][];
+            /** By Tool */
+            by_tool: components["schemas"]["ToolShare"][];
         };
         /** ContextVersion */
         ContextVersion: {
@@ -1198,6 +1255,17 @@ export interface components {
             /** Note */
             note: string;
         };
+        /** Repeat */
+        Repeat: {
+            /** Tool */
+            tool: string;
+            /** Target */
+            target: string;
+            /** Count */
+            count: number;
+            /** Chars */
+            chars: number;
+        };
         /** Requirement */
         Requirement: {
             /** Id */
@@ -1348,6 +1416,25 @@ export interface components {
             /** Text */
             text: string;
         };
+        /** SessionContext */
+        SessionContext: {
+            /** Session */
+            session: number;
+            /** Agent */
+            agent: string;
+            /** Model */
+            model: string;
+            /** System Prompt Chars */
+            system_prompt_chars: number;
+            /** Task Chars */
+            task_chars: number;
+            /** Tools Chars */
+            tools_chars: number;
+            /** First Context Tokens */
+            first_context_tokens: number;
+            /** Turns */
+            turns: components["schemas"]["TurnPoint"][];
+        };
         /**
          * SpecRun
          * @description One spec run and what it loaded: `preload` calls were put into the prompt, the rest were tool calls.
@@ -1427,6 +1514,45 @@ export interface components {
             status: "ok" | "error" | "rejected";
             /** Summary */
             summary: string;
+        };
+        /** ToolRead */
+        ToolRead: {
+            /** Session */
+            session: number;
+            /** Turn */
+            turn: number;
+            /** Tool */
+            tool: string;
+            /** Target */
+            target: string;
+            /** Chars */
+            chars: number;
+            /** Tokens */
+            tokens: number;
+            /** Resent Turns */
+            resent_turns: number;
+            /** Resent Tokens */
+            resent_tokens: number;
+        };
+        /** ToolShare */
+        ToolShare: {
+            /** Tool */
+            tool: string;
+            /** Calls */
+            calls: number;
+            /** Chars */
+            chars: number;
+            /** Resent Tokens */
+            resent_tokens: number;
+        };
+        /** TurnPoint */
+        TurnPoint: {
+            /** Turn */
+            turn: number;
+            /** Context Tokens */
+            context_tokens: number;
+            /** Output Tokens */
+            output_tokens: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -3029,6 +3155,90 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StepResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_switch_api_context_audit_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditSwitch"];
+                };
+            };
+        };
+    };
+    set_switch_api_context_audit_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuditSwitch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditSwitch"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_context_api_runs__run_id__context_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContextReport"];
                 };
             };
             /** @description Validation Error */

@@ -21,6 +21,19 @@ run = "npx vite"
 description = "Start engine and UI"
 depends = ["up:engine", "up:ui"]
 
+[tasks.audit]
+description = "Context report of a run or ticket: mise run audit -- <run_id|TKT-n> [--project NAME] [--top N]"
+dir = "engine"
+run = "uv run python -m limo.audit"
+
+[tasks."audit:on"]
+description = "Turn the context audit on in the running engine (records session transcripts)"
+run = "curl -fsS -X PUT -H 'content-type: application/json' -d '{\"enabled\": true}' http://127.0.0.1:8700/api/context-audit"
+
+[tasks."audit:off"]
+description = "Turn the context audit off in the running engine"
+run = "curl -fsS -X PUT -H 'content-type: application/json' -d '{\"enabled\": false}' http://127.0.0.1:8700/api/context-audit"
+
 [tasks."gen:api"]
 description = "Regenerate UI API types from the engine OpenAPI document"
 run = [

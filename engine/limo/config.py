@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     }
     max_turns: int = 50
     build_window_steps: int = Field(default=10, ge=0)  # plan steps per build session; 0: one session
+    context_audit: bool = False  # record agent session transcripts (ADR-21); switchable at /api/context-audit
     default_ticket_budget: float = 10.0
     default_agent_budget: float = 5.0
     github_token: SecretStr | None = Field(
@@ -61,6 +62,11 @@ class Settings(BaseSettings):
     @property
     def workspaces_dir(self) -> Path:
         return self.data_dir / "workspaces"
+
+    @property
+    def transcripts_dir(self) -> Path:
+        """Context-audit transcripts, one `<run_id>.jsonl` per run."""
+        return self.data_dir / "transcripts"
 
     @property
     def tickets_dir(self) -> Path:
