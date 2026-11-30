@@ -7,6 +7,7 @@ import type { Run, TicketDetail } from "@/api/types";
 import { ErrorNote, Loading } from "@/components/Notice";
 import { QueueButton } from "@/components/QueueButton";
 import { RichText } from "@/components/RichText";
+import { RunContext } from "@/components/RunContext";
 import { RunMeta } from "@/components/RunMeta";
 import { StatusBadge } from "@/components/StatusBadge";
 import { TicketApproval } from "@/components/TicketApproval";
@@ -91,6 +92,7 @@ function RunRow({ run }: { run: Run }) {
           <RichText text={run.output} className="mt-1 max-h-64 overflow-auto text-xs" />
         </details>
       )}
+      <RunContext runId={run.id} />
     </li>
   );
 }
