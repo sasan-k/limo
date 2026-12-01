@@ -10,6 +10,13 @@ from tests.fakes.llm import FakeLlm, resolver_responder
 RUNS = "/api/agent-runs"
 
 
+def test_agent_runs_empty_on_a_fresh_install(client: TestClient) -> None:
+    """A fresh install (no project, no ticket yet, so fx never made its tickets table) lists no runs."""
+    r = client.get(f"{RUNS}?limit=100")
+    assert (r.status_code, r.json()) == (200, [])
+    assert client.get("/api/agent-cards").status_code == 200
+
+
 def test_agent_runs_newest_first_with_result_and_cost(
     client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
 ) -> None:
