@@ -13,7 +13,7 @@ class EngineSettings(BaseModel):
     """Engine settings from `.env` / `LIMO_*` (read-only; a change needs an engine restart)."""
 
     github_token_set: bool
-    gitlab_auth: Literal["token", "glab", "none"]  # GITLAB_TOKEN, else the glab CLI's login
+    gitlab_auth: Literal["token", "glab", "none"]  # GITLAB_TOKEN, or every GitLab call through the glab CLI
     anthropic_key_set: bool
     agent_backend: str
     max_concurrent_tickets: int
@@ -56,7 +56,7 @@ class Settings(BaseSettings):
     gitlab_token: SecretStr | None = Field(
         default=None, validation_alias=AliasChoices("GITLAB_TOKEN", "gitlab_token")
     )
-    gitlab_glab: bool = True  # without GITLAB_TOKEN, use the token of `glab auth login`
+    gitlab_client: Literal["auto", "glab", "token"] = "auto"  # auto: GITLAB_TOKEN when set, else glab
     glab_bin: str = "glab"
     github_api_url: str = "https://api.github.com"
     gitlab_api_url: str | None = None  # None: https://<server of the repo's git URL>/api/v4
@@ -70,9 +70,13 @@ class Settings(BaseSettings):
     agent_cwd: Path = Path(tempfile.gettempdir()) / "limo-agent"
 
     def gitlab_auth(self) -> Literal["token", "glab", "none"]:
-        if self.gitlab_token is not None:
-            return "token"
-        return "glab" if self.gitlab_glab and shutil.which(self.glab_bin) is not None else "none"
+        """How GitLab is reached: `LIMO_GITLAB_CLIENT` glab or token, else the token when set, else glab
+        when it is installed."""
+        if self.gitlab_client == "glab":
+            return "glab"
+        if self.gitlab_token is not None or self.gitlab_client == "token":
+            return "token" if self.gitlab_token is not None else "none"
+        return "glab" if shutil.which(self.glab_bin) is not None else "none"
 
     def public_view(self) -> "EngineSettings":
         """What the Settings page shows: which tokens are set (never their values) and the run limits."""

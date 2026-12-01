@@ -55,11 +55,11 @@ from limo.executor.local import LocalExecutor
 from limo.executor.ports import Executor
 from limo.hosts.github import GitHubHost
 from limo.hosts.gitlab import GitLabHost
+from limo.hosts.glab_cli import GlabGitLabHost
 from limo.hosts.issue_repo import IssueRepo
 from limo.hosts.issues import IssueService
 from limo.hosts.repo import MergeRequestRepo
 from limo.hosts.router import Host, RoutedHost
-from limo.hosts.tokens import GlabToken, StaticToken, TokenSource
 from limo.inbox.repo import HoldRepo
 from limo.inbox.service import InboxService
 from limo.incidents.apply import ActionApplier
@@ -98,11 +98,11 @@ class Deps:
     cli: AgentCli | None = None
 
 
-def gitlab_tokens(settings: Settings, executor: Executor) -> TokenSource:
-    """GITLAB_TOKEN when set; else the glab CLI's login for each GitLab server."""
-    if settings.gitlab_auth() != "glab":
-        return StaticToken(settings.gitlab_token)
-    return GlabToken(executor, Path.home(), settings.host_timeout_s, settings.glab_bin)
+def gitlab_host(settings: Settings, executor: Executor) -> Host:
+    """GitLab through the glab CLI (its own login, no token here), or the REST API with GITLAB_TOKEN."""
+    if settings.gitlab_auth() == "glab":
+        return GlabGitLabHost(executor, Path.home(), settings.host_timeout_s, settings.glab_bin)
+    return GitLabHost(settings.gitlab_token, settings.gitlab_api_url, settings.host_timeout_s)
 
 
 def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
@@ -112,7 +112,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     )
     host = deps.host or RoutedHost(
         GitHubHost(settings.github_token, settings.github_api_url, settings.host_timeout_s),
-        GitLabHost(gitlab_tokens(settings, deps.executor), settings.gitlab_api_url, settings.host_timeout_s),
+        gitlab_host(settings, deps.executor),
     )
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     migrate(settings.db_path)

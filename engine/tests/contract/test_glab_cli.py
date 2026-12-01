@@ -1,0 +1,100 @@
+import json
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from limo.executor.ports import CommandResult, ExecutorError
+from limo.hosts.glab_cli import GlabGitLabHost
+from limo.hosts.ports import HostError, HostProject, MergeRequestRef
+
+PROJECT = HostProject("authz", "git@git.corp.test:team/sub/authz.git", "gitlab")
+ID = "projects/team%2Fsub%2Fauthz"
+
+
+class FakeGlab:
+    """`glab api --include`: answers per (method, endpoint) with a status and JSON body."""
+
+    def __init__(self, answers: dict[tuple[str, str], tuple[int, Any]], fail: str = "") -> None:
+        self.answers, self.fail = answers, fail
+        self.calls: list[list[str]] = []
+
+    def run(
+        self, argv: Sequence[str], cwd: Path, timeout_s: float, env: Mapping[str, str] | None = None
+    ) -> CommandResult:
+        self.calls.append(list(argv))
+        if self.fail == "missing":
+            raise ExecutorError("glab: not found")
+        if self.fail:
+            return CommandResult(1, "", f"{self.fail}\n")
+        method, endpoint = argv[argv.index("--method") + 1], argv[argv.index("--include") + 1]
+        status, body = self.answers[(method, endpoint)]
+        head = f"HTTP/2.0 {status} X\r\nContent-Type: application/json\r\n\r\n"
+        return CommandResult(0 if status < 400 else 1, head + json.dumps(body), "")
+
+
+def host(glab: FakeGlab) -> GlabGitLabHost:
+    return GlabGitLabHost(glab, Path("/"), 5.0)
+
+
+def test_ft_31_1_every_call_goes_through_glab_api_on_the_repo_server() -> None:
+    """FT-31.1 GitLab calls run `glab api` against the server of the repo's git URL (self-hosted, ssh URL):
+    glab's own login applies and no token is sent by Limo."""
+    perms = {"permissions": {"project_access": {"access_level": 30}, "group_access": None}}
+    glab = FakeGlab({("GET", ID): (200, perms)})
+    assert host(glab).repo_access(PROJECT).can_push is True
+    assert glab.calls == [["glab", "api", "--hostname", "git.corp.test", "--method", "GET", "--include", ID]]
+
+
+def test_ft_31_2_bodies_become_glab_fields() -> None:
+    """FT-31.2 strings are sent as -f fields, booleans as typed -F fields."""
+    mr = {"iid": 7, "web_url": "https://git.corp.test/team/sub/authz/-/merge_requests/7"}
+    glab = FakeGlab(
+        {("POST", f"{ID}/merge_requests"): (201, mr), ("PUT", f"{ID}/merge_requests/7/merge"): (200, {})}
+    )
+    ref = host(glab).open_merge_request(PROJECT, "limo/TKT-1", "main", "TKT-1 (cart)")
+    host(glab).enable_auto_merge(PROJECT, 7)
+    assert ref == MergeRequestRef(7, mr["web_url"])
+    assert glab.calls[0][-6:] == [
+        "-f",
+        "source_branch=limo/TKT-1",
+        "-f",
+        "target_branch=main",
+        "-f",
+        "title=TKT-1 (cart)",
+    ]
+    assert glab.calls[1][-2:] == ["-F", "merge_when_pipeline_succeeds=true"]
+
+
+def test_ft_31_3_status_reads_the_signed_in_user_through_glab() -> None:
+    """FT-31.3 MR status: the MR, approvals and notes, and the glab user (to skip Limo's own notes)."""
+    base = f"{ID}/merge_requests/7"
+    notes = [
+        {"id": 1, "body": "mine", "system": False, "author": {"username": "dev"}},
+        {"id": 2, "body": "rename", "system": False, "author": {"username": "rev"}},
+    ]
+    glab = FakeGlab(
+        {
+            ("GET", base): (200, {"state": "opened"}),
+            ("GET", f"{base}/approvals"): (200, {"approved": False}),
+            ("GET", f"{base}/notes?sort=asc"): (200, notes),
+            ("GET", "user"): (200, {"username": "dev"}),
+        }
+    )
+    status = host(glab).merge_request_status(PROJECT, 7)
+    assert (status.state, [c.body for c in status.change_requests]) == ("open", ["rename"])
+
+
+@pytest.mark.parametrize(
+    ("glab", "error"),
+    [
+        (FakeGlab({("GET", ID): (404, {"message": "404 Project Not Found"})}), "failed: 404"),
+        (FakeGlab({}, fail="glab: not logged in to git.corp.test"), "glab: not logged in to git.corp.test"),
+        (FakeGlab({}, fail="missing"), "glab did not run"),
+    ],
+)
+def test_ft_31_4_glab_failures_are_host_errors(glab: FakeGlab, error: str) -> None:
+    """FT-31.4 an HTTP error, a glab error (not logged in) and a missing glab each fail as a HostError."""
+    with pytest.raises(HostError, match=error):
+        host(glab).repo_access(PROJECT)
