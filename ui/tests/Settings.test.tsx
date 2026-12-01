@@ -19,7 +19,7 @@ const SHOP: Project = {
 
 const ENGINE: EngineSettings = {
   github_token_set: true,
-  gitlab_token_set: false,
+  gitlab_auth: "glab",
   anthropic_key_set: true,
   agent_backend: "claude-cli",
   max_concurrent_tickets: 1,
@@ -169,8 +169,7 @@ test("FT-1.27 agent models, budgets and engine settings show; budgets save", asy
   const agents = within(await screen.findByRole("region", { name: "Agents" }));
   expect(await agents.findByLabelText("plan model")).toHaveValue("claude-opus-5-5");
   const engine = within(screen.getByRole("region", { name: "Engine" }));
-  expect(await engine.findByText("GITLAB_TOKEN")).toBeInTheDocument();
-  expect(engine.getByText("not set")).toBeInTheDocument();
+  expect(await engine.findByText("glab login (no GITLAB_TOKEN)")).toBeInTheDocument();
   const budgets = within(screen.getByRole("region", { name: "Budgets" }));
   const ticket = await budgets.findByLabelText("Per ticket ($)");
   expect(ticket).toHaveValue(10);

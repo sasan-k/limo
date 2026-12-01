@@ -120,7 +120,7 @@ def test_ft_18_2_gitlab_opens_mr_and_merges_when_pipeline_succeeds(respx_mock):
     host.enable_auto_merge(project, 7)
 
     assert ref == MergeRequestRef(7, mr["web_url"])
-    assert create.calls.last.request.headers["PRIVATE-TOKEN"] == "limo-gl-token"
+    assert create.calls.last.request.headers["Authorization"] == "Bearer limo-gl-token"
     assert body_of(create)["source_branch"] == "limo/TKT-1"
     assert body_of(create)["target_branch"] == "main"
     assert body_of(merge)["merge_when_pipeline_succeeds"] is True

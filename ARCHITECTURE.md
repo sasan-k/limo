@@ -122,7 +122,7 @@ flowchart LR
             MCP[Per-run MCP endpoint<br/>run token · allowlist]
             TOOLS[Tools per agent<br/>allowlist enforced]
             FX[fx<br/>checks · status flips]
-            RH[RepoHost<br/>GitLab · GitHub]
+            RH[RepoHost<br/>GitLab · GitHub<br/>token: .env, else GitLab via glab login<br/>401 → ask glab again, retry once]
             ADM[ProjectAdmin<br/>repos: add · remove · Test before add<br/>per repo: connection check · sync · default branch<br/>remove project · 409 project_busy while a run is active]
             LOG[(Event log<br/>runs · tokens · incidents)]
         end
@@ -159,5 +159,6 @@ flowchart LR
     ADM -->|fetch · ff · checkout · rm| WS
     ADM -->|RepoAccess: token may push?| RH
     RH -->|issues · MR/PR · labels ·<br/>approvals · CI| HOST[(GitLab / GitHub)]
+    RH -.->|no GITLAB_TOKEN: glab config get token ·<br/>glab auth status --show-token| GLAB[glab CLI login]
 ```
 The agent context is built only from its prompt, the task and its tools: nothing from `~/.claude`.

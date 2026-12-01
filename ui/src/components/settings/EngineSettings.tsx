@@ -9,6 +9,12 @@ function isSet(value: boolean): string {
   return value ? "set" : "not set";
 }
 
+const GITLAB_AUTH: Record<EngineSettingsData["gitlab_auth"], string> = {
+  token: "GITLAB_TOKEN",
+  glab: "glab login (no GITLAB_TOKEN)",
+  none: "not set (set GITLAB_TOKEN or run glab auth login)",
+};
+
 /** Read-only engine settings from `.env` / `LIMO_*`; tokens show only whether they are set. */
 export function EngineSettings() {
   const engine = useQuery({
@@ -27,7 +33,7 @@ export function EngineSettings() {
       {engine.isSuccess && (
         <dl>
           <Fact label="GITHUB_TOKEN" value={isSet(engine.data.github_token_set)} />
-          <Fact label="GITLAB_TOKEN" value={isSet(engine.data.gitlab_token_set)} />
+          <Fact label="GitLab sign-in" value={GITLAB_AUTH[engine.data.gitlab_auth]} />
           <Fact label="ANTHROPIC_API_KEY" value={isSet(engine.data.anthropic_key_set)} />
           <Fact label="Agent backend" value={engine.data.agent_backend} />
           <Fact label="Agent runs at once" value={engine.data.max_concurrent_tickets} />

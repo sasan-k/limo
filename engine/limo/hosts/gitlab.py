@@ -21,7 +21,7 @@ class GitLabHost(HttpHost):
     user_field = "username"
 
     def _auth_headers(self, token: str) -> dict[str, str]:
-        return {"PRIVATE-TOKEN": token}
+        return {"Authorization": f"Bearer {token}"}  # a personal token or a glab (OAuth) login
 
     def _project(self, project: HostProject) -> str:
         return quote(self._repo(project), safe="")

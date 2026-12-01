@@ -2,6 +2,7 @@ import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from pathlib import Path
 
 from fastapi import FastAPI
 
@@ -58,6 +59,7 @@ from limo.hosts.issue_repo import IssueRepo
 from limo.hosts.issues import IssueService
 from limo.hosts.repo import MergeRequestRepo
 from limo.hosts.router import Host, RoutedHost
+from limo.hosts.tokens import GlabToken, StaticToken, TokenSource
 from limo.inbox.repo import HoldRepo
 from limo.inbox.service import InboxService
 from limo.incidents.apply import ActionApplier
@@ -96,6 +98,14 @@ class Deps:
     cli: AgentCli | None = None
 
 
+def gitlab_tokens(settings: Settings, executor: Executor) -> TokenSource:
+    """GITLAB_TOKEN when set; else the glab CLI's login for the configured GitLab host."""
+    if settings.gitlab_auth() != "glab":
+        return StaticToken(settings.gitlab_token)
+    hostname = settings.gitlab_hostname()
+    return GlabToken(executor, hostname, Path.home(), settings.host_timeout_s, settings.glab_bin)
+
+
 def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     deps = deps or Deps(
         executor=LocalExecutor(path_prefix=settings.scripts_dir),
@@ -103,7 +113,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     )
     host = deps.host or RoutedHost(
         GitHubHost(settings.github_token, settings.github_api_url, settings.host_timeout_s),
-        GitLabHost(settings.gitlab_token, settings.gitlab_api_url, settings.host_timeout_s),
+        GitLabHost(gitlab_tokens(settings, deps.executor), settings.gitlab_api_url, settings.host_timeout_s),
     )
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     migrate(settings.db_path)

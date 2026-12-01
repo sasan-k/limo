@@ -1192,8 +1192,11 @@ export interface components {
         EngineSettings: {
             /** Github Token Set */
             github_token_set: boolean;
-            /** Gitlab Token Set */
-            gitlab_token_set: boolean;
+            /**
+             * Gitlab Auth
+             * @enum {string}
+             */
+            gitlab_auth: "token" | "glab" | "none";
             /** Anthropic Key Set */
             anthropic_key_set: boolean;
             /** Agent Backend */

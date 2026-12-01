@@ -1,6 +1,8 @@
+import shutil
 import tempfile
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlparse
 
 from pydantic import AliasChoices, BaseModel, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -12,7 +14,7 @@ class EngineSettings(BaseModel):
     """Engine settings from `.env` / `LIMO_*` (read-only; a change needs an engine restart)."""
 
     github_token_set: bool
-    gitlab_token_set: bool
+    gitlab_auth: Literal["token", "glab", "none"]  # GITLAB_TOKEN, else the glab CLI's login
     anthropic_key_set: bool
     agent_backend: str
     max_concurrent_tickets: int
@@ -55,6 +57,8 @@ class Settings(BaseSettings):
     gitlab_token: SecretStr | None = Field(
         default=None, validation_alias=AliasChoices("GITLAB_TOKEN", "gitlab_token")
     )
+    gitlab_glab: bool = True  # without GITLAB_TOKEN, use the token of `glab auth login`
+    glab_bin: str = "glab"
     github_api_url: str = "https://api.github.com"
     gitlab_api_url: str = "https://gitlab.com/api/v4"
     host_timeout_s: float = 10.0
@@ -66,11 +70,19 @@ class Settings(BaseSettings):
     engine_url: str = "http://127.0.0.1:8700"
     agent_cwd: Path = Path(tempfile.gettempdir()) / "limo-agent"
 
+    def gitlab_auth(self) -> Literal["token", "glab", "none"]:
+        if self.gitlab_token is not None:
+            return "token"
+        return "glab" if self.gitlab_glab and shutil.which(self.glab_bin) is not None else "none"
+
+    def gitlab_hostname(self) -> str:
+        return urlparse(self.gitlab_api_url).hostname or "gitlab.com"
+
     def public_view(self) -> "EngineSettings":
         """What the Settings page shows: which tokens are set (never their values) and the run limits."""
         return EngineSettings(
             github_token_set=self.github_token is not None,
-            gitlab_token_set=self.gitlab_token is not None,
+            gitlab_auth=self.gitlab_auth(),
             anthropic_key_set=self.anthropic_api_key is not None,
             agent_backend=self.agent_backend,
             max_concurrent_tickets=self.max_concurrent_tickets,
