@@ -240,3 +240,13 @@ def test_ft_30_8_pending_adr_moves_into_the_worktree(
     adr = ticket_dir(settings, "shop", "TKT-1") / "context/adr/ADR-1.md"
     assert adr.read_text() == "# ADR-1\nstatus: proposed\n"
     assert not (settings.workspaces_dir / "shop/work/adr/web/ADR-1.md").exists()
+
+
+def test_ft_30_12_a_repo_with_its_own_mise_config_clones(client: TestClient, tmp_path: Path) -> None:
+    """FT-30.12 git runs without mise: a target repo with its own mise.toml (untrusted, so `mise exec` would
+    refuse) still clones."""
+    files = {"mise.toml": '[env]\nLIMO_PROBE = "1"\n', "README.md": "authz\n"}  # untrusted: mise refuses
+    url = make_git_repo(tmp_path, "authz", files)
+    r = client.post("/api/projects", json={"name": "authz", "git_url": url, "host": "gitlab"})
+    assert r.status_code == 201, r.text
+    assert r.json()["default_branch"] == "main"

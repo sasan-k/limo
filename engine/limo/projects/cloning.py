@@ -37,7 +37,7 @@ class Cloner:
         except ExecutorError as e:
             raise _fail(path, git_reason(str(e))) from e
         if branch.code != 0 or not branch.stdout.strip():
-            raise _fail(path)
+            raise _fail(path, f"cloned, but its branch could not be read: {git_reason(branch.stderr)}")
         return branch.stdout.strip()
 
     def reachable(self, git_url: str, cwd: Path) -> tuple[bool, str]:
@@ -62,7 +62,6 @@ def git_reason(output: str) -> str:
     return CREDENTIALS.sub("://", reason) or "no output"
 
 
-def _fail(path: Path, reason: str = "") -> ExternalError:
+def _fail(path: Path, reason: str) -> ExternalError:
     shutil.rmtree(path, ignore_errors=True)
-    detail = f": {reason}" if reason else ""
-    return ExternalError("clone_failed", f"could not clone the repository{detail}")
+    return ExternalError("clone_failed", f"could not clone the repository: {reason}")
