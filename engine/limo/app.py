@@ -99,11 +99,10 @@ class Deps:
 
 
 def gitlab_tokens(settings: Settings, executor: Executor) -> TokenSource:
-    """GITLAB_TOKEN when set; else the glab CLI's login for the configured GitLab host."""
+    """GITLAB_TOKEN when set; else the glab CLI's login for each GitLab server."""
     if settings.gitlab_auth() != "glab":
         return StaticToken(settings.gitlab_token)
-    hostname = settings.gitlab_hostname()
-    return GlabToken(executor, hostname, Path.home(), settings.host_timeout_s, settings.glab_bin)
+    return GlabToken(executor, Path.home(), settings.host_timeout_s, settings.glab_bin)
 
 
 def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:

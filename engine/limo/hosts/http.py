@@ -13,30 +13,34 @@ class HttpHost:
 
     label = ""
     user_field = ""
+    login_hint = ""  # how to sign in, with {server}
 
     def __init__(
         self,
         token: "SecretStr | TokenSource | None",
-        api_url: str,
+        api_url: str | None,
         timeout_s: float,
         client: httpx.Client | None = None,
     ) -> None:
         self._tokens: TokenSource = (
             StaticToken(token) if token is None or isinstance(token, SecretStr) else token
         )
-        self._client = client or httpx.Client(base_url=api_url, timeout=timeout_s)
-        self._login: str | None = None
+        self._client = client or httpx.Client(base_url=api_url or "", timeout=timeout_s)
+        self._logins: dict[str, str] = {}
 
     def _auth_headers(self, token: str) -> dict[str, str]:
         raise NotImplementedError
 
     def _request(self, method: str, path: str, json_body: Any = None) -> Any:
-        token = self._tokens.get()
+        server = httpx.URL(path).host or self._client.base_url.host  # a path may be a full URL (GitLab)
+        token = self._tokens.get(server)
         if token is None:
-            raise HostError(f"{self.label} token not configured")
+            raise HostError(
+                f"{self.label} token not configured for {server}{self.login_hint.format(server=server)}"
+            )
         response = self._send(method, path, json_body, token)
-        if response.status_code == 401 and self._tokens.renew():  # an expired login renewed: retry once
-            response = self._send(method, path, json_body, self._tokens.get() or "")
+        if response.status_code == 401 and self._tokens.renew(server):  # an expired login renewed: retry once
+            response = self._send(method, path, json_body, self._tokens.get(server) or "")
         if response.status_code >= 400:
             raise HostError(f"{self.label} {method} {path} failed: {response.status_code}")
         if response.status_code == 204:
@@ -49,10 +53,11 @@ class HttpHost:
         except httpx.HTTPError:
             raise HostError(f"{self.label} {method} {path} failed: transport error") from None
 
-    def _me(self) -> str:
-        if self._login is None:
-            self._login = str(self._request("GET", "/user")[self.user_field])
-        return self._login
+    def _me(self, api: str = "") -> str:
+        """The token owner's login on the API at `api` (the configured one when empty)."""
+        if api not in self._logins:
+            self._logins[api] = str(self._request("GET", f"{api}/user")[self.user_field])
+        return self._logins[api]
 
     def _repo(self, project: HostProject) -> str:
         return parse_repo(project.git_url)

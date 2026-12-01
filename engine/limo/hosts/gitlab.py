@@ -11,6 +11,7 @@ from limo.hosts.ports import (
     RepoPermissions,
     ReviewComment,
 )
+from limo.hosts.repo_url import repo_host
 
 _LIMO_PREFIX = "limo:"
 _DEVELOPER = 30  # GitLab access level that may push branches and open merge requests
@@ -19,45 +20,51 @@ _DEVELOPER = 30  # GitLab access level that may push branches and open merge req
 class GitLabHost(HttpHost):
     label = "gitlab"
     user_field = "username"
+    login_hint = "; set GITLAB_TOKEN or run glab auth login --hostname {server}"
 
     def _auth_headers(self, token: str) -> dict[str, str]:
         return {"Authorization": f"Bearer {token}"}  # a personal token or a glab (OAuth) login
 
+    def _api(self, project: HostProject) -> str:
+        """The configured API URL (LIMO_GITLAB_API_URL), else the API of the server in the repo's git URL:
+        a self-hosted GitLab needs no setting."""
+        return "" if self._client.base_url.host else f"https://{repo_host(project.git_url)}/api/v4"
+
     def _project(self, project: HostProject) -> str:
-        return quote(self._repo(project), safe="")
+        return f"{self._api(project)}/projects/{quote(self._repo(project), safe='')}"
 
     def open_merge_request(self, project: HostProject, branch: str, base: str, title: str) -> MergeRequestRef:
         data = self._request(
             "POST",
-            f"/projects/{self._project(project)}/merge_requests",
+            f"{self._project(project)}/merge_requests",
             {"source_branch": branch, "target_branch": base, "title": title},
         )
         return MergeRequestRef(number=data["iid"], url=data["web_url"])
 
     def repo_access(self, project: HostProject) -> RepoPermissions:
-        data = self._request("GET", f"/projects/{self._project(project)}")
+        data = self._request("GET", f"{self._project(project)}")
         access = data.get("permissions") or {}
         levels = [(access.get(k) or {}).get("access_level", 0) for k in ("project_access", "group_access")]
         return RepoPermissions(can_push=max(levels) >= _DEVELOPER)
 
     def find_merge_request(self, project: HostProject, branch: str) -> MergeRequestRef | None:
-        path = f"/projects/{self._project(project)}/merge_requests"
+        path = f"{self._project(project)}/merge_requests"
         mrs = self._request("GET", f"{path}?source_branch={quote(branch, safe='')}")
         return MergeRequestRef(number=mrs[0]["iid"], url=mrs[0]["web_url"]) if mrs else None
 
     def enable_auto_merge(self, project: HostProject, number: int) -> None:
         self._request(
             "PUT",
-            f"/projects/{self._project(project)}/merge_requests/{number}/merge",
+            f"{self._project(project)}/merge_requests/{number}/merge",
             {"merge_when_pipeline_succeeds": True},
         )
 
     def merge_request_status(self, project: HostProject, number: int) -> MrStatus:
-        base = f"/projects/{self._project(project)}/merge_requests/{number}"
+        base = f"{self._project(project)}/merge_requests/{number}"
         mr = self._request("GET", base)
         approvals = self._request("GET", f"{base}/approvals")
         notes = self._request("GET", f"{base}/notes?sort=asc")
-        me = self._me()
+        me = self._me(self._api(project))
         state: Literal["open", "merged", "closed"]
         if mr["state"] == "merged":
             state = "merged"
@@ -73,29 +80,29 @@ class GitLabHost(HttpHost):
         return MrStatus(state=state, approved=bool(approvals["approved"]), change_requests=changes)
 
     def create_issue(self, project: HostProject, title: str) -> IssueRef:
-        data = self._request("POST", f"/projects/{self._project(project)}/issues", {"title": title})
+        data = self._request("POST", f"{self._project(project)}/issues", {"title": title})
         return IssueRef(number=data["iid"], url=data["web_url"])
 
     def set_issue_status(self, project: HostProject, number: int, status: str) -> None:
-        path = f"/projects/{self._project(project)}/issues/{number}"
+        path = f"{self._project(project)}/issues/{number}"
         new_label = f"{_LIMO_PREFIX}{status}"
         issue = self._request("GET", path)
         others = [label for label in issue["labels"] if label.startswith(_LIMO_PREFIX) and label != new_label]
         self._request("PUT", path, {"add_labels": new_label, "remove_labels": ",".join(others)})
 
     def set_issue_title(self, project: HostProject, number: int, title: str) -> None:
-        self._request("PUT", f"/projects/{self._project(project)}/issues/{number}", {"title": title})
+        self._request("PUT", f"{self._project(project)}/issues/{number}", {"title": title})
 
     def add_issue_label(self, project: HostProject, number: int, label: str) -> None:
-        self._request("PUT", f"/projects/{self._project(project)}/issues/{number}", {"add_labels": label})
+        self._request("PUT", f"{self._project(project)}/issues/{number}", {"add_labels": label})
 
     def comment_issue(self, project: HostProject, number: int, body: str) -> None:
-        self._request("POST", f"/projects/{self._project(project)}/issues/{number}/notes", {"body": body})
+        self._request("POST", f"{self._project(project)}/issues/{number}/notes", {"body": body})
 
     def issue_comments(self, project: HostProject, number: int) -> list[IssueComment]:
-        path = f"/projects/{self._project(project)}/issues/{number}/notes?sort=asc"
+        path = f"{self._project(project)}/issues/{number}/notes?sort=asc"
         notes = self._request("GET", path)
-        me = self._me()
+        me = self._me(self._api(project))
         return [
             IssueComment(str(note["id"]), note["body"], note["author"]["username"] == me)
             for note in notes

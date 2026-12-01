@@ -19,6 +19,7 @@ _LIMO_PREFIX = "limo:"
 class GitHubHost(HttpHost):
     label = "github"
     user_field = "login"
+    login_hint = "; set GITHUB_TOKEN"
 
     def _auth_headers(self, token: str) -> dict[str, str]:
         return {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"}

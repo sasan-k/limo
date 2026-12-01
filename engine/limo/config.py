@@ -2,7 +2,6 @@ import shutil
 import tempfile
 from pathlib import Path
 from typing import Literal
-from urllib.parse import urlparse
 
 from pydantic import AliasChoices, BaseModel, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -60,7 +59,7 @@ class Settings(BaseSettings):
     gitlab_glab: bool = True  # without GITLAB_TOKEN, use the token of `glab auth login`
     glab_bin: str = "glab"
     github_api_url: str = "https://api.github.com"
-    gitlab_api_url: str = "https://gitlab.com/api/v4"
+    gitlab_api_url: str | None = None  # None: https://<server of the repo's git URL>/api/v4
     host_timeout_s: float = 10.0
     sse_heartbeat_s: float = 15.0
     runner_tick_s: float = 2.0
@@ -74,9 +73,6 @@ class Settings(BaseSettings):
         if self.gitlab_token is not None:
             return "token"
         return "glab" if self.gitlab_glab and shutil.which(self.glab_bin) is not None else "none"
-
-    def gitlab_hostname(self) -> str:
-        return urlparse(self.gitlab_api_url).hostname or "gitlab.com"
 
     def public_view(self) -> "EngineSettings":
         """What the Settings page shows: which tokens are set (never their values) and the run limits."""

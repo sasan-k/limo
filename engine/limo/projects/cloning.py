@@ -1,8 +1,20 @@
+import re
 import shutil
 from pathlib import Path
 
 from limo.common.errors import ExternalError
 from limo.executor.ports import Executor, ExecutorError
+
+CREDENTIALS = re.compile(r"://[^/@\s]+@")
+GIT_HINT = "Please make sure you have the correct access rights"
+PROGRESS = (
+    "Cloning into",
+    "remote: Counting",
+    "remote: Compressing",
+    "remote: Enumerating",
+    "Receiving",
+    "Resolving",
+)
 
 
 class Cloner:
@@ -20,10 +32,10 @@ class Cloner:
                 ["git", "clone", "--", git_url, str(path)], path.parent, self._timeout_s
             )
             if result.code != 0:
-                raise _fail(path)
+                raise _fail(path, git_reason(result.stderr))
             branch = self._executor.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], path, self._timeout_s)
         except ExecutorError as e:
-            raise _fail(path) from e
+            raise _fail(path, git_reason(str(e))) from e
         if branch.code != 0 or not branch.stdout.strip():
             raise _fail(path)
         return branch.stdout.strip()
@@ -33,15 +45,24 @@ class Cloner:
         cwd.mkdir(parents=True, exist_ok=True)
         try:
             result = self._executor.run(["git", "ls-remote", "--heads", "--", git_url], cwd, self._timeout_s)
-        except ExecutorError:
-            return False, "git could not reach the repo"
+        except ExecutorError as e:
+            return False, f"git could not reach the repo: {git_reason(str(e))}"
         if result.code != 0:
-            return False, "git could not reach the repo"
+            return False, f"git could not reach the repo: {git_reason(result.stderr)}"
         if not result.stdout.strip():
             return False, "the repo has no commits yet; push one first"
         return True, "git reaches the repo"
 
 
-def _fail(path: Path) -> ExternalError:
+def git_reason(output: str) -> str:
+    """Why a clone or ls-remote failed: git's error lines (up to its "Please make sure ..." hint, without
+    progress lines), without any user:password in a URL."""
+    lines = [line.strip() for line in output.split(GIT_HINT)[0].splitlines()]
+    reason = " · ".join(line for line in lines if line and not line.startswith(PROGRESS))[-300:]
+    return CREDENTIALS.sub("://", reason) or "no output"
+
+
+def _fail(path: Path, reason: str = "") -> ExternalError:
     shutil.rmtree(path, ignore_errors=True)
-    return ExternalError("clone_failed", "could not clone the repository")
+    detail = f": {reason}" if reason else ""
+    return ExternalError("clone_failed", f"could not clone the repository{detail}")

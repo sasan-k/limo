@@ -35,7 +35,7 @@ class FakeGlab:
 
 
 def gitlab(glab: FakeGlab) -> GitLabHost:
-    return GitLabHost(GlabToken(glab, "gitlab.test", Path("/"), 5.0), GL, 5.0)
+    return GitLabHost(GlabToken(glab, Path("/"), 5.0), GL, 5.0)
 
 
 @pytest.mark.respx(assert_all_called=False)
@@ -82,3 +82,17 @@ def test_ft_31_4_no_glab_login_is_not_configured(respx_mock) -> None:
         with pytest.raises(HostError, match="token not configured"):
             gitlab(glab).repo_access(PROJECT)
     assert not route.called
+
+
+@pytest.mark.respx(assert_all_called=False)
+def test_ft_31_5_self_hosted_gitlab_from_the_git_url(respx_mock) -> None:
+    """FT-31.5 without LIMO_GITLAB_API_URL the API and the glab login are those of the server in the repo's
+    git URL (a self-hosted GitLab, ssh URL)."""
+    route = respx_mock.get("https://git.corp.test/api/v4/projects/team%2Fsub%2Fauthz").mock(
+        return_value=httpx.Response(200, json={})
+    )
+    glab = FakeGlab(stored="corp-1")
+    host = GitLabHost(GlabToken(glab, Path("/"), 5.0), None, 5.0)
+    host.repo_access(HostProject("authz", "git@git.corp.test:team/sub/authz.git", "gitlab"))
+    assert route.calls.last.request.headers["Authorization"] == "Bearer corp-1"
+    assert glab.calls == [["glab", "config", "get", "token", "--host", "git.corp.test"]]

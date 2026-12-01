@@ -104,6 +104,10 @@ def test_ft_30_2_test_before_adding(client: TestClient, host: FakeHost, tmp_path
     host.fail_next.add("repo_access")
     report = client.post("/api/projects/check", json={"git_url": missing, "host": "github"}).json()
     assert [c["ok"] for c in report["checks"]] == [False, False, False]
+    assert report["checks"][0]["detail"].startswith("git could not reach the repo: ")
+    assert "nope.git" in report["checks"][0]["detail"]  # git's own reason
+    r = client.post("/api/projects", json={"name": "nope", "git_url": missing, "host": "github"})
+    assert r.json()["error"]["message"].startswith("could not clone the repository: ")
     assert client.get("/api/projects").json() == []
 
 
