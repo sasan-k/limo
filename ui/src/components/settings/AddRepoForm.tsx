@@ -16,6 +16,14 @@ const EMPTY = { name: "", git_url: "", host: "github" };
 
 type Form = typeof EMPTY;
 
+/** The host a git URL most likely lives on: GitHub when its server name says so, else GitLab (self-hosted
+ * servers are almost always GitLab). Null until the URL has a server name. */
+function guessHost(gitUrl: string): string | null {
+  const server = /^(?:[a-z+]+:\/\/)?(?:[^@/\s]+@)?([^/:\s]+)[:/]/i.exec(gitUrl.trim())?.[1];
+  if (!server) return null;
+  return server.toLowerCase().includes("github") ? "github" : "gitlab";
+}
+
 function NameAndUrl(props: { form: Form; onChange: (form: Form) => void; placeholder: string }) {
   const { form, onChange: setForm } = props;
   return (
@@ -35,7 +43,10 @@ function NameAndUrl(props: { form: Form; onChange: (form: Form) => void; placeho
           value={form.git_url}
           placeholder={`git@github.com:acme/${props.placeholder}.git`}
           maxLength={500}
-          onChange={(e) => setForm({ ...form, git_url: e.target.value })}
+          onChange={(e) => {
+            const git_url = e.target.value;
+            setForm({ ...form, git_url, host: guessHost(git_url) ?? form.host });
+          }}
         />
       </Field>
     </div>

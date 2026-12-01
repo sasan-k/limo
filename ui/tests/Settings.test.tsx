@@ -108,6 +108,22 @@ test("FT-1.24 a failed Add shows the engine's reason; Test clears it", async () 
   expect(form.queryByText(/Add project failed/)).toBeNull();
 });
 
+test("FT-1.25 the host follows the Git URL and can still be changed", async () => {
+  serve({}, []);
+  renderApp("Settings");
+  const form = within(await screen.findByRole("form", { name: "Add project" }));
+  const url = form.getByLabelText("Git URL");
+  const host = form.getByLabelText("Host");
+  fireEvent.change(url, { target: { value: "git@gitlab.corp.example.com:team/sub/authz.git" } });
+  expect(host).toHaveValue("gitlab");
+  fireEvent.change(url, { target: { value: "https://github.com/acme/blog.git" } });
+  expect(host).toHaveValue("github");
+  fireEvent.change(url, { target: { value: "ssh://git@git.example.org/team/app" } });
+  expect(host).toHaveValue("gitlab");
+  fireEvent.change(host, { target: { value: "github" } });
+  expect(host).toHaveValue("github");
+});
+
 test("FT-1.22 with no projects the add form shows at once", async () => {
   serve({}, []);
   renderApp("Settings");
