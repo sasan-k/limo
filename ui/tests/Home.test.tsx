@@ -1,7 +1,7 @@
 import { fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import type { BoardTicket, CostTotals, InboxItem, Project } from "@/api/types";
+import type { BoardTicket, CostTotals, InboxItem, Project, Repo } from "@/api/types";
 
 import { card, renderApp, serveApi } from "./harness";
 
@@ -66,10 +66,21 @@ const QUESTION: InboxItem = {
   created_at: "2026-11-26T14:05:00+00:00",
 };
 
-function serveShop(inbox: InboxItem[] = [QUESTION]) {
+const SHOP_REPO: Repo = {
+  name: "shop",
+  git_url: PROJECT.git_url,
+  host: "github",
+  default_branch: "main",
+  workspace: PROJECT.workspace,
+  created_at: PROJECT.created_at,
+  primary: true,
+};
+
+function serveShop(inbox: InboxItem[] = [QUESTION], repos: Repo[] = [SHOP_REPO]) {
   serveApi({
     current: {
       "/api/projects": [PROJECT],
+      "/api/projects/shop/repos": repos,
       "/api/projects/shop/board": { project: "shop", statuses: [], requirements: [], tickets: TICKETS },
       "/api/projects/shop/costs": COSTS,
       "/api/agent-cards": [card({ state: "active", ticket: "TKT-3" }), card({ agent: "plan", ticket: null })],
@@ -89,11 +100,29 @@ function stat(label: string): string {
   ).textContent!;
 }
 
+test("FT-30.13 Home lists every repo of the project with its default branch", async () => {
+  const web = {
+    ...SHOP_REPO,
+    name: "web",
+    git_url: "git@gitlab.corp.test:team/web.git",
+    default_branch: "develop",
+    primary: false,
+  };
+  serveShop([QUESTION], [SHOP_REPO, web]);
+  renderApp();
+  const repos = within(await screen.findByRole("list", { name: "repos" }));
+  await vi.waitFor(() => expect(repos.getAllByRole("listitem")).toHaveLength(2));
+  expect(repos.getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+    `shop${PROJECT.git_url}main`,
+    "webgit@gitlab.corp.test:team/web.gitdevelop",
+  ]);
+});
+
 test("Home opens first and shows the project with its headline numbers", async () => {
   serveShop();
   renderApp();
   expect(await screen.findByTestId("home-project")).toHaveTextContent("shop");
-  expect(screen.getByText("main")).toBeInTheDocument();
+  expect(await screen.findByText("main")).toBeInTheDocument();
   await vi.waitFor(() => expect(stat("Tickets")).toBe("4"));
   expect(stat("Done")).toBe("50%");
   await vi.waitFor(() => expect(stat("Spent")).toBe("$2.75"));

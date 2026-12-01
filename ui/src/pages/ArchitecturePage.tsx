@@ -3,8 +3,9 @@ import { FolderGit2 } from "lucide-react";
 import { useState } from "react";
 
 import { ArchitectureRepo, useArchitectureUrl } from "@/api/architecture";
+import { useRepos } from "@/api/projects";
 import { getJson } from "@/api/client";
-import type { ArchitectureOverview, Repo } from "@/api/types";
+import type { ArchitectureOverview } from "@/api/types";
 import { ArchitectureRunBar } from "@/components/ArchitectureRunBar";
 import { ContextDocView } from "@/components/ContextDocView";
 import { ContextFileList } from "@/components/ContextFileList";
@@ -69,10 +70,7 @@ function RepoOverview({ project }: { project: string }) {
 
 /** A multi-repo project picks which repo's context/ to show; each repo has its own. */
 function ArchitectureBody({ project }: { project: string }) {
-  const repos = useQuery({
-    queryKey: ["repos", project],
-    queryFn: () => getJson<Repo[]>(`/api/projects/${encodeURIComponent(project)}/repos`),
-  });
+  const repos = useRepos(project);
   const names = repos.data?.map((r) => r.name) ?? [];
   const [picked, setPicked] = useState<string | null>(null);
   const repo = picked !== null && names.includes(picked) ? picked : (names[0] ?? project);

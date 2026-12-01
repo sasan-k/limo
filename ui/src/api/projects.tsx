@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { createContext, useContext, useState, type ReactNode } from "react";
 
 import { getJson } from "@/api/client";
-import type { Project } from "@/api/types";
+import type { Project, Repo } from "@/api/types";
 
 type Chosen = [string | null, (name: string) => void];
 
@@ -22,4 +22,12 @@ export function useChosenProject() {
   const names = projects.data?.map((p) => p.name) ?? [];
   const project = (chosen !== null && names.includes(chosen) ? chosen : names[0]) ?? null;
   return { projects, names, project, setProject: setChosen };
+}
+
+/** The project's repos, its first repo first. */
+export function useRepos(project: string) {
+  return useQuery({
+    queryKey: ["repos", project],
+    queryFn: () => getJson<Repo[]>(`/api/projects/${encodeURIComponent(project)}/repos`),
+  });
 }

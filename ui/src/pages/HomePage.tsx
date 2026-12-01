@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Bot, CircleCheck, Coins, FileText, GitBranch, Inbox, SquareKanban, Ticket } from "lucide-react";
 
 import { getJson } from "@/api/client";
-import { useChosenProject } from "@/api/projects";
+import { useRepos } from "@/api/projects";
 import type { AgentCard, Board, CostTotals, InboxItem } from "@/api/types";
 import { AgentActivity } from "@/components/home/AgentActivity";
 import { AgentCostBars } from "@/components/home/AgentCostBars";
@@ -96,25 +96,27 @@ function headline(data: HomeData): Stat[] {
   ];
 }
 
-/** Project name with its repository and default branch, on the brand gradient. */
+/** Project name with each of its repos (git URL and default branch), on the brand gradient. */
 function Banner({ project }: { project: string }) {
-  const { projects } = useChosenProject();
-  const info = projects.data?.find((p) => p.name === project);
+  const repos = useRepos(project).data ?? [];
   return (
-    <div className="flex flex-wrap items-end justify-between gap-3 rounded-lg bg-(image:--brand-gradient) px-6 py-5 text-white shadow-sm">
-      <div className="flex min-w-0 flex-col gap-1">
-        <span className="text-xs font-medium tracking-wide uppercase">Project</span>
-        <h1 data-testid="home-project" className="text-3xl font-semibold tracking-tight">
-          {project}
-        </h1>
-        {info && <span className="truncate font-mono text-xs">{info.git_url}</span>}
-      </div>
-      {info && (
-        <span className="flex items-center gap-1.5 rounded-md bg-white/15 px-2.5 py-1 font-mono text-xs">
-          <GitBranch aria-hidden className="size-3.5" />
-          {info.default_branch}
-        </span>
-      )}
+    <div className="flex flex-col gap-2 rounded-lg bg-(image:--brand-gradient) px-6 py-5 text-white shadow-sm">
+      <span className="text-xs font-medium tracking-wide uppercase">Project</span>
+      <h1 data-testid="home-project" className="text-3xl font-semibold tracking-tight">
+        {project}
+      </h1>
+      <ul aria-label="repos" className="flex flex-col gap-1.5">
+        {repos.map((r) => (
+          <li key={r.name} className="flex min-w-0 flex-wrap items-center gap-2 font-mono text-xs">
+            {repos.length > 1 && <span className="font-sans font-semibold">{r.name}</span>}
+            <span className="min-w-0 truncate">{r.git_url}</span>
+            <span className="flex items-center gap-1.5 rounded-md bg-white/15 px-2 py-0.5">
+              <GitBranch aria-hidden className="size-3.5" />
+              {r.default_branch}
+            </span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

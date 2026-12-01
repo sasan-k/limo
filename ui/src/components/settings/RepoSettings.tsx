@@ -1,8 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
 import { Plus, X } from "lucide-react";
 import { useState } from "react";
 
-import { getJson } from "@/api/client";
+import { useRepos } from "@/api/projects";
 import type { Repo } from "@/api/types";
 import { ErrorNote, Loading } from "@/components/Notice";
 import { AddRepoForm } from "@/components/settings/AddRepoForm";
@@ -58,10 +57,7 @@ function RepoCard({ project, repo }: { project: string; repo: Repo }) {
  * picks the repo each ticket changes. */
 export function RepoSettings({ project }: { project: string }) {
   const [adding, setAdding] = useState(false);
-  const repos = useQuery({
-    queryKey: ["repos", project],
-    queryFn: () => getJson<Repo[]>(`/api/projects/${encodeURIComponent(project)}/repos`),
-  });
+  const repos = useRepos(project);
   const toggle = (
     <Button variant={adding ? "ghost" : "outline"} size="sm" onClick={() => setAdding(!adding)}>
       {adding ? <X aria-hidden /> : <Plus aria-hidden />}
