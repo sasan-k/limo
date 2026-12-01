@@ -85,6 +85,29 @@ test("FT-1.21 Add project posts the form and lists the new project", async () =>
   });
 });
 
+test("FT-1.24 a failed Add shows the engine's reason; Test clears it", async () => {
+  const reason = "could not clone the repository: fatal: early EOF";
+  serve(
+    {
+      "POST /api/projects": { status: 502, body: { error: { code: "clone_failed", message: reason } } },
+      "POST /api/projects/check": {
+        status: 200,
+        body: { ok: true, checks: [{ name: "git", ok: true, detail: "git reaches the repo" }] },
+      },
+    },
+    [],
+  );
+  renderApp("Settings");
+  const form = within(await screen.findByRole("form", { name: "Add project" }));
+  fireEvent.change(form.getByLabelText("Name"), { target: { value: "blog" } });
+  fireEvent.change(form.getByLabelText("Git URL"), { target: { value: "git@github.com:acme/blog.git" } });
+  fireEvent.click(form.getByRole("button", { name: "Add project" }));
+  expect(await form.findByText(`Add project failed: ${reason}`)).toBeInTheDocument();
+  fireEvent.click(form.getByRole("button", { name: "Test" }));
+  expect(await form.findByText("git reaches the repo")).toBeInTheDocument();
+  expect(form.queryByText(/Add project failed/)).toBeNull();
+});
+
 test("FT-1.22 with no projects the add form shows at once", async () => {
   serve({}, []);
   renderApp("Settings");

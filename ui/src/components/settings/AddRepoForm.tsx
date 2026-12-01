@@ -78,7 +78,10 @@ function Actions(props: { form: Form; setForm: (f: Form) => void; m: Mutations; 
         variant="outline"
         size="sm"
         disabled={m.test.isPending || !form.git_url}
-        onClick={() => m.test.mutate()}
+        onClick={() => {
+          m.add.reset(); // an earlier Add error is about that try, not this test
+          m.test.mutate();
+        }}
       >
         <PlugZap aria-hidden />
         {m.test.isPending ? "Testing…" : "Test"}
@@ -87,7 +90,11 @@ function Actions(props: { form: Form; setForm: (f: Form) => void; m: Mutations; 
         <Plus aria-hidden />
         {m.add.isPending ? "Cloning…" : props.label}
       </Button>
-      {m.add.isError && <span className="text-tone-danger-fg text-sm">{m.add.error.message}</span>}
+      {m.add.isError && (
+        <span className="text-tone-danger-fg text-sm">
+          {props.label} failed: {m.add.error.message}
+        </span>
+      )}
     </div>
   );
 }
@@ -108,6 +115,7 @@ export function AddRepoForm(props: {
       className="flex flex-col gap-3"
       onSubmit={(e) => {
         e.preventDefault();
+        m.test.reset();
         m.add.mutate();
       }}
     >
