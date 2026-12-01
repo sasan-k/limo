@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { Factory, type LucideIcon } from "lucide-react";
+import { Factory, RotateCw, type LucideIcon } from "lucide-react";
 
 import { getJson } from "@/api/client";
-import type { CostOverall, InboxItem } from "@/api/types";
+import type { CostOverall, EngineVersion, InboxItem } from "@/api/types";
 import { formatUsd } from "@/lib/format";
 import { HUE_TEXT, PAGE_HUE } from "@/lib/hues";
 import { cn } from "@/lib/utils";
@@ -34,6 +34,39 @@ function TotalCost() {
         {value}
       </span>
     </div>
+  );
+}
+
+const short = (commit: string | null | undefined) => (commit ? commit.slice(0, 7) : "unknown");
+
+/** The commit the engine runs, so a pull is seen to have reached it; a warning when the checkout moved on
+ * since the engine started (pull without restart). Checked again every minute. */
+function EngineVersionLine() {
+  const version = useQuery({
+    queryKey: ["engine-version"],
+    queryFn: () => getJson<EngineVersion>("/api/version"),
+    refetchInterval: 60_000,
+  });
+  const v = version.data;
+  if (!v) return null;
+  const started = `started ${new Date(v.started_at).toLocaleString()}`;
+  if (v.stale) {
+    return (
+      <p
+        role="status"
+        title={`engine runs ${short(v.commit)}; the checkout is at ${short(v.checkout)}. Restart mise run up.`}
+        className="bg-tone-danger-bg text-tone-danger-fg flex items-center gap-1.5 rounded-full px-2 py-1 text-xs font-medium"
+      >
+        <RotateCw aria-hidden className="size-3.5 shrink-0" />
+        <span className="sr-only lg:not-sr-only">Restart engine · runs {short(v.commit)}</span>
+      </p>
+    );
+  }
+  return (
+    <p role="status" title={started} className="text-muted-foreground px-1 text-[11px] lg:px-1.5">
+      <span className="sr-only lg:not-sr-only">engine </span>
+      <span className="font-mono">{short(v.commit)}</span>
+    </p>
   );
 }
 
@@ -71,7 +104,7 @@ function NavItem(props: {
   );
 }
 
-/** Left navigation: logo, one item per page (Inbox shows how many things wait for a human), total cost at the bottom. */
+/** Left navigation: logo, one item per page (Inbox shows how many things wait for a human), total cost and the engine's commit at the bottom. */
 export function Sidebar<P extends string>(props: {
   pages: Record<P, LucideIcon>;
   page: P;
@@ -99,6 +132,7 @@ export function Sidebar<P extends string>(props: {
         ))}
       </nav>
       <TotalCost />
+      <EngineVersionLine />
     </aside>
   );
 }
