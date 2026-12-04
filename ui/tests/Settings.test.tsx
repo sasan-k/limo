@@ -258,6 +258,6 @@ test("the agent CLI's authentication switches to the API key", async () => {
   const auth = await section.findByLabelText("Authentication");
   expect(auth).toHaveValue("login");
   fireEvent.change(auth, { target: { value: "api_key" } });
-  expect(await section.findByText(/billed to that API account/)).toBeInTheDocument();
+  expect(await section.findByText(/billed to that account/)).toBeInTheDocument();
   expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ cli: "claude", auth: "api_key" });
 });
