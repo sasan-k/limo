@@ -11,6 +11,7 @@ from limo.common.errors import ExternalError
 from limo.store.db import connect
 
 MAX_PAGES = 20
+MAX_BODY = 300  # characters of the gateway's reply shown in an error
 
 
 class ModelOption(BaseModel):
@@ -79,39 +80,61 @@ class ModelCatalog:
         return self._repo.get() or BUILT_IN
 
     def refresh(self) -> ModelList:
-        """GET <base>/v1/models (Anthropic or OpenAI shape, paged) with the CLI's gateway and credentials."""
+        """GET <base>/v1/models (Anthropic, OpenAI or bare-list shape, paged) with the CLI's gateway and
+        credentials."""
         target = self._agent_cli.api_target()
-        models = self._fetch(target)
+        models, last_body = self._fetch(target)
         if not models:
-            raise ExternalError("models_fetch_failed", f"{target.base_url}/v1/models listed no models")
+            raise ExternalError(
+                "models_fetch_failed",
+                f"{target.base_url}/v1/models listed no models; it answered: {last_body}",
+            )
         self._repo.set(models, target.base_url)
         return self.get()
 
-    def _fetch(self, target: ApiTarget) -> list[ModelOption]:
+    def _fetch(self, target: ApiTarget) -> tuple[list[ModelOption], str]:
         models: list[ModelOption] = []
         params: dict[str, str] = {"limit": "1000"}
+        text = ""
         try:
             with httpx.Client(timeout=self._timeout_s, headers=target.headers) as client:
                 for _ in range(MAX_PAGES):
                     r = client.get(f"{target.base_url}/v1/models", params=params)
                     r.raise_for_status()
-                    body: dict[str, Any] = r.json()
-                    models += [
-                        _option(m) for m in body.get("data") or [] if isinstance(m, dict) and m.get("id")
-                    ]
-                    if not body.get("has_more") or not body.get("last_id"):
+                    text = r.text[:MAX_BODY]
+                    body = r.json()
+                    models += [m for m in map(_option, _entries(body)) if m is not None]
+                    if not isinstance(body, dict) or not body.get("has_more") or not body.get("last_id"):
                         break
                     params["after_id"] = str(body["last_id"])
         except httpx.HTTPStatusError as e:
-            detail = e.response.text[:300]
+            detail = e.response.text[:MAX_BODY]
             raise ExternalError(
                 "models_fetch_failed", f"{target.base_url}/v1/models: HTTP {e.response.status_code} {detail}"
             ) from e
         except (httpx.HTTPError, ValueError) as e:
-            raise ExternalError("models_fetch_failed", f"{target.base_url}/v1/models: {e}") from e
-        return list({m.id: m for m in models}.values())
+            raise ExternalError("models_fetch_failed", f"{target.base_url}/v1/models: {e}; {text}") from e
+        return list({m.id: m for m in models}.values()), text
 
 
-def _option(raw: dict[str, Any]) -> ModelOption:
-    model_id = str(raw["id"])
+def _entries(body: Any) -> list[Any]:
+    """The model entries of a reply: `data` (Anthropic, OpenAI), `models`, or the reply itself as a list."""
+    if isinstance(body, list):
+        return body
+    if isinstance(body, dict):
+        for key in ("data", "models"):
+            if isinstance(body.get(key), list):
+                return list(body[key])
+    return []
+
+
+def _option(raw: Any) -> ModelOption | None:
+    """One entry: a model id string, or an object with `id`, `model` or `name` (+ `display_name`)."""
+    if isinstance(raw, str) and raw:
+        return ModelOption(id=raw, label=raw)
+    if not isinstance(raw, dict):
+        return None
+    model_id = next((str(raw[k]) for k in ("id", "model", "name") if raw.get(k)), None)
+    if model_id is None:
+        return None
     return ModelOption(id=model_id, label=str(raw.get("display_name") or model_id))

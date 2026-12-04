@@ -176,3 +176,33 @@ def test_a_failed_refresh_says_why_and_keeps_the_old_list(client: TestClient) ->
     assert r.json()["error"]["code"] == "models_fetch_failed"
     assert "HTTP 403" in r.json()["error"]["message"]
     assert client.get("/api/models").json()["source"] == "built-in"
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        {"models": [{"name": "gpt-x"}, {"model": "claude-x"}]},
+        ["gpt-x", "claude-x"],
+        {"object": "list", "data": [{"id": "gpt-x", "object": "model"}, {"id": "claude-x"}]},
+    ],
+)
+@respx.mock
+def test_refresh_reads_other_gateway_shapes(client: TestClient, reply: object) -> None:
+    """A `models` list, a bare list and OpenAI's list shape all give the model ids."""
+    respx.get("https://api.anthropic.com/v1/models").mock(return_value=httpx.Response(200, json=reply))
+    body = client.post("/api/models/refresh").json()
+    assert [m["id"] for m in body["models"]] == ["gpt-x", "claude-x"]
+
+
+@respx.mock
+def test_an_empty_list_shows_what_the_gateway_answered(client: TestClient) -> None:
+    """No models found: the 502 shows the start of the reply, to see its shape."""
+    respx.get("https://api.anthropic.com/v1/models").mock(
+        return_value=httpx.Response(200, json={"result": {"items": []}})
+    )
+    r = client.post("/api/models/refresh")
+    assert r.status_code == 502
+    assert (
+        '{"result": {"items": []}}' in r.json()["error"]["message"]
+        or '"items"' in r.json()["error"]["message"]
+    )
