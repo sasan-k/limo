@@ -1,3 +1,4 @@
+import json
 import os
 from datetime import UTC, datetime
 from pathlib import Path
@@ -25,7 +26,10 @@ CONFIG_ENV = (
     "SSL_CERT_FILE",
     "SSL_CERT_DIR",
 )
+# Which API the CLI calls: a company LLM gateway sets these in ~/.claude/settings.json `env`.
+GATEWAY_ENV = ("ANTHROPIC_BASE_URL", "ANTHROPIC_CUSTOM_HEADERS", "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS")
 LOGIN_ENV = ("CLAUDE_CODE_OAUTH_TOKEN",)  # the Claude login when it is set in the environment
+API_KEY_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
 
 
 class AgentCliChoice(BaseModel):
@@ -64,34 +68,72 @@ class AgentCliRepo:
 
 
 class AgentCliSettings:
-    """The agent CLI and its auth: saved from the Settings page, else `LIMO_CLAUDE_AUTH` (ADR-23)."""
+    """The agent CLI and its auth: saved from the Settings page, else `LIMO_CLAUDE_AUTH` (ADR-23).
 
-    def __init__(self, repo: AgentCliRepo, default_auth: ClaudeAuth, api_key: SecretStr | None) -> None:
+    The CLI runs with `--setting-sources ""`, so its env comes from here: the engine's env, overlaid by
+    the `env` block of the user's Claude settings file, then filtered to the names below.
+    """
+
+    def __init__(
+        self,
+        repo: AgentCliRepo,
+        default_auth: ClaudeAuth,
+        api_key: SecretStr | None,
+        claude_settings: Path | None = None,
+    ) -> None:
         self._repo = repo
         self._default = AgentCliChoice(auth=default_auth)
         self._api_key = api_key
+        self._claude_settings = claude_settings
 
     def current(self) -> AgentCliChoice:
         return self._repo.get() or self._default
 
     def view(self) -> AgentCliView:
-        return AgentCliView(**self.current().model_dump(), api_key_set=self._api_key is not None)
+        return AgentCliView(**self.current().model_dump(), api_key_set=bool(self._key_env()))
 
     def set(self, choice: AgentCliChoice) -> AgentCliView:
-        if choice.auth == "api_key" and self._api_key is None:
-            raise Unprocessable("api_key_not_set", "ANTHROPIC_API_KEY is not set in the engine's environment")
+        if choice.auth == "api_key" and not self._key_env():
+            raise Unprocessable(
+                "api_key_not_set", "ANTHROPIC_API_KEY is not set for the engine or in Claude's settings"
+            )
         self._repo.set(choice)
         return self.view()
 
     def auth_env(self) -> dict[str, str]:
-        """The environment the CLI authenticates with, on top of PATH and HOME; read at each run's start."""
-        env = _passed(CONFIG_ENV)
+        """The environment the CLI connects and signs in with, on top of PATH and HOME; read at each run's
+        start."""
+        source = self._source()
+        env = _pick(source, CONFIG_ENV + GATEWAY_ENV)
         if self.current().auth == "login":
-            return env | _passed(LOGIN_ENV)
-        if self._api_key is None:
+            return env | _pick(source, LOGIN_ENV)
+        key = self._key_env()
+        if not key:
             raise LlmError("agent CLI auth is API key, but ANTHROPIC_API_KEY is not set")
-        return env | {"ANTHROPIC_API_KEY": self._api_key.get_secret_value()}
+        return env | key
+
+    def _key_env(self) -> dict[str, str]:
+        key = _pick(self._source(), API_KEY_ENV)
+        if self._api_key is not None and "ANTHROPIC_API_KEY" not in key:
+            key["ANTHROPIC_API_KEY"] = self._api_key.get_secret_value()
+        return key
+
+    def _source(self) -> dict[str, str]:
+        return dict(os.environ) | self._settings_env()
+
+    def _settings_env(self) -> dict[str, str]:
+        path = self._claude_settings or _claude_dir() / "settings.json"
+        try:
+            env = json.loads(path.read_text()).get("env") or {}
+        except (OSError, ValueError, AttributeError):
+            return {}
+        return {str(k): str(v) for k, v in env.items()} if isinstance(env, dict) else {}
 
 
-def _passed(names: tuple[str, ...]) -> dict[str, str]:
-    return {name: os.environ[name] for name in names if name in os.environ}
+def _claude_dir() -> Path:
+    configured = os.environ.get("CLAUDE_CONFIG_DIR")
+    return Path(configured) if configured else Path.home() / ".claude"
+
+
+def _pick(source: dict[str, str], names: tuple[str, ...]) -> dict[str, str]:
+    return {name: source[name] for name in names if name in source}

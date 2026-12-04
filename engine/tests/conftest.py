@@ -18,6 +18,8 @@ os.environ.setdefault("LIMO_AGENT_BACKEND", "api")
 os.environ.setdefault("LIMO_MAX_CONCURRENT_TICKETS", "1")
 # Tests expect one default model for every agent unless a test sets one.
 os.environ.setdefault("LIMO_AGENT_MODELS", "{}")
+# Tests never read the developer's own Claude settings (ADR-23).
+os.environ.setdefault("LIMO_CLAUDE_SETTINGS", "/nonexistent/claude-settings.json")
 
 
 @pytest.fixture

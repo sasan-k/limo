@@ -67,6 +67,7 @@ class Settings(BaseSettings):
     agent_backend: Literal["claude-cli", "api"] = "claude-cli"
     claude_bin: str = "claude"
     claude_auth: Literal["login", "api_key"] = "login"  # until set on the Settings page (ADR-23)
+    claude_settings: Path | None = None  # None: $CLAUDE_CONFIG_DIR or ~/.claude, then settings.json
     engine_url: str = "http://127.0.0.1:8700"
     agent_cwd: Path = Path(tempfile.gettempdir()) / "limo-agent"
 

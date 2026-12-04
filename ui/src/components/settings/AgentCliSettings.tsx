@@ -14,7 +14,8 @@ const AUTH_LABELS: Record<AgentCliView["auth"], string> = {
 };
 const AUTH_HINT: Record<AgentCliView["auth"], string> = {
   login: "Your Claude login: ~/.claude, or CLAUDE_CODE_OAUTH_TOKEN (claude setup-token) in the engine's env.",
-  api_key: "ANTHROPIC_API_KEY from the engine's env; runs are billed to that API account.",
+  api_key:
+    "ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN (engine env or ~/.claude/settings.json env); runs are billed to that account. A gateway's ANTHROPIC_BASE_URL is used too.",
 };
 
 /** The CLI agents run in and how it signs in (ADR-23); saved at once, used from the next run. */

@@ -147,7 +147,10 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     tools = ToolBox(deps.executor, settings.command_timeout_s)
     gateway = McpGateway(tools, RunRepo(settings.db_path))
     agent_cli = AgentCliSettings(
-        AgentCliRepo(settings.db_path), settings.claude_auth, settings.anthropic_api_key
+        AgentCliRepo(settings.db_path),
+        settings.claude_auth,
+        settings.anthropic_api_key,
+        settings.claude_settings,
     )
     cli = CliRunner(
         deps.cli or ClaudeCli(settings.claude_bin, agent_cli.auth_env),
