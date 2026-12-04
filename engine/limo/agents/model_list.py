@@ -11,7 +11,7 @@ from limo.common.errors import ExternalError
 from limo.store.db import connect
 
 MAX_PAGES = 20
-MAX_BODY = 300  # characters of the gateway's reply shown in an error
+MAX_BODY = 2000  # characters of the gateway's reply shown in an error
 
 
 class ModelOption(BaseModel):
@@ -118,14 +118,30 @@ class ModelCatalog:
 
 
 def _entries(body: Any) -> list[Any]:
-    """The model entries of a reply: `data` (Anthropic, OpenAI), `models`, or the reply itself as a list."""
+    """The model entries of a reply: `data` (Anthropic, OpenAI), `models`, a gateway `catalog`, or the reply
+    itself as a list."""
     if isinstance(body, list):
         return body
     if isinstance(body, dict):
         for key in ("data", "models"):
             if isinstance(body.get(key), list):
                 return list(body[key])
+        if isinstance(body.get("catalog"), list):
+            return _catalog_models(body["catalog"])
     return []
+
+
+def _catalog_models(catalog: list[Any]) -> list[Any]:
+    """A gateway catalog lists models per tool (`{tool, base_path, models}`): the Claude/Anthropic tools'
+    models, since only those work through `claude`; every tool's when none is one."""
+    tools = [t for t in catalog if isinstance(t, dict) and isinstance(t.get("models"), list)]
+    claude = [t for t in tools if _is_claude_tool(t)]
+    return [m for t in claude or tools for m in t["models"]]
+
+
+def _is_claude_tool(tool: dict[str, Any]) -> bool:
+    name = str(tool.get("tool") or "").lower()
+    return "claude" in name or "anthropic" in name or str(tool.get("base_path") or "").rstrip("/") == "/v1"
 
 
 def _option(raw: Any) -> ModelOption | None:

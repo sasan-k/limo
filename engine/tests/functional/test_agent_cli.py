@@ -206,3 +206,32 @@ def test_an_empty_list_shows_what_the_gateway_answered(client: TestClient) -> No
         '{"result": {"items": []}}' in r.json()["error"]["message"]
         or '"items"' in r.json()["error"]["message"]
     )
+
+
+@respx.mock
+def test_refresh_reads_a_gateway_catalog_and_keeps_the_claude_tools_models(client: TestClient) -> None:
+    """A gateway `catalog` of tools: only the Claude/Anthropic tools' models are kept (Gemini's would not work
+    through claude)."""
+    reply = {
+        "service": "LLM Gateway",
+        "catalog": [
+            {"tool": "CURL / Gemini", "base_path": "/v1beta", "models": ["gemini-4-argon"]},
+            {
+                "tool": "Claude Code / Anthropic",
+                "base_path": "/v1",
+                "models": ["claude-sonnet-4-5", "claude-opus-4"],
+            },
+            {"tool": "OpenAI", "base_path": "/openai/v1", "models": ["gpt-x"]},
+        ],
+    }
+    respx.get("https://api.anthropic.com/v1/models").mock(return_value=httpx.Response(200, json=reply))
+    body = client.post("/api/models/refresh").json()
+    assert [m["id"] for m in body["models"]] == ["claude-sonnet-4-5", "claude-opus-4"]
+
+
+@respx.mock
+def test_a_catalog_without_a_claude_tool_keeps_every_model(client: TestClient) -> None:
+    """No tool looks like Claude: every catalog model is offered."""
+    reply = {"catalog": [{"tool": "Gemini", "models": ["g-1"]}, {"tool": "Other", "models": [{"id": "o-1"}]}]}
+    respx.get("https://api.anthropic.com/v1/models").mock(return_value=httpx.Response(200, json=reply))
+    assert [m["id"] for m in client.post("/api/models/refresh").json()["models"]] == ["g-1", "o-1"]
