@@ -9,6 +9,8 @@ from limo.common.errors import Conflict, ExternalError, NotFound, Unprocessable
 from limo.hosts.ports import HostError, HostProject, RepoAccess
 from limo.projects.cloning import Cloner
 from limo.projects.models import (
+    CommitAuthor,
+    CommitAuthorBody,
     ConnectionCheck,
     ConnectionReport,
     DefaultBranchBody,
@@ -44,8 +46,8 @@ class AdminPaths:
 
 class ProjectAdmin:
     """Repo settings of a project: add and remove repos, check a repo's connection, sync its workspace, change
-    its default branch, remove the project. Workspace changes hold the workspace lock and are refused while
-    the project has a run."""
+    its default branch and commit author, remove the project. Workspace changes hold the workspace lock and
+    are refused while the project has a run."""
 
     def __init__(  # noqa: PLR0913
         self,
@@ -145,6 +147,25 @@ class ProjectAdmin:
             else:
                 self._stores.repos.set_default_branch(project.id, repo_name, body.branch)
         return self._repos.get(self._get(name), repo_name)
+
+    def commit_author(self, name: str, repo_name: str) -> CommitAuthor:
+        repo = self._repos.get(self._get(name), repo_name)
+        try:
+            author = self._git.commit_author(Path(repo.workspace))
+        except GitError as e:
+            raise ExternalError("git_failed", "could not read the repo's git config") from e
+        return CommitAuthor(name=author.name, email=author.email, scope=author.scope)
+
+    def set_commit_author(self, name: str, repo_name: str, body: CommitAuthorBody) -> CommitAuthor:
+        """The author of the commits Limo makes in this repo and its ticket worktrees (they share its git
+        config). A host may refuse a push whose author is not a member, so this is the user's own identity."""
+        with self._lock:
+            repo = self._repos.get(self._get(name), repo_name)
+            try:
+                self._git.set_commit_author(Path(repo.workspace), body.name.strip(), body.email)
+            except GitError as e:
+                raise ExternalError("git_failed", "could not save the repo's git config") from e
+        return self.commit_author(name, repo_name)
 
     def remove(self, name: str) -> None:
         with self._lock:

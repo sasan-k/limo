@@ -1,13 +1,23 @@
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from limo.executor.ports import CommandResult, Executor, ExecutorError
 
-IDENTITY = ("-c", "user.name=Limo", "-c", "user.email=limo@localhost")
+# Used only where git has no identity configured: commits are otherwise authored by the configured user, as a
+# terminal push would be (hosts may reject authors who are not project members, e.g. GitLab's push rules).
+FALLBACK_IDENTITY = ("-c", "user.name=Limo", "-c", "user.email=limo@localhost")
 
 
 class GitError(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class CommitAuthor:
+    name: str
+    email: str
+    scope: Literal["repo", "user", "none"]  # repo: own git config; user: global or system; none: unset
 
 
 @dataclass(frozen=True)
@@ -27,6 +37,29 @@ class GitOps:
             return self._executor.run(["git", *args], workspace, self._timeout_s)
         except ExecutorError as e:
             raise GitError(str(e)) from e
+
+    def _identity(self, workspace: Path) -> tuple[str, ...]:
+        """No overrides when git already knows who commits here (repo, global or env config)."""
+        return () if self.commit_author(workspace).scope != "none" else FALLBACK_IDENTITY
+
+    def commit_author(self, workspace: Path) -> CommitAuthor:
+        """Who commits in this clone (and its ticket worktrees), and where git found it."""
+        local = [self._config(workspace, "--local", key) for key in ("user.name", "user.email")]
+        if all(local):
+            return CommitAuthor(local[0], local[1], "repo")
+        name, email = (self._config(workspace, key) for key in ("user.name", "user.email"))
+        return CommitAuthor(name, email, "user" if name and email else "none")
+
+    def set_commit_author(self, workspace: Path, name: str, email: str) -> None:
+        """Save the clone's own author; empty name and email drop it (the user's git config applies)."""
+        for key, value in (("user.name", name), ("user.email", email)):
+            args = ("config", "--local", key, value) if value else ("config", "--local", "--unset-all", key)
+            result = self._git(workspace, *args)
+            if result.code not in (0, 5):  # 5: --unset of a key that is not set
+                raise GitError(result.stderr)
+
+    def _config(self, workspace: Path, *args: str) -> str:
+        return self._git(workspace, "config", *args).stdout.strip()
 
     def _has_ref(self, workspace: Path, ref: str) -> bool:
         return self._git(workspace, "rev-parse", "--verify", "--quiet", ref).code == 0
@@ -88,7 +121,7 @@ class GitOps:
             raise GitError(added.stderr)
         self._git(workspace, "reset", "-q", "--", *keep_out)
         if self._git(workspace, "diff", "--cached", "--quiet").code != 0:
-            committed = self._git(workspace, *IDENTITY, "commit", "-m", message)
+            committed = self._git(workspace, *self._identity(workspace), "commit", "-m", message)
             if committed.code != 0:
                 raise GitError(committed.stderr or committed.stdout)
         pushed = self._git(workspace, "push", "-u", "origin", branch)
@@ -107,7 +140,7 @@ class GitOps:
         return versions
 
     def commit_file(self, cwd: Path, path: str, message: str) -> None:
-        committed = self._git(cwd, *IDENTITY, "commit", "-m", message, "--", path)
+        committed = self._git(cwd, *self._identity(cwd), "commit", "-m", message, "--", path)
         if committed.code != 0:
             raise GitError(committed.stderr or committed.stdout)
 
@@ -180,7 +213,7 @@ class GitOps:
 
     def merge_clean(self, workspace: Path, base: str) -> bool:
         """Merge origin's `base`; on a conflict abort it and return False."""
-        merged = self._git(workspace, *IDENTITY, "merge", "--no-edit", f"origin/{base}")
+        merged = self._git(workspace, *self._identity(workspace), "merge", "--no-edit", f"origin/{base}")
         if merged.code != 0:
             self._git(workspace, "merge", "--abort")
             return False
@@ -210,7 +243,7 @@ class GitOps:
             raise GitError(added.stderr)
         if self._git(workspace, "diff", "--cached", "--quiet").code == 0:
             return False
-        committed = self._git(workspace, *IDENTITY, "commit", "-m", message)
+        committed = self._git(workspace, *self._identity(workspace), "commit", "-m", message)
         if committed.code != 0:
             raise GitError(committed.stderr or committed.stdout)
         return True
@@ -219,7 +252,7 @@ class GitOps:
         """Replay local commits of `branch` on origin's tip and push them."""
         self.fetch(workspace)
         if self._has_ref(workspace, f"refs/remotes/origin/{branch}"):
-            rebased = self._git(workspace, *IDENTITY, "rebase", f"origin/{branch}", branch)
+            rebased = self._git(workspace, *self._identity(workspace), "rebase", f"origin/{branch}", branch)
             if rebased.code != 0:
                 self._git(workspace, "rebase", "--abort")
                 raise GitError(rebased.stderr or rebased.stdout)
