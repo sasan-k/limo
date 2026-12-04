@@ -10,9 +10,11 @@ The Settings page's **Agent CLI** section picks the CLI each `claude-cli` run st
 CLI `claude` (the only one for now) and auth `login` (default) or `api_key`. The choice is one row in
 `agent_cli` (`024_agent_cli.sql`), saved at `PUT /api/agent-cli` and read at each run's start (no restart);
 until it is saved, `LIMO_CLAUDE_AUTH` (default `login`) applies. `AgentCliSettings.auth_env()` gives the
-CLI's env on top of `PATH` + `HOME`:
+CLI's env on top of `PATH` + `HOME`, always with the CLI's config dir and network env when set
+(`CLAUDE_CONFIG_DIR`, `HTTPS_PROXY`/`HTTP_PROXY`/`NO_PROXY` either case, `NODE_EXTRA_CA_CERTS`,
+`NODE_USE_SYSTEM_CA`, `SSL_CERT_FILE`, `SSL_CERT_DIR`; behind a corporate proxy the CLI fails SSL without them):
 - `login`: `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) and `CLAUDE_CONFIG_DIR` when set; never the API key
-- `api_key`: `ANTHROPIC_API_KEY` from the engine's env (and `CLAUDE_CONFIG_DIR`); never the login token
+- `api_key`: `ANTHROPIC_API_KEY` from the engine's env; never the login token
 
 ## Why
 ADR-14 assumed every machine has a Claude login in `~/.claude`. A machine signed in through an env var
@@ -24,6 +26,7 @@ API key. Making it an explicit choice keeps the default (subscription) and makes
 - MUST refuse `api_key` with 422 `api_key_not_set` when the engine has no `ANTHROPIC_API_KEY`; a run whose
   saved choice is `api_key` but whose key is gone fails with `llm_error`
 - MUST NOT pass any other env (host tokens stay out, as in ADR-14)
+- network env is config, not a credential: it is passed in both modes
 
 <!-- ===== L3 ===== -->
 ## Consequences

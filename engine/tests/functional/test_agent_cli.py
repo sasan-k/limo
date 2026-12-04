@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from limo.agents.agent_cli import AgentCliChoice, AgentCliRepo, AgentCliSettings
+from limo.agents.agent_cli import CONFIG_ENV, AgentCliChoice, AgentCliRepo, AgentCliSettings
 from limo.app import Deps, create_app
 from limo.config import Settings
 from limo.executor.local import LocalExecutor
@@ -12,6 +12,13 @@ from limo.llm.ports import LlmError
 from limo.store.db import migrate
 from tests.fakes.host import FakeHost
 from tests.fakes.llm import FakeLlm
+
+
+@pytest.fixture(autouse=True)
+def _no_network_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exact env checks hold on a machine behind a proxy too."""
+    for name in CONFIG_ENV:
+        monkeypatch.delenv(name, raising=False)
 
 
 def _agent_cli(tmp_path: Path, key: str | None = "sk-canary-123") -> AgentCliSettings:
@@ -65,3 +72,18 @@ def test_a_run_fails_clearly_when_the_saved_api_key_is_gone(tmp_path: Path) -> N
     _agent_cli(tmp_path).set(AgentCliChoice(auth="api_key"))
     with pytest.raises(LlmError, match="ANTHROPIC_API_KEY is not set"):
         _agent_cli(tmp_path, key=None).auth_env()
+
+
+def test_proxy_and_ca_certificates_reach_the_cli_in_both_modes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Behind a corporate proxy the CLI needs the proxy and CA env, whichever auth is picked."""
+    monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy:3128")
+    monkeypatch.setenv("NODE_EXTRA_CA_CERTS", "/certs/corp.pem")
+    network = {"HTTPS_PROXY": "http://proxy:3128", "NODE_EXTRA_CA_CERTS": "/certs/corp.pem"}
+    agent_cli = _agent_cli(tmp_path)
+    assert network.items() <= agent_cli.auth_env().items()
+    agent_cli.set(AgentCliChoice(auth="api_key"))
+    assert network.items() <= agent_cli.auth_env().items()

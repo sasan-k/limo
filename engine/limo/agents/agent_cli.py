@@ -11,7 +11,20 @@ from limo.store.db import connect
 
 AgentCliName = Literal["claude"]
 ClaudeAuth = Literal["login", "api_key"]  # the user's Claude login, or ANTHROPIC_API_KEY (ADR-23)
-CONFIG_ENV = ("CLAUDE_CONFIG_DIR",)  # where the CLI keeps its config and stored login
+# Where the CLI keeps its config, and how it reaches the API (proxy, corporate CA certificates).
+CONFIG_ENV = (
+    "CLAUDE_CONFIG_DIR",
+    "HTTPS_PROXY",
+    "https_proxy",
+    "HTTP_PROXY",
+    "http_proxy",
+    "NO_PROXY",
+    "no_proxy",
+    "NODE_EXTRA_CA_CERTS",
+    "NODE_USE_SYSTEM_CA",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+)
 LOGIN_ENV = ("CLAUDE_CODE_OAUTH_TOKEN",)  # the Claude login when it is set in the environment
 
 
