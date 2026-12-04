@@ -5,6 +5,7 @@ import type { AgentCard } from "@/api/types";
 import { ContextAuditSwitch } from "@/components/ContextAuditSwitch";
 import { ModelPicker } from "@/components/ModelPicker";
 import { ErrorNote, Loading } from "@/components/Notice";
+import { ModelListBar } from "@/components/settings/ModelListBar";
 import { SettingsSection } from "@/components/settings/SettingsSection";
 import { AgentIcon } from "@/lib/icons";
 
@@ -22,6 +23,7 @@ export function AgentSettings() {
     >
       {cards.isPending && <Loading label="Loading agents" />}
       {cards.isError && <ErrorNote message="Could not load agents." onRetry={() => void cards.refetch()} />}
+      <ModelListBar />
       {cards.isSuccess && (
         <ul aria-label="agent models" className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
           {cards.data.map((c) => (

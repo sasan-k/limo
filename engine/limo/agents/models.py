@@ -17,7 +17,7 @@ class Agent(BaseModel):
 class ModelIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    model: str = Field(pattern=r"^[a-z0-9][a-z0-9.-]{0,63}$")
+    model: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,63}$")  # gateway ids: a/b:1, x@date
 
 
 class RunIn(BaseModel):

@@ -1,14 +1,17 @@
-/** Models an agent can be switched to from its card (newest Claude family first). */
-export const MODEL_OPTIONS: { id: string; label: string }[] = [
-  { id: "claude-opus-5-5", label: "Opus 5.5" },
-  { id: "claude-sonnet-5-5", label: "Sonnet 5.5" },
-  { id: "claude-haiku-5-5", label: "Haiku 5.5" },
-  { id: "claude-fable-5-2", label: "Fable 5.2" },
-];
+import { useQuery } from "@tanstack/react-query";
 
-/** The options for one agent: the known models, plus its current one if it is not among them. */
-export function modelOptions(current: string): { id: string; label: string }[] {
-  return MODEL_OPTIONS.some((m) => m.id === current)
-    ? MODEL_OPTIONS
-    : [...MODEL_OPTIONS, { id: current, label: current }];
+import { getJson } from "@/api/client";
+import type { ModelList, ModelOption } from "@/api/types";
+
+/** The models agents can be set to: the engine's last list fetched from the gateway, else built-in. */
+export function useModels() {
+  return useQuery({ queryKey: ["models"], queryFn: () => getJson<ModelList>("/api/models") });
+}
+
+/** The options for one agent: the listed models, plus its current one (marked) if it is not among them. */
+export function modelOptions(list: ModelList | undefined, current: string): ModelOption[] {
+  const models = Array.isArray(list?.models) ? list.models : [];
+  return models.some((m) => m.id === current)
+    ? models
+    : [...models, { id: current, label: models.length ? `${current} (not listed)` : current }];
 }

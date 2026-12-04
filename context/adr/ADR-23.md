@@ -20,6 +20,13 @@ pass: the company gateway (`ANTHROPIC_BASE_URL`, `ANTHROPIC_CUSTOM_HEADERS`,
 - `login`: `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) and `CLAUDE_CONFIG_DIR` when set; never the API key
 - `api_key`: `ANTHROPIC_API_KEY` and/or `ANTHROPIC_AUTH_TOKEN` (engine env, `.env` or Claude's settings `env`); never the login token
 
+### Model list
+Agents' models are picked from a list, not typed: `POST /api/models/refresh` calls `<base>/v1/models` (Anthropic
+or OpenAI shape, paged by `after_id`) with the same gateway, custom headers and credentials the CLI uses
+(`AgentCliSettings.api_target()`), and keeps the result in `model_list` (`025_model_list.sql`); `GET /api/models`
+returns it, else the built-in Claude list. A gateway may not serve the default Claude ids, so after a refresh
+the pickers mark an agent's model `(not listed)` until it is switched.
+
 ## Why
 ADR-14 assumed every machine has a Claude login in `~/.claude`. A machine signed in through an env var
 failed every run with "Not logged in" because the stripped env dropped it, and some machines only have an

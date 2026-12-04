@@ -32,6 +32,14 @@ LOGIN_ENV = ("CLAUDE_CODE_OAUTH_TOKEN",)  # the Claude login when it is set in t
 API_KEY_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
 
 
+DEFAULT_BASE_URL = "https://api.anthropic.com"
+
+
+class ApiTarget(BaseModel):
+    base_url: str
+    headers: dict[str, str]
+
+
 class AgentCliChoice(BaseModel):
     cli: AgentCliName = "claude"
     auth: ClaudeAuth
@@ -112,6 +120,24 @@ class AgentCliSettings:
             raise LlmError("agent CLI auth is API key, but ANTHROPIC_API_KEY is not set")
         return env | key
 
+    def api_target(self) -> ApiTarget:
+        """Where and how the CLI's API is called directly (to list models): its gateway, custom headers and
+        credentials, as the CLI would send them."""
+        source = self._source()
+        base = source.get("ANTHROPIC_BASE_URL") or DEFAULT_BASE_URL
+        headers = {"anthropic-version": "2023-06-01"} | _custom_headers(
+            source.get("ANTHROPIC_CUSTOM_HEADERS", "")
+        )
+        key = self._key_env()
+        if "ANTHROPIC_API_KEY" in key:
+            headers["x-api-key"] = key["ANTHROPIC_API_KEY"]
+        token = key.get("ANTHROPIC_AUTH_TOKEN") or source.get("CLAUDE_CODE_OAUTH_TOKEN")
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        if "x-api-key" not in headers and "Authorization" not in headers:
+            raise Unprocessable("api_key_not_set", "no ANTHROPIC_API_KEY or token to list the models with")
+        return ApiTarget(base_url=base.rstrip("/"), headers=headers)
+
     def _key_env(self) -> dict[str, str]:
         key = _pick(self._source(), API_KEY_ENV)
         if self._api_key is not None and "ANTHROPIC_API_KEY" not in key:
@@ -137,3 +163,9 @@ def _claude_dir() -> Path:
 
 def _pick(source: dict[str, str], names: tuple[str, ...]) -> dict[str, str]:
     return {name: source[name] for name in names if name in source}
+
+
+def _custom_headers(raw: str) -> dict[str, str]:
+    """ANTHROPIC_CUSTOM_HEADERS: one `Name: value` per line."""
+    pairs = (line.split(":", 1) for line in raw.splitlines() if ":" in line)
+    return {name.strip(): value.strip() for name, value in pairs if name.strip()}

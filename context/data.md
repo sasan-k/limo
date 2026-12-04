@@ -40,4 +40,5 @@
 - `queued_tickets` — project_id + ticket (PK), created_at — `018_queued_tickets.sql` (replaces `017_next_tickets.sql`); tickets the runner may plan; an entry leaves when its ticket is done or abandoned
 - `agent_settings` — agent (PK), model, updated_at — `003_agent_settings.sql`
 - `agent_cli` — id (PK, always 1), cli, auth (`login`|`api_key`), updated_at — `024_agent_cli.sql` (ADR-23)
+- `model_list` — id (PK, always 1), models (JSON `[{id, label}]`), base_url, fetched_at — `025_model_list.sql`; the last list fetched from the gateway's `/v1/models` (ADR-23)
 - `settings` — caps, polling interval (planned)

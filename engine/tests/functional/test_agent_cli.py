@@ -1,7 +1,9 @@
 import json
 from pathlib import Path
 
+import httpx
 import pytest
+import respx
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
@@ -117,3 +119,60 @@ def test_an_api_key_in_claudes_settings_env_counts_as_set(tmp_path: Path) -> Non
     assert agent_cli.view().api_key_set is True
     agent_cli.set(AgentCliChoice(auth="api_key"))
     assert agent_cli.auth_env() == {"ANTHROPIC_AUTH_TOKEN": "gw-token"}
+
+
+def test_models_are_built_in_until_fetched(client: TestClient) -> None:
+    """Before a refresh the model list is the built-in Claude list."""
+    body = client.get("/api/models").json()
+    assert body["source"] == "built-in"
+    assert "claude-opus-5-5" in [m["id"] for m in body["models"]]
+
+
+@respx.mock
+def test_refresh_lists_the_gateways_models_with_the_clis_credentials(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Refresh calls the gateway's /v1/models (paged) with the key and custom headers, keeps the list, and an
+    agent can be set to a gateway model id."""
+    gateway = {"ANTHROPIC_BASE_URL": "https://llm.corp.test/", "ANTHROPIC_CUSTOM_HEADERS": "X-Team: limo"}
+    (tmp_path / "claude-settings.json").write_text(json.dumps({"env": gateway}))
+    monkeypatch.setenv("LIMO_CLAUDE_SETTINGS", str(tmp_path / "claude-settings.json"))
+    pages = [
+        {
+            "data": [{"id": "claude-sonnet-4-5", "display_name": "Sonnet 4.5"}],
+            "has_more": True,
+            "last_id": "p1",
+        },
+        {"data": [{"id": "anthropic/claude-opus-4:1"}], "has_more": False},
+    ]
+    route = respx.get("https://llm.corp.test/v1/models").mock(
+        side_effect=[httpx.Response(200, json=page) for page in pages]
+    )
+    settings = Settings(data_dir=tmp_path / "data", anthropic_api_key="sk-canary-123", _env_file=None)
+    client = TestClient(create_app(settings, Deps(executor=LocalExecutor(), llm=FakeLlm(), host=FakeHost())))
+    body = client.post("/api/models/refresh").json()
+    assert body["source"] == "fetched"
+    assert body["base_url"] == "https://llm.corp.test"
+    assert body["models"] == [
+        {"id": "claude-sonnet-4-5", "label": "Sonnet 4.5"},
+        {"id": "anthropic/claude-opus-4:1", "label": "anthropic/claude-opus-4:1"},
+    ]
+    sent = route.calls[0].request.headers
+    assert sent["x-api-key"] == "sk-canary-123"
+    assert sent["x-team"] == "limo"
+    assert route.calls[1].request.url.params["after_id"] == "p1"
+    assert client.get("/api/models").json() == body
+    assert (
+        client.put("/api/agents/build/model", json={"model": "anthropic/claude-opus-4:1"}).status_code == 200
+    )
+
+
+@respx.mock
+def test_a_failed_refresh_says_why_and_keeps_the_old_list(client: TestClient) -> None:
+    """A gateway error is a 502 models_fetch_failed with its status; the list stays as it was."""
+    respx.get("https://api.anthropic.com/v1/models").mock(return_value=httpx.Response(403, text="forbidden"))
+    r = client.post("/api/models/refresh")
+    assert r.status_code == 502
+    assert r.json()["error"]["code"] == "models_fetch_failed"
+    assert "HTTP 403" in r.json()["error"]["message"]
+    assert client.get("/api/models").json()["source"] == "built-in"

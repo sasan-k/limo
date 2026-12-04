@@ -10,6 +10,7 @@ from limo.agents.agent_cli import AgentCliRepo, AgentCliSettings
 from limo.agents.agent_service import AgentService
 from limo.agents.cli_runner import CliConfig, CliRunner
 from limo.agents.mcp import McpGateway
+from limo.agents.model_list import ModelCatalog, ModelListRepo
 from limo.agents.registry import AgentRegistry
 from limo.agents.repo import RunRepo
 from limo.agents.reports import RunReports
@@ -303,7 +304,8 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     app.include_router(architecture_router(architecture))
     app.include_router(approvals_router(approvals, runner))
     app.include_router(audit_router(audit))
-    app.include_router(agent_cli_router(agent_cli))
+    catalog = ModelCatalog(ModelListRepo(settings.db_path), agent_cli, settings.host_timeout_s)
+    app.include_router(agent_cli_router(agent_cli, catalog))
     return app
 
 

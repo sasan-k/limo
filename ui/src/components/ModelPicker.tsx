@@ -2,12 +2,13 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
 
 import { putJson } from "@/api/client";
-import { modelOptions } from "@/lib/models";
+import { modelOptions, useModels } from "@/lib/models";
 import { cn } from "@/lib/utils";
 
 /** An agent's model as a quiet inline dropdown; a change is saved at once and applies from its next run. */
 export function ModelPicker({ agent, model }: { agent: string; model: string }) {
   const client = useQueryClient();
+  const models = useModels();
   const save = useMutation({
     mutationFn: (next: string) => putJson(`/api/agents/${encodeURIComponent(agent)}/model`, { model: next }),
     onSettled: () => client.invalidateQueries({ queryKey: ["agent-cards"] }),
@@ -29,7 +30,7 @@ export function ModelPicker({ agent, model }: { agent: string; model: string }) 
           save.isError && "text-tone-danger-fg",
         )}
       >
-        {modelOptions(model).map((m) => (
+        {modelOptions(models.data, model).map((m) => (
           <option key={m.id} value={m.id}>
             {m.label}
           </option>

@@ -74,11 +74,18 @@ test("picking a model on a card saves it for that agent", async () => {
   const calls = serveApi({
     current: {
       "/api/agent-cards": [card()],
+      "/api/models": {
+        source: "built-in",
+        models: [{ id: "claude-sonnet-5-5", label: "Sonnet 5.5" }],
+        base_url: null,
+        fetched_at: null,
+      },
       "PUT /api/agents/build/model": { status: 200, body: { name: "build", prompt: "", references: [] } },
     },
   });
   renderApp("Agents");
   const picker = await screen.findByRole("combobox", { name: "build model" });
+  await within(picker).findByRole("option", { name: "Sonnet 5.5" });
   fireEvent.change(picker, { target: { value: "claude-sonnet-5-5" } });
   await vi.waitFor(() =>
     expect(calls).toContainEqual({

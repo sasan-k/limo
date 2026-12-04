@@ -1,7 +1,7 @@
 import { fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import type { AgentCard, EngineSettings, Project, Repo } from "@/api/types";
+import type { AgentCard, EngineSettings, ModelList, Project, Repo } from "@/api/types";
 
 import { card, renderApp, serveApi } from "./harness";
 
@@ -40,6 +40,13 @@ const SHOP_REPO: Repo = {
   primary: true,
 };
 
+const BUILT_IN: ModelList = {
+  source: "built-in",
+  models: [{ id: "claude-opus-5-5", label: "Opus 5.5" }],
+  base_url: null,
+  fetched_at: null,
+};
+
 const CARDS: AgentCard[] = [card({ agent: "plan", model: "claude-opus-5-5" }), card()];
 
 beforeEach(() => {
@@ -57,6 +64,7 @@ function serve(extra: Record<string, unknown> = {}, projects: Project[] = [SHOP]
       "/api/budgets/defaults": { ticket: "10.000000", agent: "5.000000" },
       "/api/engine-settings": ENGINE,
       "/api/agent-cli": { cli: "claude", auth: "login", api_key_set: true },
+      "/api/models": BUILT_IN,
       ...extra,
     } as Record<string, unknown>,
   };
@@ -260,4 +268,22 @@ test("the agent CLI's authentication switches to the API key", async () => {
   fireEvent.change(auth, { target: { value: "api_key" } });
   expect(await section.findByText(/billed to that account/)).toBeInTheDocument();
   expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ cli: "claude", auth: "api_key" });
+});
+
+test("Refresh models lists the gateway's models in every agent's picker", async () => {
+  const fetched: ModelList = {
+    source: "fetched",
+    models: [{ id: "claude-sonnet-4-5", label: "Sonnet 4.5" }],
+    base_url: "https://llm.corp.test",
+    fetched_at: "2026-12-04T15:00:00+00:00",
+  };
+  serve({ "POST /api/models/refresh": { status: 200, body: fetched } });
+  renderApp("Settings");
+  const section = within(await screen.findByRole("region", { name: "Agents" }));
+  expect(await section.findByText(/1 built-in models/)).toBeInTheDocument();
+  fireEvent.click(section.getByRole("button", { name: "Refresh models" }));
+  expect(await section.findByText(/1 models from https:\/\/llm.corp.test/)).toBeInTheDocument();
+  const picker = section.getByLabelText("plan model");
+  expect(within(picker).getByRole("option", { name: "Sonnet 4.5" })).toBeInTheDocument();
+  expect(within(picker).getByRole("option", { name: "claude-opus-5-5 (not listed)" })).toBeInTheDocument();
 });
