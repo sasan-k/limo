@@ -1,5 +1,5 @@
 # ADR-14: Agents run as local `claude -p` sessions; tools come only from Limo's per-run MCP server
-status: accepted
+status: accepted (env rule amended by ADR-23)
 scope: agents, runner, cost
 supersedes: none (extends ADR-6: the Messages API loop stays as backend `api`)
 source: user decision 2026-11-27 (use the local Claude login instead of an API key)
@@ -22,7 +22,7 @@ context and tool limits enforced by the engine (Build reads only its context pac
   --no-session-persistence --output-format stream-json --verbose` (+ `--max-budget-usd` when a ticket budget applies)
 - MUST NOT use `--safe-mode` (it also disables `--mcp-config` servers) nor `--bare` (it ignores the login)
 - MUST run the process in an empty working directory outside any repo (`settings.agent_cwd`), stdin closed,
-  env only `PATH` + `HOME` (no `ANTHROPIC_API_KEY`, no host tokens)
+  env only `PATH` + `HOME` plus what the Agent CLI setting picks (ADR-23); no host tokens
 - MUST serve only the agent's allowlist on the MCP endpoint and run every call through `ToolBox.call`
   (same path limits, context pack, recording in `tool_calls` as ADR-6)
 - MUST reject MCP calls whose token is wrong or whose run is no longer active (401)

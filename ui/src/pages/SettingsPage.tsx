@@ -1,4 +1,5 @@
 import { PageHeader } from "@/components/PageHeader";
+import { AgentCliSettings } from "@/components/settings/AgentCliSettings";
 import { AgentSettings } from "@/components/settings/AgentSettings";
 import { BudgetSettings } from "@/components/settings/BudgetSettings";
 import { EngineSettings } from "@/components/settings/EngineSettings";
@@ -17,6 +18,7 @@ export function SettingsPage() {
       <div className="flex max-w-3xl flex-col gap-6">
         <ProjectSettings />
         <AgentSettings />
+        <AgentCliSettings />
         <BudgetSettings />
         <EngineSettings />
       </div>

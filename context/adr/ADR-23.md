@@ -1,0 +1,35 @@
+# ADR-23: The agent CLI and its authentication are a setting: Claude login or ANTHROPIC_API_KEY
+status: accepted
+scope: agents, api, persistence, ui
+supersedes: ADR-14 rule "env only `PATH` + `HOME` … no `ANTHROPIC_API_KEY`" (the rest of ADR-14 stands)
+source: user decision 2026-12-04 (a machine signed in only with an API key could not run agents)
+
+<!-- ===== L2 ===== -->
+## Decision
+The Settings page's **Agent CLI** section picks the CLI each `claude-cli` run starts and how it signs in:
+CLI `claude` (the only one for now) and auth `login` (default) or `api_key`. The choice is one row in
+`agent_cli` (`024_agent_cli.sql`), saved at `PUT /api/agent-cli` and read at each run's start (no restart);
+until it is saved, `LIMO_CLAUDE_AUTH` (default `login`) applies. `AgentCliSettings.auth_env()` gives the
+CLI's env on top of `PATH` + `HOME`:
+- `login`: `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) and `CLAUDE_CONFIG_DIR` when set; never the API key
+- `api_key`: `ANTHROPIC_API_KEY` from the engine's env (and `CLAUDE_CONFIG_DIR`); never the login token
+
+## Why
+ADR-14 assumed every machine has a Claude login in `~/.claude`. A machine signed in through an env var
+failed every run with "Not logged in" because the stripped env dropped it, and some machines only have an
+API key. Making it an explicit choice keeps the default (subscription) and makes API billing deliberate.
+
+## Rules
+- MUST pass `ANTHROPIC_API_KEY` to the CLI only when auth is `api_key`, and the login token only when `login`
+- MUST refuse `api_key` with 422 `api_key_not_set` when the engine has no `ANTHROPIC_API_KEY`; a run whose
+  saved choice is `api_key` but whose key is gone fails with `llm_error`
+- MUST NOT pass any other env (host tokens stay out, as in ADR-14)
+
+<!-- ===== L3 ===== -->
+## Consequences
+- runs on `api_key` are billed to that API account; the CLI's `total_cost_usd` is still what runs record
+- another CLI is added as a new `cli` value with its own `auth` options
+
+## Alternatives
+- always pass `ANTHROPIC_API_KEY` when set — rejected: silently bills the API on machines that also have a login
+- `LIMO_*` env only (restart to change) — rejected: the user wanted to switch it on the Settings page

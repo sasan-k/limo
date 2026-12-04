@@ -66,6 +66,7 @@ class Settings(BaseSettings):
     host_poll_s: float = 180.0
     agent_backend: Literal["claude-cli", "api"] = "claude-cli"
     claude_bin: str = "claude"
+    claude_auth: Literal["login", "api_key"] = "login"  # until set on the Settings page (ADR-23)
     engine_url: str = "http://127.0.0.1:8700"
     agent_cwd: Path = Path(tempfile.gettempdir()) / "limo-agent"
 

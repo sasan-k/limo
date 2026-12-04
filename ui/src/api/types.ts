@@ -36,6 +36,7 @@ export type ConnectionReport = components["schemas"]["ConnectionReport"];
 export type ConnectionCheck = components["schemas"]["ConnectionCheck"];
 export type SyncResult = components["schemas"]["SyncResult"];
 export type EngineSettings = components["schemas"]["EngineSettings"];
+export type AgentCliView = components["schemas"]["AgentCliView"];
 export type EngineVersion = components["schemas"]["EngineVersion"];
 export type BudgetDefaults = components["schemas"]["Defaults"];
 export type Repo = components["schemas"]["Repo"];

@@ -86,3 +86,10 @@ def test_timeout_kills_the_session(tmp_path: Path) -> None:
 def test_missing_binary_is_an_llm_error(tmp_path: Path) -> None:
     with pytest.raises(LlmError, match="claude CLI not found"):
         ClaudeCli(str(tmp_path / "no-such-claude")).run(_request(tmp_path, "ok"), lambda e: None)
+
+
+def test_auth_env_is_added_to_the_cli_env(tmp_path: Path) -> None:
+    """The env the agent CLI setting gives (login token or API key) reaches the CLI (ADR-23)."""
+    cli = ClaudeCli(str(FAKE), lambda: {"ANTHROPIC_API_KEY": "sk-picked"})
+    cli.run(_request(tmp_path, "ok"), lambda _: None)
+    assert set(_seen(tmp_path)["env"]) - {"LC_CTYPE"} == {"HOME", "PATH", "ANTHROPIC_API_KEY"}

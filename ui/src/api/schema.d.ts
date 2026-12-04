@@ -920,6 +920,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/agent-cli": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Agent Cli */
+        get: operations["get_agent_cli_api_agent_cli_get"];
+        /**
+         * Set Agent Cli
+         * @description Saved at once; used from the next agent run. 422 `api_key_not_set` without ANTHROPIC_API_KEY.
+         */
+        put: operations["set_agent_cli_api_agent_cli_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -955,6 +976,36 @@ export interface components {
             /** Cost */
             cost: string;
             last_run: components["schemas"]["LastRun"] | null;
+        };
+        /** AgentCliChoice */
+        AgentCliChoice: {
+            /**
+             * Cli
+             * @default claude
+             * @constant
+             */
+            cli: "claude";
+            /**
+             * Auth
+             * @enum {string}
+             */
+            auth: "login" | "api_key";
+        };
+        /** AgentCliView */
+        AgentCliView: {
+            /**
+             * Cli
+             * @default claude
+             * @constant
+             */
+            cli: "claude";
+            /**
+             * Auth
+             * @enum {string}
+             */
+            auth: "login" | "api_key";
+            /** Api Key Set */
+            api_key_set: boolean;
         };
         /** AgentTicketCost */
         AgentTicketCost: {
@@ -3837,6 +3888,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ContextReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_agent_cli_api_agent_cli_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentCliView"];
+                };
+            };
+        };
+    };
+    set_agent_cli_api_agent_cli_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentCliChoice"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentCliView"];
                 };
             };
             /** @description Validation Error */

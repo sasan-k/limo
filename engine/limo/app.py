@@ -6,6 +6,7 @@ from pathlib import Path
 
 from fastapi import FastAPI
 
+from limo.agents.agent_cli import AgentCliRepo, AgentCliSettings
 from limo.agents.agent_service import AgentService
 from limo.agents.cli_runner import CliConfig, CliRunner
 from limo.agents.mcp import McpGateway
@@ -15,6 +16,7 @@ from limo.agents.reports import RunReports
 from limo.agents.service import Backends, RunConfig, RunService, RunStores
 from limo.agents.settings_repo import AgentSettingsRepo
 from limo.agents.tools import ToolBox
+from limo.api.agent_cli_routes import agent_cli_router
 from limo.api.agents_routes import agents_router
 from limo.api.approvals_routes import approvals_router
 from limo.api.architecture_routes import architecture_router
@@ -144,8 +146,11 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     models = {agent: settings.model_for(agent) for agent in AGENT_NAMES}
     tools = ToolBox(deps.executor, settings.command_timeout_s)
     gateway = McpGateway(tools, RunRepo(settings.db_path))
+    agent_cli = AgentCliSettings(
+        AgentCliRepo(settings.db_path), settings.claude_auth, settings.anthropic_api_key
+    )
     cli = CliRunner(
-        deps.cli or ClaudeCli(settings.claude_bin),
+        deps.cli or ClaudeCli(settings.claude_bin, agent_cli.auth_env),
         gateway,
         CliConfig(
             settings.engine_url,
@@ -295,6 +300,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     app.include_router(architecture_router(architecture))
     app.include_router(approvals_router(approvals, runner))
     app.include_router(audit_router(audit))
+    app.include_router(agent_cli_router(agent_cli))
     return app
 
 

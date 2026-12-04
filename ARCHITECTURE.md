@@ -149,7 +149,7 @@ flowchart LR
     RT -->|multi-repo plan| PV[(Plan view:<br/>.factory/views/project/TKT-n<br/>work link + one link per repo<br/>writes only work/)]
     PV --> WS
     PV --> RS
-    RT -->|claude -p, user login| CC[Claude Code CLI]
+    RT -->|claude -p · Agent CLI setting:<br/>Claude login or ANTHROPIC_API_KEY| CC[Claude Code CLI]
     CC -->|tool calls| MCP
     MCP --> TOOLS
     RT -->|backend api: Anthropic SDK| API[Claude API]

@@ -56,6 +56,7 @@ function serve(extra: Record<string, unknown> = {}, projects: Project[] = [SHOP]
       "/api/context-audit": { enabled: false },
       "/api/budgets/defaults": { ticket: "10.000000", agent: "5.000000" },
       "/api/engine-settings": ENGINE,
+      "/api/agent-cli": { cli: "claude", auth: "login", api_key_set: true },
       ...extra,
     } as Record<string, unknown>,
   };
@@ -246,4 +247,17 @@ test("FT-30.9 Test checks a repo before adding it, then Add repo posts it", asyn
   expect(
     within(repos.getByRole("article", { name: "repo shop" })).queryByRole("button", { name: "Remove repo" }),
   ).toBeNull();
+});
+
+test("the agent CLI's authentication switches to the API key", async () => {
+  const { calls } = serve({
+    "PUT /api/agent-cli": { status: 200, body: { cli: "claude", auth: "api_key", api_key_set: true } },
+  });
+  renderApp("Settings");
+  const section = within(await screen.findByRole("region", { name: "Agent CLI" }));
+  const auth = await section.findByLabelText("Authentication");
+  expect(auth).toHaveValue("login");
+  fireEvent.change(auth, { target: { value: "api_key" } });
+  expect(await section.findByText(/billed to that API account/)).toBeInTheDocument();
+  expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ cli: "claude", auth: "api_key" });
 });

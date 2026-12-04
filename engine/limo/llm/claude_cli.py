@@ -61,13 +61,14 @@ def parse_result(event: dict[str, Any]) -> CliResult:
 
 
 class ClaudeCli:
-    """AgentCli adapter: runs the local `claude` binary with the user's own login (ADR-14)."""
+    """AgentCli adapter: runs the local `claude` binary with the login or API key picked (ADR-23)."""
 
-    def __init__(self, binary: str) -> None:
+    def __init__(self, binary: str, auth_env: Callable[[], dict[str, str]] = dict) -> None:
         self._binary = binary
+        self._auth_env = auth_env  # the login token or API key, by the agent CLI setting (ADR-23)
 
     def run(self, request: CliRequest, on_event: Callable[[dict[str, Any]], None]) -> CliResult:
-        env = {"PATH": os.environ.get("PATH", ""), "HOME": os.environ.get("HOME", "")}
+        env = {"PATH": os.environ.get("PATH", ""), "HOME": os.environ.get("HOME", "")} | self._auth_env()
         if request.tool_timeout_s is not None:
             env["MCP_TOOL_TIMEOUT"] = str(int(request.tool_timeout_s * 1000))
         request.cwd.mkdir(parents=True, exist_ok=True)

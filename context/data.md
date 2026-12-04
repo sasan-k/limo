@@ -39,4 +39,5 @@
 - `prices` — model (PK), input/output/cache_read/cache_write micros per MTok — `004_cost.sql`; no price → cost 0, `priced = 0`
 - `queued_tickets` — project_id + ticket (PK), created_at — `018_queued_tickets.sql` (replaces `017_next_tickets.sql`); tickets the runner may plan; an entry leaves when its ticket is done or abandoned
 - `agent_settings` — agent (PK), model, updated_at — `003_agent_settings.sql`
+- `agent_cli` — id (PK, always 1), cli, auth (`login`|`api_key`), updated_at — `024_agent_cli.sql` (ADR-23)
 - `settings` — caps, polling interval (planned)
