@@ -3,10 +3,13 @@ import time
 from pathlib import Path
 from urllib.parse import urlparse
 
+import pytest
 from fastapi.testclient import TestClient
 
 from limo.config import Settings
+from limo.executor.local import LocalExecutor
 from limo.llm.ports import LlmRequest, LlmResponse
+from limo.vcs.git import GitOps
 from tests.builders import add_cart_project, make_git_repo, wait_run
 from tests.fakes.host import FakeHost
 from tests.fakes.llm import FakeLlm, final
@@ -165,3 +168,33 @@ def test_ft_1_20_engine_settings_hide_tokens(client: TestClient) -> None:
     assert body["anthropic_key_set"] is True
     assert "sk-canary-123" not in r.text
     assert body["max_active_tickets"] >= 1
+
+
+def test_ft_1_29_commit_author(client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """FT-1.29 a repo's commit author: unset, then the user's git config, then the repo's own (Limo's commits
+    carry it); empty name and email drop it again; half an author or a bad email is 422."""
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    project = _add(client, tmp_path)
+    path = "/api/projects/shop/repos/shop/commit-author"
+    assert client.get(path).json() == {"name": "", "email": "", "scope": "none"}
+
+    (home / ".gitconfig").write_text("[user]\n\tname = Dev\n\temail = dev@corp.example\n")
+    assert client.get(path).json() == {"name": "Dev", "email": "dev@corp.example", "scope": "user"}
+
+    r = client.put(path, json={"name": " Sam Doe ", "email": "sam@corp.example"})
+    assert r.json() == {"name": "Sam Doe", "email": "sam@corp.example", "scope": "repo"}
+    workspace = Path(project["workspace"])
+    (workspace / "notes").mkdir()
+    (workspace / "notes" / "a.md").write_text("a\n")
+    assert GitOps(LocalExecutor(), 60).commit_dir(workspace, "notes", "notes")
+    log = subprocess.run(
+        ["git", "log", "-1", "--format=%an <%ae>|%cn <%ce>"], cwd=workspace, capture_output=True, text=True
+    )
+    assert log.stdout.strip() == "Sam Doe <sam@corp.example>|Sam Doe <sam@corp.example>"
+
+    assert client.put(path, json={"name": "", "email": ""}).json()["scope"] == "user"
+    bad = ({"name": "Sam", "email": ""}, {"name": "Sam", "email": "nope"}, {"name": "", "email": "a@b"})
+    for body in bad:
+        assert client.put(path, json=body).status_code == 422

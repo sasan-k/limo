@@ -3,6 +3,8 @@ from fastapi import APIRouter, Response
 from limo.projects.admin import ProjectAdmin
 from limo.projects.models import (
     ApprovalModeBody,
+    CommitAuthor,
+    CommitAuthorBody,
     ConnectionReport,
     DefaultBranchBody,
     Project,
@@ -47,7 +49,8 @@ def projects_router(service: ProjectService, admin: ProjectAdmin) -> APIRouter:
 
 
 def repos_router(admin: ProjectAdmin) -> APIRouter:
-    """A project's repos and each repo's settings (connection check, workspace sync, default branch)."""
+    """A project's repos and each repo's settings (connection check, workspace sync, default branch,
+    commit author)."""
     router = APIRouter(prefix="/api/projects/{name}/repos")
 
     @router.get("", response_model=list[Repo])
@@ -74,5 +77,13 @@ def repos_router(admin: ProjectAdmin) -> APIRouter:
     @router.put("/{repo}/default-branch", response_model=Repo)
     def set_default_branch(name: str, repo: str, body: DefaultBranchBody) -> Repo:
         return admin.set_default_branch(name, repo, body)
+
+    @router.get("/{repo}/commit-author", response_model=CommitAuthor)
+    def get_commit_author(name: str, repo: str) -> CommitAuthor:
+        return admin.commit_author(name, repo)
+
+    @router.put("/{repo}/commit-author", response_model=CommitAuthor)
+    def set_commit_author(name: str, repo: str, body: CommitAuthorBody) -> CommitAuthor:
+        return admin.set_commit_author(name, repo, body)
 
     return router

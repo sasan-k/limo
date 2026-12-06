@@ -1,80 +1,14 @@
 import { fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import type { AgentCard, EngineSettings, ModelList, Project, Repo } from "@/api/types";
+import type { ModelList } from "@/api/types";
 
-import { card, renderApp, serveApi } from "./harness";
-
-const SHOP: Project = {
-  id: "p-1",
-  name: "shop",
-  git_url: "git@github.com:acme/shop.git",
-  host: "github",
-  status: "ready",
-  default_branch: "main",
-  workspace: "/data/workspaces/shop",
-  created_at: "2026-11-26T14:05:00+00:00",
-  approval_mode: "auto",
-};
-
-const ENGINE: EngineSettings = {
-  github_token_set: true,
-  gitlab_auth: "glab",
-  anthropic_key_set: true,
-  agent_backend: "claude-cli",
-  max_concurrent_tickets: 1,
-  max_active_tickets: 2,
-  max_turns: 50,
-  command_timeout_s: 600,
-  run_timeout_s: 1800,
-  data_dir: "/data",
-};
-
-const SHOP_REPO: Repo = {
-  name: "shop",
-  git_url: SHOP.git_url,
-  host: "github",
-  default_branch: "main",
-  workspace: SHOP.workspace,
-  created_at: SHOP.created_at,
-  primary: true,
-};
-
-const BUILT_IN: ModelList = {
-  source: "built-in",
-  models: [{ id: "claude-opus-5-5", label: "Opus 5.5" }],
-  base_url: null,
-  fetched_at: null,
-};
-
-const CARDS: AgentCard[] = [card({ agent: "plan", model: "claude-opus-5-5" }), card()];
+import { renderApp } from "./harness";
+import { SHOP, SHOP_REPO, serve } from "./settingsFixtures";
 
 beforeEach(() => {
   window.matchMedia = vi.fn().mockReturnValue({ matches: false });
 });
-
-function serve(extra: Record<string, unknown> = {}, projects: Project[] = [SHOP]) {
-  const routes = {
-    current: {
-      "/api/projects": projects,
-      "/api/projects/shop/approval-mode": { approval_mode: "auto" },
-      "/api/projects/shop/repos": [SHOP_REPO],
-      "/api/agent-cards": CARDS,
-      "/api/context-audit": { enabled: false },
-      "/api/budgets/defaults": { ticket: "10.000000", agent: "5.000000" },
-      "/api/engine-settings": ENGINE,
-      "/api/agent-cli": { cli: "claude", auth: "login", api_key_set: true },
-      "/api/models": BUILT_IN,
-      ...extra,
-    } as Record<string, unknown>,
-  };
-  return { routes, calls: serveApi(routes) };
-}
-
-async function repo() {
-  renderApp("Settings");
-  return within(await screen.findByRole("article", { name: "repo shop" }));
-}
 
 test("FT-1.21 Add project posts the form and lists the new project", async () => {
   const blog = { ...SHOP, id: "p-2", name: "blog", git_url: "https://github.com/acme/blog.git" };
@@ -138,61 +72,6 @@ test("FT-1.22 with no projects the add form shows at once", async () => {
   renderApp("Settings");
   expect(await screen.findByRole("form", { name: "Add project" })).toBeInTheDocument();
   expect(screen.getByText(/No projects yet/)).toBeInTheDocument();
-});
-
-test("FT-1.23 Test connection lists each check with its detail", async () => {
-  serve({
-    "/api/projects/shop/repos/shop/connection": {
-      ok: false,
-      checks: [
-        { name: "git", ok: true, detail: "origin answers" },
-        { name: "host", ok: true, detail: "github API sees the repo" },
-        { name: "push", ok: false, detail: "the token is read-only" },
-      ],
-    },
-  });
-  const panel = await repo();
-  fireEvent.click(panel.getByRole("button", { name: "Test connection" }));
-  const checks = within(await panel.findByRole("list", { name: "connection checks" }));
-  expect(checks.getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-    "Git remoteok: origin answers",
-    "Host APIok: github API sees the repo",
-    "Push accessfailed: the token is read-only",
-  ]);
-});
-
-test("FT-1.24 Sync workspace says how many commits it pulled, or the engine's refusal", async () => {
-  const { routes } = serve({
-    "POST /api/projects/shop/repos/shop/sync": { status: 200, body: { default_branch: "main", pulled: 2 } },
-  });
-  const panel = await repo();
-  fireEvent.click(panel.getByRole("button", { name: "Sync workspace" }));
-  expect(await panel.findByText("Pulled 2 commits from main.")).toBeInTheDocument();
-  routes.current["POST /api/projects/shop/repos/shop/sync"] = {
-    status: 409,
-    body: { error: { code: "workspace_dirty", message: "the workspace has uncommitted changes" } },
-  };
-  fireEvent.click(panel.getByRole("button", { name: "Sync workspace" }));
-  expect(await panel.findByText("the workspace has uncommitted changes")).toBeInTheDocument();
-});
-
-test("FT-1.25 Save branch puts the new default branch", async () => {
-  const { calls } = serve({
-    "PUT /api/projects/shop/repos/shop/default-branch": {
-      status: 200,
-      body: { ...SHOP, default_branch: "develop" },
-    },
-  });
-  const panel = await repo();
-  const save = panel.getByRole("button", { name: "Save branch" });
-  expect(save).toBeDisabled();
-  fireEvent.change(panel.getByRole("textbox", { name: "Default branch" }), { target: { value: "develop" } });
-  fireEvent.click(save);
-  await vi.waitFor(() =>
-    expect(calls.filter((c) => c.method === "PUT")).toEqual([
-      { method: "PUT", path: "/api/projects/shop/repos/shop/default-branch", body: { branch: "develop" } },
-    ]),
-  );
 });
 
 test("FT-1.26 Remove project needs the name typed before it deletes", async () => {

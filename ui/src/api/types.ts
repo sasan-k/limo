@@ -42,3 +42,4 @@ export type ModelOption = components["schemas"]["ModelOption"];
 export type EngineVersion = components["schemas"]["EngineVersion"];
 export type BudgetDefaults = components["schemas"]["Defaults"];
 export type Repo = components["schemas"]["Repo"];
+export type CommitAuthor = components["schemas"]["CommitAuthor"];

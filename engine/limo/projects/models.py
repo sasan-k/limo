@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 ApprovalMode = Literal["auto", "manual"]
 
@@ -94,3 +94,24 @@ class ConnectionReport(BaseModel):
 class SyncResult(BaseModel):
     default_branch: str
     pulled: int
+
+
+class CommitAuthorBody(BaseModel):
+    """The author of the repo's commits; both empty drops it and the user's git config applies."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(max_length=100, pattern=r"^[^<>\n]*$")
+    email: str = Field(max_length=200, pattern=r"^([^\s@<>]+@[^\s@<>]+)?$")
+
+    @model_validator(mode="after")
+    def _both_or_neither(self) -> "CommitAuthorBody":
+        if bool(self.name.strip()) != bool(self.email):
+            raise ValueError("give both a name and an email, or neither")
+        return self
+
+
+class CommitAuthor(BaseModel):
+    name: str
+    email: str
+    scope: Literal["repo", "user", "none"]
