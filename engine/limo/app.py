@@ -115,7 +115,7 @@ def gitlab_host(settings: Settings, executor: Executor) -> Host:
 
 def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     deps = deps or Deps(
-        executor=LocalExecutor(path_prefix=settings.scripts_dir),
+        executor=LocalExecutor(path_prefix=settings.scripts_dir, trusted=settings.data_dir),
         llm=AnthropicLlm(settings.anthropic_api_key),
     )
     host = deps.host or RoutedHost(
