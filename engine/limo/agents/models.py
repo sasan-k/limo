@@ -20,6 +20,10 @@ class ModelIn(BaseModel):
     model: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,63}$")  # gateway ids: a/b:1, x@date
 
 
+# A run's note goes into its task: a replan or reject note, a chosen stack, or review feedback to apply.
+NOTE_LIMIT = 20_000
+
+
 class RunIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -28,7 +32,7 @@ class RunIn(BaseModel):
     ticket: str | None = Field(default=None, pattern=r"^TKT-\d+$")
     args: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9 =-]{0,79}$")
     ticket_status: str | None = Field(default=None, pattern=r"^[a-z]+$")
-    note: str | None = Field(default=None, max_length=500)
+    note: str | None = Field(default=None, max_length=NOTE_LIMIT)
 
 
 class Run(BaseModel):

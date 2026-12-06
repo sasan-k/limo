@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from limo.agents.architecture_context import run_mode, run_repo, run_upto
-from limo.agents.models import Run, RunIn
+from limo.agents.models import NOTE_LIMIT, Run, RunIn
 from limo.agents.service import RunService
 from limo.architecture.models import (
     ArchitectureOverview,
@@ -123,7 +123,11 @@ class ArchitectureService:
         for source, body in items:
             text = "\n  ".join(body.strip().splitlines())
             lines.append(f"- [{source}] {text}")
-        return "\n".join(lines), comments[-1].id if comments else None
+        note = "\n".join(lines)
+        if len(note) > NOTE_LIMIT:
+            cut = "\n… (feedback cut here: too long for one run; apply the rest next)"
+            note = note[: NOTE_LIMIT - len(cut)] + cut
+        return note, comments[-1].id if comments else None
 
     def _prepare(self, project: Project, repo: Repo) -> None:
         """The worktree on the open architecture branch (a new branch from the default one when none is open),

@@ -271,6 +271,18 @@ def test_apply_feedback_needs_a_pushed_branch_and_some_feedback(
     assert _origin_log(tmp_path, branch=BRANCH) == ["architecture: init-existing"]  # no change, no commit
 
 
+def test_long_review_feedback_still_starts_the_fix_run(
+    client: TestClient, llm: FakeLlm, host: FakeHost, tmp_path: Path
+) -> None:
+    """Long MR comments plus typed feedback (well over 500 chars) start the run instead of a 500 error."""
+    _open_reviewed_branch(client, llm, tmp_path)
+    host.comment(1, "layout.md: " + "split per module. " * 60)
+    llm.script = [final("- MR comment n1: not changed — already split")]
+    run = _run_revise(client, "stack.md: " + "say Python 3.12. " * 200)
+    assert run["status"] == "succeeded", run["error"]
+    assert "[MR comment n1] layout.md: split per module." in llm.requests[-1].messages[0]["content"]
+
+
 def _run_revise(client: TestClient, feedback: str) -> dict[str, Any]:
     r = client.post(f"{BASE}/runs", json={"mode": "revise", "feedback": feedback})
     assert r.status_code == 202, r.text
