@@ -192,14 +192,6 @@ class IncidentService:
             TicketRef(Path(project.workspace), project.name, row.ticket), RETRY_STATUS[stage]
         )
         self._repo.close(row.id, "resolved", json.dumps({"type": "retry", "stage": stage, "by": "human"}))
-        issue = self._issues.for_project(project.id).get(row.ticket)
-        if issue is not None:
-            try:
-                self._host.comment_issue(
-                    _host_project(project), issue.number, f"Retrying {stage} (from the Inbox)."
-                )
-            except HostError:
-                pass  # the retry stands; the comment is only a note
         return name
 
     def _record(self, project: Project, row: IncidentRow) -> None:
@@ -249,24 +241,6 @@ class IncidentService:
         self._repo.set_note_pending(incident_id, False)
         return fix
 
-    def collect_replies(self, project: Project) -> None:
-        issues = self._issues.for_project(project.id)
-        for row in self._repo.awaiting_reply(project.id):
-            issue = issues.get(row.ticket)
-            if issue is None:
-                continue
-            try:
-                comments = self._host.issue_comments(_host_project(project), issue.number)
-            except HostError as e:
-                raise ExternalError("host_error", "repo host call failed") from e
-            start = 0
-            if row.last_comment_id is not None:
-                ids = [comment.id for comment in comments]
-                start = ids.index(row.last_comment_id) + 1 if row.last_comment_id in ids else 0
-            reply = next((comment for comment in comments[start:] if not comment.mine), None)
-            if reply is not None:
-                self._repo.set_reply(row.id, reply.body, reply.id)
-
     def answer(self, incident_id: str, response: str) -> str:
         if self._repo.get(incident_id) is None:
             raise NotFound("hold_not_found", f"hold {incident_id} not found")
@@ -274,16 +248,9 @@ class IncidentService:
         if match is None:
             raise Conflict("hold_cleared", f"escalation {incident_id} already answered")
         row, name = match.row, match.project
-        project = self._projects.get_by_name(name)
-        if project is None:
+        if self._projects.get_by_name(name) is None:
             raise NotFound("project_not_found", f"project {name} not found")
-        issue = self._issues.for_project(project.id).get(row.ticket)
-        if issue is not None:
-            try:
-                self._host.comment_issue(_host_project(project), issue.number, response)
-            except HostError as e:
-                raise ExternalError("host_error", "repo host call failed") from e
-        self._repo.set_reply(incident_id, response, None)
+        self._repo.set_reply(row.id, response, None)  # answered in the Inbox only; nothing goes to the issue
         return name
 
     def _open_next(self, project: Project, states: list[TicketState]) -> StepResult | None:

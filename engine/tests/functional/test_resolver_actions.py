@@ -121,7 +121,8 @@ def test_ft_19_3_invalid_action_escalates(
     _block_with(client, tmp_path, settings, llm, {"type": "merge"})
     body = _flow(client)
     assert body["reason"] == "needs_human"
-    assert LABEL in _tkt1_issue(host).labels
+    assert LABEL not in _tkt1_issue(host).labels
+    assert any(i["kind"] == "escalation" for i in client.get("/api/inbox").json())
 
 
 def test_ft_19_4_replan_note_reaches_next_plan(
@@ -142,7 +143,8 @@ def test_ft_19_4_replan_note_reaches_next_plan(
     set_status(settings, "shop", "TKT-1", "blocked")
     again = _flow(client)
     assert again["reason"] == "needs_human"
-    assert LABEL in _tkt1_issue(host).labels
+    assert LABEL not in _tkt1_issue(host).labels
+    assert any(i["kind"] == "escalation" for i in client.get("/api/inbox").json())
 
 
 def test_replan_a_human_asks_for_is_allowed_after_the_limit(
@@ -245,7 +247,8 @@ def test_ft_19_9_escalate_action_needs_human(
     )
     body = _flow(client)
     assert body["reason"] == "needs_human"
-    assert LABEL in _tkt1_issue(host).labels
+    assert LABEL not in _tkt1_issue(host).labels
+    assert any(i["kind"] == "escalation" for i in client.get("/api/inbox").json())
 
 
 def test_ft_19_10_answer_to_closed_question_escalates(
@@ -263,21 +266,6 @@ def test_ft_19_10_answer_to_closed_question_escalates(
     write_workspace_file(settings, "shop", "work/requirements/RQ-1/questions.md", closed)
     body = _flow(client)
     assert body["reason"] == "needs_human"
-
-
-def test_ft_19_11_label_failure_keeps_incident_open(
-    client: TestClient, tmp_path: Path, settings: Settings, llm: FakeLlm, host: FakeHost
-) -> None:
-    """FT-19.11 a host failure while adding the label returns 502, then the escalation completes."""
-    _block_with(client, tmp_path, settings, llm, {"type": "merge"})
-    first = client.post(STEP)
-    wait_run(client, first.json()["run"]["id"])
-    host.fail_next.add("add_issue_label")
-    failed = client.post(STEP)
-    assert failed.status_code == 502
-    assert "host_error" in failed.text
-    assert client.post(STEP).json()["reason"] == "needs_human"
-    assert LABEL in _tkt1_issue(host).labels
 
 
 def test_ft_19_12_note_consumed_once(
@@ -348,7 +336,7 @@ def test_a_failed_resolver_escalates_with_the_real_errors_and_retry_stage_skips_
     assert item["stage"] == "build"
     assert "- build run failed: " in item["detail"] and "not supported" in item["detail"]
     assert "- resolver run failed: " in item["detail"]
-    assert "build run failed" in host.issues[1].comments[-1].body
+    assert host.issues[1].comments == []  # stuck traffic stays in the Inbox
     llm.fail_with = None
     llm.script = []
     retried = client.post(f"/api/inbox/{item['id']}/retry").json()
@@ -358,5 +346,5 @@ def test_a_failed_resolver_escalates_with_the_real_errors_and_retry_stage_skips_
         "TKT-1",
     )
     assert all(i["kind"] != "escalation" for i in client.get("/api/inbox").json())
-    assert host.issues[1].comments[-1].body == "Retrying build (from the Inbox)."
+    assert host.issues[1].comments == []
     assert client.post(f"/api/inbox/{item['id']}/retry").status_code == 404

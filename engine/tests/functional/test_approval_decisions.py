@@ -132,16 +132,10 @@ def test_ft_202_4_reject_refuses_an_invalid_body(
     assert r.json()["attempt"] == 1
 
 
-@pytest.mark.parametrize("fail", [False, True], ids=["ok", "host-down"])
-def test_ft_202_5_reject_at_the_attempt_limit_escalates(  # noqa: PLR0913
-    client: TestClient,
-    settings: Settings,
-    llm: FakeLlm,
-    host: FakeHost,
-    tmp_path: Path,
-    fail: bool,
+def test_ft_202_5_reject_at_the_attempt_limit_escalates(
+    client: TestClient, settings: Settings, llm: FakeLlm, host: FakeHost, tmp_path: Path
 ) -> None:
-    """FT-202.5 A reject at the attempt limit escalates the ticket; a failed host call leaves it escalated."""
+    """FT-202.5 A reject at the attempt limit escalates the ticket to the Inbox, never to its issue."""
     add_cart_project(client, tmp_path)
     hold_after(client, settings, llm, "planned")
     for note, attempt in (("one", 2), ("two", 3)):
@@ -151,25 +145,20 @@ def test_ft_202_5_reject_at_the_attempt_limit_escalates(  # noqa: PLR0913
         assert r.json()["run"]["attempt"] == attempt
         wait_run(client, r.json()["run"]["id"])
         assert get_status(settings, "shop", "TKT-1") == "awaiting_approval"
-    if fail:
-        host.fail_next = {"add_issue_label"}
     r = reject(client, "Still wrong")
-    if fail:
-        error(r, 502, "host_error")
-    else:
-        assert r.status_code == 200
-        assert r.json()["reason"] == "needs_human"
-        assert r.json()["run"] is None
+    assert r.status_code == 200, r.text
+    assert r.json()["reason"] == "needs_human"
+    assert r.json()["run"] is None
     stepped = step(client)
     assert stepped["run"] is None or stepped["run"]["ticket"] != "TKT-1"
     assert get_status(settings, "shop", "TKT-1") == "awaiting_approval"
     assert any(i["ticket"] == "TKT-1" and i["kind"] == "escalation" for i in client.get("/api/inbox").json())
+    assert all(issue.comments == [] for issue in host.issues.values())
     incidents = client.get("/api/projects/shop/incidents").json()
     assert len(incidents) == 1
     assert incidents[0]["trigger"] == "limits"
     assert incidents[0]["status"] == "needs_human"
-    if not fail:
-        assert any("factory:needs-human" in issue.labels for issue in host.issues.values())
+    assert not any("factory:needs-human" in issue.labels for issue in host.issues.values())
     assert len(first_calls(llm, settings, "build")) == 3
 
 

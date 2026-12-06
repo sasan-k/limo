@@ -15,7 +15,6 @@ from limo.requirements.paths import reports_dir
 from limo.requirements.questions import answer_anywhere
 from limo.runner.tickets import TicketBoard, TicketRef
 
-NEEDS_HUMAN_LABEL = "factory:needs-human"
 QUESTION_ID = re.compile(r"^Q-\d+$")
 
 
@@ -144,12 +143,5 @@ class ActionApplier:
         return any(json.loads(text).get("type") == "replan" for text in actions)
 
     def escalate(self, ctx: ApplyContext, summary: str, ask: str) -> None:
-        issue = self._issues.for_project(ctx.project.id).get(ctx.incident.ticket)
-        if issue is not None:
-            self._host.add_issue_label(self._host_project(ctx), issue.number, NEEDS_HUMAN_LABEL)
-            self._host.comment_issue(
-                self._host_project(ctx),
-                issue.number,
-                f"Limo needs a human.\n\n{summary}\n\nQuestion: {ask}",
-            )
+        """The ticket waits in the Inbox with the ask; nothing goes to its issue (no comment, no label)."""
         self._repo.set_ask(ctx.incident.id, ask, summary or None)

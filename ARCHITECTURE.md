@@ -23,8 +23,8 @@ flowchart LR
     R{{Resolver<br/>high model}}
     R -->|high confidence:<br/>retry / answer Q / edit ticket| S2
     R -.->|gitlab-query| GL[(GitLab<br/>issue + MR per ticket)]
-    R -->|not confident:<br/>factory:needs-human| H2([Human])
-    H2 -.->|replies on issue| GL
+    R -->|not confident:<br/>Inbox escalation| H2([Human])
+    H2 -.->|Continue / Retry stage<br/>in the Inbox| R
     S3 -.->|step not doable: stop| S4
     S5 -->|doc updates, ADR status,<br/>ticket done| S0
     Q[(questions.md)] -.->|ambiguity: never guess| H2

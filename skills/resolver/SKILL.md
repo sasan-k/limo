@@ -21,7 +21,7 @@ You unblock tickets. You never write code, tests, plans, scenarios or ADRs. The 
    |---|---|---|
    | transient | network, timeout, rate limit, flaky test (passes on rerun in CI or a previous try) | `retry` |
    | no-transition | stage finished its work (report shows success) but did not set status | `retry` |
-   | answerable | blocking question whose answer is stated in code, `context/`, or a human reply on the issue | `answer` |
+   | answerable | blocking question whose answer is stated in code, `context/`, or a human reply (from the Inbox) | `answer` |
    | underspecified | ticket title misleads; scenarios or a human reply make the intent explicit | `edit-ticket` |
    | plan-detail | build stopped on a plan gap with no design change: step order, a missing path/route/name/type, a missing context-pack file | `replan` |
    | plan-shape | build stopped at quality gates on a size/complexity rule (max lines per function or file, complexity) that the code the plan prescribes cannot meet; the report names the symbol and limit | `replan` with `fix`: how to split that symbol (subcomponents/helpers) so each part fits the limit; never relax the rule |

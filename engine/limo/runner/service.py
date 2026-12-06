@@ -263,7 +263,6 @@ class RunnerService:
         states, _ = self._board.read(Path(project.workspace), project.name)
         done = {s.id for s in states if s.status == "done"}
         self._shipping.release_auto_merge(project, {s.id for s in states if set(s.depends_on) <= done})
-        self._incidents.collect_replies(project)
         return result
 
     def incidents(self, project_name: str) -> list[Incident]:
