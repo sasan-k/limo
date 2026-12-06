@@ -8,7 +8,7 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 
-from limo.agents.architecture_context import run_mode, run_repo
+from limo.agents.architecture_context import run_mode, run_repo, run_upto
 from limo.agents.models import Run, RunIn
 from limo.agents.service import RunService
 from limo.architecture.models import (
@@ -20,10 +20,10 @@ from limo.architecture.models import (
     ContextGroup,
     ContextVersion,
 )
-from limo.artifacts.models import review_of
+from limo.artifacts.models import ReviewNote, review_of
 from limo.artifacts.repo import ArtifactBranch, ArtifactBranchRepo
 from limo.artifacts.service import ArtifactReviews
-from limo.common.errors import Conflict, ExternalError, NotFound
+from limo.common.errors import Conflict, ExternalError, NotFound, Unprocessable
 from limo.projects.models import Project, Repo
 from limo.projects.repo import ProjectRepo
 from limo.projects.ticket_repos import ProjectRepos
@@ -38,6 +38,7 @@ ADR_FILE = re.compile(r"^adr/ADR-(\d+)\.md$")
 RUNS_SHOWN = 5
 HISTORY_LIMIT = 50
 SUBJECT = "architecture"
+REPLY_LIMIT = 4000  # chars of a revise run's answer posted on the MR
 
 log = logging.getLogger(__name__)
 
@@ -91,17 +92,38 @@ class ArchitectureService:
     # ---------- the three buttons ----------
     def start(self, project_name: str, data: ArchitectureRunIn, repo: str | None = None) -> Run:
         project, found = self._project(project_name, repo)
-        stack = (data.stack or "").strip() or None
+        note = (data.stack or "").strip() or None
         with self._lock:
             blocked = self._blocked(project, found)
             if blocked is not None:
                 raise Conflict("architecture_blocked", blocked)
+            args = data.mode if project.name == project_name else f"{data.mode} repo={project.name}"
+            if data.mode == "revise":
+                note, upto = self._feedback(project, found, data.feedback)
+                args += f" upto={upto}" if upto else ""
             try:
                 self._prepare(project, found)
             except GitError as e:
                 raise ExternalError("git_failed", f"could not prepare the architecture branch: {e}") from e
-            args = data.mode if project.name == project_name else f"{data.mode} repo={project.name}"
-            return self._runs.start(project_name, RunIn(agent="architecture", args=args, note=stack))
+            return self._runs.start(project_name, RunIn(agent="architecture", args=args, note=note))
+
+    def _feedback(self, project: Project, repo: Repo, typed: str | None) -> tuple[str, str | None]:
+        """Apply feedback: the MR comments not applied yet plus what was typed on the page, as the run's
+        task; and the newest comment it takes."""
+        record = self._current(project, repo)
+        if record is None or record.pushed_at is None:
+            raise Conflict("nothing_to_revise", "no pushed architecture branch to revise")
+        comments = self._reviews.feedback(repo, record)
+        typed = (typed or "").strip()
+        if not comments and not typed:
+            raise Unprocessable("no_feedback", "no new MR comments and no feedback typed")
+        items = [(f"MR comment {c.id}", c.body) for c in comments]
+        items += [("from the Architecture page", typed)] if typed else []
+        lines = ["review feedback to apply:"]
+        for source, body in items:
+            text = "\n  ".join(body.strip().splitlines())
+            lines.append(f"- [{source}] {text}")
+        return "\n".join(lines), comments[-1].id if comments else None
 
     def _prepare(self, project: Project, repo: Repo) -> None:
         """The worktree on the open architecture branch (a new branch from the default one when none is open),
@@ -162,15 +184,27 @@ class ArchitectureService:
             path = self._path(project, found)
             if record is None or not path.is_dir():
                 return "no architecture branch to publish to"
+            mode = run_mode(run.args)
+            message = "architecture: review fixes" if mode == "revise" else f"architecture: {mode}"
             try:
-                self._git.commit_dir(path, CONTEXT, f"architecture: {run_mode(run.args)}")
+                changed = self._git.commit_dir(path, CONTEXT, message)
             except GitError as e:
                 return f"commit failed: {e}"
             finally:
                 self._reset(path, project.name)
-            if self._unpushed(project, found, record) == 0:
-                return None
-            return self._push(project, found, record)
+            error = self._push(project, found, record) if self._unpushed(project, found, record) else None
+            if mode == "revise":
+                self._answer(found, record, run, changed and error is None)
+            return error
+
+    def _answer(self, repo: Repo, record: ArtifactBranch, run: Run, pushed: bool) -> None:
+        """A revise run's feedback is handled: its comments stop showing; the MR gets the run's answer."""
+        upto = run_upto(run.args)
+        if upto is not None:
+            self._reviews.handled(record, upto)
+        head = f"Pushed review fixes to `{record.branch}`." if pushed else "No context/ change was pushed."
+        answer = (run.output or "").strip()[:REPLY_LIMIT]
+        self._reviews.reply(repo, record, f"{head}\n\n{answer}" if answer else head)
 
     def _push(self, project: Project, repo: Repo, record: ArtifactBranch) -> str | None:
         try:
@@ -200,6 +234,7 @@ class ArchitectureService:
             ref = self._ref(project, record)
             blocked = self._blocked(project, found)
             unpushed = 0 if record is None else self._unpushed(project, found, record)
+            comments = [] if record is None else self._reviews.feedback(found, record)
         mine = repo if project.name != project_name else None
         recent = self._runs.runs_for_agent(project.id, "architecture", RUNS_SHOWN * 4)
         runs = [
@@ -214,6 +249,7 @@ class ArchitectureService:
             blocked=blocked,
             unpushed=unpushed,
             review=review_of(record),
+            feedback=[ReviewNote(id=c.id, body=c.body) for c in comments],
         )
 
     def file(self, project_name: str, path: str, repo: str | None = None) -> ContextDoc:

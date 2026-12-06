@@ -10,6 +10,7 @@ from limo.hosts.ports import (
     RepoAccess,
     RepoHost,
     RepoPermissions,
+    ReviewComment,
 )
 
 
@@ -41,6 +42,12 @@ class RoutedHost:
 
     def merge_request_status(self, project: HostProject, number: int) -> MrStatus:
         return self._pick(project).merge_request_status(project, number)
+
+    def merge_request_comments(self, project: HostProject, number: int) -> list[ReviewComment]:
+        return self._pick(project).merge_request_comments(project, number)
+
+    def comment_merge_request(self, project: HostProject, number: int, body: str) -> None:
+        self._pick(project).comment_merge_request(project, number, body)
 
     def create_issue(self, project: HostProject, title: str) -> IssueRef:
         return self._pick(project).create_issue(project, title)

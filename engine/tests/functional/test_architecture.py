@@ -213,6 +213,70 @@ def test_unpushed_context_commits_on_the_default_branch_move_to_the_branch(
     assert author == "dev@example.com"
 
 
+def _open_reviewed_branch(client: TestClient, llm: FakeLlm, tmp_path: Path) -> None:
+    add_cart_project(client, tmp_path)
+    llm.script = _snapshot_script()
+    _run(client)
+    assert client.post(f"{BASE}/mr").status_code == 200
+
+
+def test_review_feedback_round_trip_until_merged(
+    client: TestClient, llm: FakeLlm, host: FakeHost, tmp_path: Path
+) -> None:
+    """MR comments show on the page; Apply feedback runs revise with them (plus typed feedback), pushes the
+    fixes to the same branch and answers on the MR; handled comments stop showing; new ones show again."""
+    _open_reviewed_branch(client, llm, tmp_path)
+    host.comment(1, "code-rules.md: max 60 lines per function")
+    overview = client.get(BASE).json()
+    assert [(n["id"], n["body"]) for n in overview["feedback"]] == [
+        ("n1", "code-rules.md: max 60 lines per function")
+    ]
+    llm.script = [
+        _write("context/code-rules.md", "# Code rules\n- max 60 lines per function\n", "tu_1"),
+        final(
+            "- MR comment n1: code-rules.md gets the 60-line rule\n- page: INDEX.md unchanged, already right"
+        ),
+    ]
+    run = _run_revise(client, "Keep INDEX.md short")
+    assert run["status"] == "succeeded", run["error"]
+    task = llm.requests[-2].messages[0]["content"]
+    assert task.startswith(
+        "mode=revise\nreview feedback to apply:\n"
+        "- [MR comment n1] code-rules.md: max 60 lines per function\n"
+        "- [from the Architecture page] Keep INDEX.md short"
+    )
+    assert _origin_log(tmp_path, branch=BRANCH)[0] == "architecture: review fixes"
+    reply = host.mrs[1].notes[-1].body
+    assert reply.startswith("<!-- limo -->\nPushed review fixes to `limo/architecture-1`.")
+    assert "code-rules.md gets the 60-line rule" in reply
+    assert client.get(BASE).json()["feedback"] == []
+    host.comment(1, "stack.md: say Python 3.12")
+    assert [n["id"] for n in client.get(BASE).json()["feedback"]] == ["n3"]
+    host.merge(1)
+    assert client.get(BASE).json()["feedback"] == []
+
+
+def test_apply_feedback_needs_a_pushed_branch_and_some_feedback(
+    client: TestClient, llm: FakeLlm, tmp_path: Path
+) -> None:
+    add_cart_project(client, tmp_path)
+    r = client.post(f"{BASE}/runs", json={"mode": "revise", "feedback": "x"})
+    assert (r.status_code, r.json()["error"]["code"]) == (409, "nothing_to_revise")
+    llm.script = _snapshot_script()
+    _run(client)
+    r = client.post(f"{BASE}/runs", json={"mode": "revise", "feedback": "   "})
+    assert (r.status_code, r.json()["error"]["code"]) == (422, "no_feedback")
+    llm.script = [final("- page: not changed — nothing wrong")]
+    assert _run_revise(client, "Check the stack")["status"] == "succeeded"
+    assert _origin_log(tmp_path, branch=BRANCH) == ["architecture: init-existing"]  # no change, no commit
+
+
+def _run_revise(client: TestClient, feedback: str) -> dict[str, Any]:
+    r = client.post(f"{BASE}/runs", json={"mode": "revise", "feedback": feedback})
+    assert r.status_code == 202, r.text
+    return wait_run(client, r.json()["id"])
+
+
 def test_failed_push_keeps_the_commit_and_push_again_sends_it(
     client: TestClient, llm: FakeLlm, tmp_path: Path
 ) -> None:

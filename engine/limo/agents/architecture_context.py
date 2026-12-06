@@ -22,10 +22,13 @@ def architecture_preloads(workspace: Path) -> list[Preload]:
     return read_preloads(workspace, rels)
 
 
-def architecture_task(mode: str, stack: str | None, preloads: list[Preload]) -> str:
+def architecture_task(mode: str, note: str | None, preloads: list[Preload]) -> str:
+    """`note`: the chosen stack (init-new), or the review feedback to apply (revise)."""
     header = f"mode={mode}"
-    if stack:
-        header += f"\nchosen stack: {stack}"
+    if note and mode == "revise":
+        header += f"\n{note}"
+    elif note:
+        header += f"\nchosen stack: {note}"
     return preload_task(header, preloads)
 
 
@@ -33,6 +36,11 @@ def run_mode(args: str | None) -> str:
     """An architecture run's mode: the first word of its args (`init-existing repo=web` → init-existing)."""
     words = (args or "").split()
     return words[0] if words else "refresh"
+
+
+def run_upto(args: str | None) -> str | None:
+    """The newest MR comment a revise run applies (`upto=<id>` in its args), if it took any."""
+    return next((w.removeprefix("upto=") for w in (args or "").split() if w.startswith("upto=")), None)
 
 
 def run_repo(args: str | None) -> str | None:

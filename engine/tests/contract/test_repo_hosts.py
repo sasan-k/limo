@@ -376,3 +376,66 @@ def test_repo_access_not_found_is_host_error(respx_mock, host_kind):
     respx_mock.get(GH_REPO if host_kind == "github" else GL_PROJECT).mock(return_value=httpx.Response(404))
     with pytest.raises(HostError, match="404"):
         make_host(host_kind).repo_access(project_for(host_kind))
+
+
+def test_gitlab_mr_comments_keep_every_human_note_but_none_of_limos(respx_mock):
+    """With glab Limo comments as the user: the user's own notes count, Limo's marked replies and system notes
+    do not; a reply is posted as a note."""
+    notes = [
+        {"id": 1, "body": "added 1 commit", "system": True, "author": {"username": "me"}},
+        {"id": 2, "body": "Split layout.md per module", "system": False, "author": {"username": "me"}},
+        {
+            "id": 3,
+            "body": "<!-- limo -->\nPushed review fixes",
+            "system": False,
+            "author": {"username": "me"},
+        },
+        {"id": 4, "body": "api.md misses /orders", "system": False, "author": {"username": "bob"}},
+    ]
+    respx_mock.get(f"{GL_PROJECT}/merge_requests/7/notes?sort=asc").mock(
+        return_value=httpx.Response(200, json=notes)
+    )
+    post = respx_mock.post(f"{GL_PROJECT}/merge_requests/7/notes").mock(
+        return_value=httpx.Response(201, json={"id": 5})
+    )
+    host = make_host("gitlab")
+
+    comments = host.merge_request_comments(project_for("gitlab"), 7)
+    host.comment_merge_request(project_for("gitlab"), 7, "<!-- limo -->\ndone")
+
+    assert comments == [
+        ReviewComment("2", "Split layout.md per module"),
+        ReviewComment("4", "api.md misses /orders"),
+    ]
+    assert body_of(post) == {"body": "<!-- limo -->\ndone"}
+
+
+def test_github_pr_comments_merge_reviews_and_conversation_in_time_order(respx_mock):
+    reviews = [
+        {
+            "id": 9,
+            "body": "Rename the Shape section",
+            "state": "COMMENTED",
+            "submitted_at": "2026-12-06T10:05:00Z",
+        },
+        {"id": 10, "body": "", "state": "APPROVED", "submitted_at": "2026-12-06T10:09:00Z"},
+    ]
+    comments = [
+        {"id": 31, "body": "stack.md: Python 3.12, not 3.11", "created_at": "2026-12-06T10:01:00Z"},
+        {"id": 32, "body": "<!-- limo -->\nPushed review fixes", "created_at": "2026-12-06T10:07:00Z"},
+    ]
+    respx_mock.get(f"{GH_REPO}/pulls/7/reviews").mock(return_value=httpx.Response(200, json=reviews))
+    respx_mock.get(f"{GH_REPO}/issues/7/comments").mock(return_value=httpx.Response(200, json=comments))
+    post = respx_mock.post(f"{GH_REPO}/issues/7/comments").mock(
+        return_value=httpx.Response(201, json={"id": 33})
+    )
+    host = make_host("github")
+
+    found = host.merge_request_comments(project_for("github"), 7)
+    host.comment_merge_request(project_for("github"), 7, "<!-- limo -->\ndone")
+
+    assert found == [
+        ReviewComment("31", "stack.md: Python 3.12, not 3.11"),
+        ReviewComment("r9", "Rename the Shape section"),
+    ]
+    assert body_of(post) == {"body": "<!-- limo -->\ndone"}

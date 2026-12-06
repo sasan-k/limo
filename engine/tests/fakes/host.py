@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from limo.hosts.ports import (
+    LIMO_MARK,
     HostError,
     HostProject,
     IssueComment,
@@ -31,6 +32,7 @@ class FakeMr:
     state: str = "open"
     approved: bool = False
     comments: list[ReviewComment] = field(default_factory=list)
+    notes: list[ReviewComment] = field(default_factory=list)  # its discussion, Limo's replies included
 
 
 class FakeHost:
@@ -77,6 +79,17 @@ class FakeHost:
         self.calls.append(("merge_request_status", number))
         mr = self.mrs[number]
         return MrStatus(state=mr.state, approved=mr.approved, change_requests=list(mr.comments))
+
+    def merge_request_comments(self, project: HostProject, number: int) -> list[ReviewComment]:
+        self._check("merge_request_comments")
+        self.calls.append(("merge_request_comments", number))
+        return [n for n in self.mrs[number].notes if not n.body.startswith(LIMO_MARK)]
+
+    def comment_merge_request(self, project: HostProject, number: int, body: str) -> None:
+        self._check("comment_merge_request")
+        notes = self.mrs[number].notes
+        notes.append(ReviewComment(id=f"n{len(notes) + 1}", body=body))
+        self.calls.append(("comment_merge_request", number))
 
     def create_issue(self, project: HostProject, title: str) -> IssueRef:
         self._check("create_issue")
@@ -125,6 +138,11 @@ class FakeHost:
     def request_changes(self, number: int, body: str) -> None:
         mr = self.mrs[number]
         mr.comments.append(ReviewComment(id=f"c{len(mr.comments) + 1}", body=body))
+
+    def comment(self, number: int, body: str) -> None:
+        """A human comments on the MR's discussion."""
+        notes = self.mrs[number].notes
+        notes.append(ReviewComment(id=f"n{len(notes) + 1}", body=body))
 
     def merge(self, number: int) -> None:
         mr = self.mrs[number]

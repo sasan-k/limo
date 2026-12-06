@@ -1177,6 +1177,11 @@ export interface components {
             /** Unpushed */
             unpushed: number;
             review: components["schemas"]["ArtifactReview"] | null;
+            /**
+             * Feedback
+             * @default []
+             */
+            feedback: components["schemas"]["ReviewNote"][];
         };
         /** ArchitectureRunIn */
         ArchitectureRunIn: {
@@ -1184,9 +1189,11 @@ export interface components {
              * Mode
              * @enum {string}
              */
-            mode: "init-existing" | "init-new" | "refresh";
+            mode: "init-existing" | "init-new" | "refresh" | "revise";
             /** Stack */
             stack?: string | null;
+            /** Feedback */
+            feedback?: string | null;
         };
         /**
          * ArtifactReview
@@ -1839,6 +1846,16 @@ export interface components {
         };
         /** RequirementIn */
         RequirementIn: {
+            /** Body */
+            body: string;
+        };
+        /**
+         * ReviewNote
+         * @description A comment on the MR not yet handled by a feedback run.
+         */
+        ReviewNote: {
+            /** Id */
+            id: string;
             /** Body */
             body: string;
         };

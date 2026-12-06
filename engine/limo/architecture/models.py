@@ -2,10 +2,10 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from limo.artifacts.models import ArtifactReview
+from limo.artifacts.models import ArtifactReview, ReviewNote
 from limo.requirements.models import SpecRun
 
-ArchitectureMode = Literal["init-existing", "init-new", "refresh"]
+ArchitectureMode = Literal["init-existing", "init-new", "refresh", "revise"]
 ContextGroup = Literal["snapshot", "rules", "decisions", "questions"]
 
 
@@ -14,6 +14,9 @@ class ArchitectureRunIn(BaseModel):
 
     mode: ArchitectureMode
     stack: str | None = Field(default=None, max_length=500)
+    feedback: str | None = Field(
+        default=None, max_length=5000
+    )  # revise: typed on the page, beside MR comments
 
 
 class ContextFile(BaseModel):
@@ -49,3 +52,4 @@ class ArchitectureOverview(BaseModel):
     blocked: str | None
     unpushed: int
     review: ArtifactReview | None
+    feedback: list[ReviewNote] = []  # MR comments no revise run has applied yet

@@ -7,10 +7,9 @@ import { postJson } from "@/api/client";
 import type { ArchitectureOverview } from "@/api/types";
 import { Notice } from "@/components/Notice";
 import { ReviewBar } from "@/components/ReviewBar";
+import { type ArchitectureRunBody, ReviewFeedback } from "@/components/ReviewFeedback";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-
-type Mode = "init-existing" | "init-new" | "refresh";
 
 function useArchitectureActions(project: string) {
   const queryClient = useQueryClient();
@@ -18,7 +17,7 @@ function useArchitectureActions(project: string) {
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ["architecture"] });
   return {
     run: useMutation({
-      mutationFn: (body: { mode: Mode; stack?: string }) => postJson(url("runs"), body),
+      mutationFn: (body: ArchitectureRunBody) => postJson(url("runs"), body),
       onSuccess: refresh,
     }),
     push: useMutation({
@@ -135,6 +134,7 @@ export function ArchitectureRunBar(props: { project: string; overview: Architect
         <StackForm actions={actions} onDone={() => setAskStack(false)} />
       )}
       <Blockers overview={props.overview} actions={actions} />
+      <ReviewFeedback overview={props.overview} revise={actions.run} />
     </div>
   );
 }

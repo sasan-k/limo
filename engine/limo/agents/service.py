@@ -240,7 +240,7 @@ class RunService:
         """Record the run's end; a success first goes through the agent's after-success hook, if any."""
         hook = self._after.get(run.agent)
         if ok and hook is not None:
-            error = hook(run)
+            error = hook(run.model_copy(update={"output": text}))
             ok = error is None
         if ok:
             self._stores.gate.before_success(run)  # Manual mode may hold the ticket for approval

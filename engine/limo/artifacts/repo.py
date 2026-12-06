@@ -5,7 +5,10 @@ from pathlib import Path
 
 from limo.store.db import connect
 
-COLUMNS = "id, project_id, repo, subject, branch, state, mr_number, mr_url, pushed_at, error, created_at"
+COLUMNS = (
+    "id, project_id, repo, subject, branch, state, mr_number, mr_url, pushed_at, error, created_at,"
+    " last_comment_id"
+)
 
 
 @dataclass(frozen=True)
@@ -23,6 +26,7 @@ class ArtifactBranch:
     pushed_at: str | None
     error: str | None  # the last push's failure
     created_at: str
+    last_comment_id: str | None = None  # the newest MR comment a feedback run has handled
 
 
 def _now() -> str:
@@ -115,6 +119,9 @@ class ArtifactBranchRepo:
             "UPDATE artifact_branches SET mr_number = ?, mr_url = ?, state = 'open' WHERE id = ?",
             (number, url, branch_id),
         )
+
+    def set_last_comment(self, branch_id: int, comment_id: str) -> None:
+        self._write("UPDATE artifact_branches SET last_comment_id = ? WHERE id = ?", (comment_id, branch_id))
 
     def set_state(self, branch_id: int, state: str) -> None:
         self._write("UPDATE artifact_branches SET state = ? WHERE id = ?", (state, branch_id))

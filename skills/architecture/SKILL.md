@@ -1,7 +1,7 @@
 ---
 name: factory-architecture
-description: Factory stage 0. Create or refresh the context/ snapshot (and ADR records) of a project. Modes - init-existing, init-new, refresh. Runs only when a human starts it.
-argument-hint: init-existing | init-new | refresh
+description: Factory stage 0. Create or refresh the context/ snapshot (and ADR records) of a project, or apply review feedback to it. Modes - init-existing, init-new, refresh, revise. Runs only when a human starts it.
+argument-hint: init-existing | init-new | refresh | revise
 ---
 # Architecture (stage 0)
 
@@ -30,6 +30,12 @@ Templates: `templates/` in this skill dir. Read a template only when writing tha
 1. For each context file, check its claims against the code (paths exist, refs valid, versions match).
 2. Fix wrong lines, add missing modules, delete stale lines. Edit as diffs, never rewrite whole files.
 3. Report: `fixed: <file>: <change>` lines only.
+
+**revise** — apply review feedback (the task lists each item: an MR comment id or the page)
+1. Change only what an item asks for, checked against the code like any other claim. Edit as diffs.
+2. An item that is wrong, unclear or would break a rule → change nothing for it; say why.
+3. Final answer (posted on the MR): one line per item — `- <item>: <what changed in which file>` or
+   `- <item>: not changed — <reason>`.
 
 ## Rules
 - Evidence only. Unknown → `<unknown>` + a question in `context/questions.md`, never invent.

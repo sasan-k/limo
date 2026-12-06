@@ -1,6 +1,10 @@
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
+# Starts every comment Limo writes on an MR/PR, so reading the discussion back skips Limo's own replies (with
+# glab, Limo comments as the user, so the author cannot tell them apart).
+LIMO_MARK = "<!-- limo -->"
+
 
 class HostError(Exception):
     pass
@@ -63,6 +67,15 @@ class RepoHost(Protocol):
 
     def merge_request_status(self, project: HostProject, number: int) -> MrStatus: ...
 
+    def merge_request_comments(self, project: HostProject, number: int) -> list[ReviewComment]:
+        """Every human comment on the MR/PR, oldest first: its discussion and review bodies, by anyone
+        (the user included), but none Limo wrote (`LIMO_MARK`)."""
+        ...
+
+    def comment_merge_request(self, project: HostProject, number: int, body: str) -> None:
+        """Post `body` (it starts with `LIMO_MARK`) on the MR/PR's discussion."""
+        ...
+
     def create_issue(self, project: HostProject, title: str) -> IssueRef: ...
 
     def set_issue_status(self, project: HostProject, number: int, status: str) -> None: ...
@@ -80,3 +93,11 @@ class RepoAccess(Protocol):
     def repo_access(self, project: HostProject) -> RepoPermissions:
         """What the configured token may do on the project's repo; HostError when it cannot see it."""
         ...
+
+
+def new_since(comments: list[ReviewComment], last_id: str | None) -> list[ReviewComment]:
+    """The comments after `last_id`; all of them when it is unset or no longer listed."""
+    ids = [c.id for c in comments]
+    if not last_id or last_id not in ids:
+        return list(comments)
+    return comments[ids.index(last_id) + 1 :]

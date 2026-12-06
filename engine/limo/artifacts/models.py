@@ -14,6 +14,13 @@ class ArtifactReview(BaseModel):
     mr_url: str | None
 
 
+class ReviewNote(BaseModel):
+    """A comment on the MR not yet handled by a feedback run."""
+
+    id: str
+    body: str
+
+
 def review_of(record: ArtifactBranch | None) -> ArtifactReview | None:
     if record is None:
         return None

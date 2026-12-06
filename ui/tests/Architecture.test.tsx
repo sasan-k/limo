@@ -13,6 +13,7 @@ function overview(overrides: Partial<ArchitectureOverview> = {}): ArchitectureOv
     branch: "main",
     base: "main",
     review: null,
+    feedback: [],
     files: [
       { path: "context/INDEX.md", group: "snapshot", status: null },
       { path: "context/code-rules.md", group: "rules", status: null },
@@ -191,4 +192,46 @@ test("FT-30.10 a multi-repo project picks which repo's context/ to show", async 
   expect(await screen.findByText("Shop index")).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Repo"), { target: { value: "web" } });
   expect(await screen.findByText("Web stack")).toBeInTheDocument();
+});
+
+test("Apply feedback sends the MR comments' fix run with what was typed", async () => {
+  const review = { ...REVIEW, mr_number: 7, mr_url: "https://host.example/mr/7" };
+  const calls = serveApi(
+    routes(
+      overview({
+        branch: REVIEW.branch,
+        review,
+        feedback: [{ id: "n1", body: "layout.md: split per module" }],
+      }),
+    ),
+  );
+  await openArchitecture();
+  const panel = within(screen.getByRole("region", { name: "review feedback" }));
+  expect(panel.getByText("layout.md: split per module")).toBeInTheDocument();
+  fireEvent.change(panel.getByLabelText(/Your feedback/), { target: { value: " Keep INDEX short " } });
+  fireEvent.click(panel.getByRole("button", { name: "Apply feedback" }));
+  await waitFor(() =>
+    expect(calls.find((c) => c.method === "POST")?.body).toEqual({
+      mode: "revise",
+      feedback: "Keep INDEX short",
+    }),
+  );
+});
+
+test("Apply feedback waits for a comment or typed feedback, and needs a pushed open branch", async () => {
+  const r = routes(overview({ branch: REVIEW.branch, review: REVIEW }));
+  serveApi(r);
+  await openArchitecture();
+  const panel = within(screen.getByRole("region", { name: "review feedback" }));
+  expect(panel.getByText("No new comments on the MR.")).toBeInTheDocument();
+  const apply = panel.getByRole("button", { name: "Apply feedback" });
+  expect(apply).toBeDisabled();
+  fireEvent.change(panel.getByLabelText(/Your feedback/), { target: { value: "stack.md: Python 3.12" } });
+  expect(apply).toBeEnabled();
+});
+
+test("No review feedback panel before the branch is pushed", async () => {
+  serveApi(routes(overview({ review: { ...REVIEW, pushed: false } })));
+  await openArchitecture();
+  expect(screen.queryByRole("region", { name: "review feedback" })).not.toBeInTheDocument();
 });

@@ -4,7 +4,7 @@ import logging
 
 from limo.artifacts.repo import ArtifactBranch, ArtifactBranchRepo
 from limo.common.errors import Conflict, ExternalError
-from limo.hosts.ports import HostError, HostProject, RepoHost
+from limo.hosts.ports import LIMO_MARK, HostError, HostProject, RepoHost, ReviewComment, new_since
 from limo.projects.models import Project, Repo
 from limo.projects.ticket_repos import ProjectRepos
 
@@ -55,6 +55,29 @@ class ArtifactReviews:
             raise ExternalError("host_error", f"could not open the merge request: {e}") from e
         self._branches.set_mr(record.id, ref.number, ref.url)
         return self._branches.latest(record.project_id, record.repo, record.subject) or record
+
+    def feedback(self, repo: Repo, record: ArtifactBranch) -> list[ReviewComment]:
+        """MR comments no feedback run has handled yet (none without an open MR, or if the host fails)."""
+        if record.state != "open" or record.mr_number is None:
+            return []
+        try:
+            comments = self._host.merge_request_comments(_host_project(repo), record.mr_number)
+        except HostError as e:
+            log.warning("MR %s of %s: comments unknown: %s", record.mr_number, record.branch, e)
+            return []
+        return new_since(comments, record.last_comment_id)
+
+    def handled(self, record: ArtifactBranch, comment_id: str) -> None:
+        self._branches.set_last_comment(record.id, comment_id)
+
+    def reply(self, repo: Repo, record: ArtifactBranch, body: str) -> None:
+        """Post `body` on the branch's MR as Limo (marked, so it is never read back as feedback)."""
+        if record.mr_number is None:
+            return
+        try:
+            self._host.comment_merge_request(_host_project(repo), record.mr_number, f"{LIMO_MARK}\n{body}")
+        except HostError as e:
+            log.warning("MR %s of %s: reply not posted: %s", record.mr_number, record.branch, e)
 
     def unmerged_requirements(self, project: Project) -> set[str]:
         """Requirement documents whose files are not merged yet: their tickets wait."""

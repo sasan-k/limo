@@ -2,7 +2,7 @@ import logging
 from pathlib import Path
 
 from limo.common.errors import ExternalError
-from limo.hosts.ports import HostError, HostProject, RepoHost, ReviewComment
+from limo.hosts.ports import HostError, HostProject, RepoHost, ReviewComment, new_since
 from limo.hosts.repo import MergeRequestRepo, NewMr
 from limo.projects.models import Project
 from limo.requirements.paths import plan_rel, reports_dir
@@ -12,15 +12,6 @@ from limo.vcs.git import GitError, GitOps
 from limo.vcs.worktrees import LINKED, TicketWorkspaces, ticket_branch
 
 log = logging.getLogger(__name__)
-
-
-def _new_since(comments: list[ReviewComment], last_review_id: str) -> list[ReviewComment]:
-    if not last_review_id:
-        return list(comments)
-    ids = [c.id for c in comments]
-    if last_review_id not in ids:
-        return list(comments)
-    return comments[ids.index(last_review_id) + 1 :]
 
 
 def _write_review(workspace: Path, ticket: str, comments: list[ReviewComment]) -> None:
@@ -130,7 +121,7 @@ class ShippingService:
                 self._board.set_status(ref, "done")
                 merged.append(mr.ticket)
                 continue
-            new = _new_since(status.change_requests, mr.last_review_id)
+            new = new_since(status.change_requests, mr.last_review_id)
             if not new:
                 continue
             _write_review(workspace, mr.ticket, new)

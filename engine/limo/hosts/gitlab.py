@@ -3,6 +3,7 @@ from urllib.parse import quote
 
 from limo.hosts.http import HttpHost
 from limo.hosts.ports import (
+    LIMO_MARK,
     HostProject,
     IssueComment,
     IssueRef,
@@ -78,6 +79,17 @@ class GitLabHost(HttpHost):
             if not note["system"] and note["author"]["username"] != me
         ]
         return MrStatus(state=state, approved=bool(approvals["approved"]), change_requests=changes)
+
+    def merge_request_comments(self, project: HostProject, number: int) -> list[ReviewComment]:
+        notes = self._request("GET", f"{self._project(project)}/merge_requests/{number}/notes?sort=asc")
+        return [
+            ReviewComment(str(note["id"]), note["body"])
+            for note in notes
+            if not note["system"] and not note["body"].startswith(LIMO_MARK)
+        ]
+
+    def comment_merge_request(self, project: HostProject, number: int, body: str) -> None:
+        self._request("POST", f"{self._project(project)}/merge_requests/{number}/notes", {"body": body})
 
     def create_issue(self, project: HostProject, title: str) -> IssueRef:
         data = self._request("POST", f"{self._project(project)}/issues", {"title": title})

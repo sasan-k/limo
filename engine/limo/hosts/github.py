@@ -3,6 +3,7 @@ from urllib.parse import quote
 
 from limo.hosts.http import HttpHost
 from limo.hosts.ports import (
+    LIMO_MARK,
     HostError,
     HostProject,
     IssueComment,
@@ -68,6 +69,21 @@ class GitHubHost(HttpHost):
             if review["state"] == "CHANGES_REQUESTED"
         ]
         return MrStatus(state=state, approved=approved, change_requests=changes)
+
+    def merge_request_comments(self, project: HostProject, number: int) -> list[ReviewComment]:
+        repo = self._repo(project)
+        reviews = self._request("GET", f"/repos/{repo}/pulls/{number}/reviews")
+        comments = self._request("GET", f"/repos/{repo}/issues/{number}/comments")
+        found = [(r["submitted_at"] or "", f"r{r['id']}", r["body"] or "") for r in reviews]
+        found += [(c["created_at"], str(c["id"]), c["body"] or "") for c in comments]
+        return [
+            ReviewComment(cid, body)
+            for _, cid, body in sorted(found)
+            if body.strip() and not body.startswith(LIMO_MARK)
+        ]
+
+    def comment_merge_request(self, project: HostProject, number: int, body: str) -> None:
+        self.comment_issue(project, number, body)  # a PR's conversation is its issue's comments
 
     def create_issue(self, project: HostProject, title: str) -> IssueRef:
         data = self._request("POST", f"/repos/{self._repo(project)}/issues", {"title": title})
