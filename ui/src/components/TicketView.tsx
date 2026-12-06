@@ -6,6 +6,7 @@ import { getJson } from "@/api/client";
 import type { Run, TicketDetail } from "@/api/types";
 import { CheckMrButton } from "@/components/CheckMrButton";
 import { ErrorNote, Loading } from "@/components/Notice";
+import { TicketFeedback } from "@/components/TicketFeedback";
 import { QueueButton } from "@/components/QueueButton";
 import { RichText } from "@/components/RichText";
 import { RunContext } from "@/components/RunContext";
@@ -58,8 +59,13 @@ function TicketActions(props: { project: string; id: string; queued: boolean; de
   const { ticket } = props.detail;
   if (ticket.status === "todo")
     return <QueueButton project={props.project} id={props.id} queued={props.queued} />;
-  if (ticket.mr?.state === "open") return <CheckMrButton project={props.project} id={props.id} />;
-  return null;
+  if (ticket.mr?.state !== "open") return null;
+  return (
+    <>
+      <CheckMrButton project={props.project} id={props.id} />
+      {ticket.status === "review" && <TicketFeedback project={props.project} id={props.id} />}
+    </>
+  );
 }
 
 /** The ticket's issue on the repo host, opened in a new tab. */

@@ -9,7 +9,7 @@ import pytest
 from limo.executor.local import OUTPUT_LIMIT, LocalExecutor
 from limo.executor.ports import CommandResult, ExecutorError
 from limo.hosts.glab_cli import GlabGitLabHost
-from limo.hosts.ports import HostError, HostProject, MergeRequestRef
+from limo.hosts.ports import LIMO_MARK, HostError, HostProject, MergeRequestRef
 
 PROJECT = HostProject("authz", "git@git.corp.test:team/sub/authz.git", "gitlab")
 ID = "projects/team%2Fsub%2Fauthz"
@@ -69,23 +69,25 @@ def test_ft_31_2_bodies_become_glab_fields() -> None:
     assert glab.calls[1][-2:] == ["-F", "merge_when_pipeline_succeeds=true"]
 
 
-def test_ft_31_3_status_reads_the_signed_in_user_through_glab() -> None:
-    """FT-31.3 MR status: the MR, approvals and notes, and the glab user (to skip Limo's own notes)."""
+def test_ft_31_3_status_reads_the_users_own_notes_but_not_limos() -> None:
+    """FT-31.3 MR status: the MR, approvals and notes. Notes of the signed-in user count (Limo may act with
+    their glab login); only Limo's own marked notes and system notes are skipped."""
     base = f"{ID}/merge_requests/7"
     notes = [
         {"id": 1, "body": "mine", "system": False, "author": {"username": "dev"}},
         {"id": 2, "body": "rename", "system": False, "author": {"username": "rev"}},
+        {"id": 3, "body": f"{LIMO_MARK}\nPlease review", "system": False, "author": {"username": "dev"}},
+        {"id": 4, "body": "added 1 commit", "system": True, "author": {"username": "dev"}},
     ]
     glab = FakeGlab(
         {
             ("GET", base): (200, {"state": "opened"}),
             ("GET", f"{base}/approvals"): (200, {"approved": False}),
             ("GET", f"{base}/notes?sort=asc&per_page=100"): (200, notes),
-            ("GET", "user"): (200, {"username": "dev"}),
         }
     )
     status = host(glab).merge_request_status(PROJECT, 7)
-    assert (status.state, [c.body for c in status.change_requests]) == ("open", ["rename"])
+    assert (status.state, [c.body for c in status.change_requests]) == ("open", ["mine", "rename"])
 
 
 @pytest.mark.parametrize(

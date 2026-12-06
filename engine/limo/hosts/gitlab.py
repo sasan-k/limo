@@ -67,8 +67,7 @@ class GitLabHost(HttpHost):
         base = f"{self._project(project)}/merge_requests/{number}"
         mr = self._request("GET", base)
         approvals = self._request("GET", f"{base}/approvals")
-        notes = self._request("GET", f"{base}/{NOTES}")
-        me = self._me(self._api(project))
+        notes = self._request("GET", f"{base}/{NOTES}")  # the user's own comments too: Limo may act as them
         state: Literal["open", "merged", "closed"]
         if mr["state"] == "merged":
             state = "merged"
@@ -79,9 +78,7 @@ class GitLabHost(HttpHost):
         changes = [
             ReviewComment(str(note["id"]), note["body"], note["author"]["username"])
             for note in notes
-            if not note["system"]
-            and note["author"]["username"] != me
-            and not note["body"].startswith(LIMO_MARK)
+            if not note["system"] and not note["body"].startswith(LIMO_MARK)
         ]
         return MrStatus(state=state, approved=bool(approvals["approved"]), change_requests=changes)
 

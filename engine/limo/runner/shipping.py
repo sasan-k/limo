@@ -3,7 +3,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from limo.common.errors import ExternalError
+from limo.common.errors import Conflict, ExternalError
 from limo.hosts.ports import LIMO_MARK, HostError, HostProject, MrChanges, RepoHost, ReviewComment, new_since
 from limo.hosts.repo import MergeRequestRepo, MrRecord, NewMr
 from limo.projects.models import Project
@@ -82,15 +82,27 @@ class ShippingService:
 
     def fix_due(self, project_id: str) -> frozenset[str]:
         """Tickets whose open MR got review comments a Build fix pass has not pushed yet."""
-        return frozenset(
-            m.ticket for m in self._mrs.open_for(project_id) if m.needs_push and m.last_review_id
-        )
+        return frozenset(m.ticket for m in self._mrs.open_for(project_id) if m.needs_push)
+
+    def add_review(self, project: Project, ticket: str, text: str) -> None:
+        """Feedback typed in Limo for a ticket in review: a review report like the MR's comments, and the
+        ticket back to Build for a fix pass on the same MR."""
+        mr = self._mrs.open_for_ticket(project.id, ticket)
+        if mr is None:
+            raise Conflict("no_open_mr", f"{ticket} has no open MR/PR")
+        workspace = Path(project.workspace)
+        states, _ = self._board.read(workspace, project.name)
+        if next((s.status for s in states if s.id == ticket), None) != "review":
+            raise Conflict("not_in_review", f"{ticket} is not in review (a fix may still be under way)")
+        _write_review(workspace, ticket, [ReviewComment("limo", text, "")])
+        self._board.set_status(TicketRef(workspace, project.name, ticket), "planned")
+        self._mrs.set_needs_push(mr.id, True)
 
     def review_fix(self, project: Project, ticket: str) -> tuple[int, str] | None:
         """The review comments a Build fix pass must answer: the newest review report, while the ticket's
         open MR waits for that fix to be pushed."""
         mr = self._mrs.open_for_ticket(project.id, ticket)
-        if mr is None or not mr.needs_push or not mr.last_review_id:
+        if mr is None or not mr.needs_push:
             return None
         return latest_review(Path(project.workspace), ticket)
 

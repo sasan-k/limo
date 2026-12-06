@@ -1,7 +1,7 @@
 from fastapi import APIRouter
 
 from limo.agents.models import Run
-from limo.runner.models import PollResult, StepResult
+from limo.runner.models import PollResult, ReviewIn, StepResult
 from limo.runner.service import RunnerService
 
 
@@ -16,6 +16,11 @@ def runner_router(service: RunnerService) -> APIRouter:
     def plan(name: str) -> Run:
         """Plan on the Board: one plan run for every ticket in the planning column without a plan."""
         return service.plan_batch(name)
+
+    @router.post("/api/projects/{name}/tickets/{ticket}/review", response_model=StepResult)
+    def add_review(name: str, ticket: str, body: ReviewIn) -> StepResult:
+        """Feedback for a ticket in review, typed in Limo: Build fixes it on the same MR."""
+        return service.add_review(name, ticket, body.text)
 
     @router.post("/api/projects/{name}/poll", response_model=PollResult)
     def poll(name: str) -> PollResult:

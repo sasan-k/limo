@@ -141,3 +141,31 @@ def test_a_new_mr_says_what_it_changes_and_asks_the_reviewers(
     assert "## Review" in mr.description
     assert mr.reviewers == ["proxima"]
     assert mr.notes[-1].body == f"{LIMO_MARK}\n@proxima please review and approve."
+
+
+@NO_VERIFY
+def test_feedback_typed_in_limo_goes_to_a_build_fix_pass_on_the_same_mr(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    _build_and_ship(client, llm, settings, tmp_path)
+    llm.script = _built()
+    r = client.post("/api/projects/shop/tickets/TKT-1/review", json={"text": "Use Decimal for money"})
+    assert r.status_code == 200, r.text
+    run = r.json()["run"]
+    assert (run["agent"], run["args"]) == ("build", "review=1")
+    assert "Use Decimal for money" in run["note"]
+    wait_run(client, run["id"])
+    assert client.post(STEP).json()["reason"] == "shipped"
+    assert host.mrs[1].notes[-1].body.startswith(LIMO_MARK + "\nPushed fixes")
+    again = client.post("/api/projects/shop/tickets/TKT-3/review", json={"text": "x"})
+    assert (again.status_code, again.json()["error"]["code"]) == (409, "no_open_mr")
+
+
+@NO_VERIFY
+def test_feedback_waits_while_a_fix_is_under_way(
+    client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
+) -> None:
+    _build_and_ship(client, llm, settings, tmp_path)
+    set_status(settings, "shop", "TKT-1", "planned")
+    r = client.post("/api/projects/shop/tickets/TKT-1/review", json={"text": "more"})
+    assert (r.status_code, r.json()["error"]["code"]) == (409, "not_in_review")

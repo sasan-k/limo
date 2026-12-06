@@ -312,6 +312,16 @@ class RunnerService:
         resolver."""
         return self.step(self._incidents.retry(item_id, stage))
 
+    def add_review(self, project_name: str, ticket: str, text: str) -> StepResult:
+        """Review feedback typed in Limo (when the MR's own comments are missed): Build fixes it on the same
+        MR, as it does MR comments; then a runner step."""
+        with self._lock:
+            project = self._projects.get_by_name(project_name)
+            if project is None:
+                raise NotFound("project_not_found", f"project {project_name} not found")
+            self._shipping.add_review(project, ticket, text)
+            return self._step(project_name)
+
     def poll(self, project_name: str) -> PollResult:
         with self._lock:
             return self._poll(project_name)

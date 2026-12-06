@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from limo.agents.models import Run
 
@@ -20,6 +20,12 @@ class StepResult(BaseModel):
         "answered",
         "done",
     ]
+
+
+class ReviewIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=1, max_length=8000)
 
 
 class PollResult(BaseModel):

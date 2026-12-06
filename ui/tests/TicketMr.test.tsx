@@ -125,3 +125,18 @@ test("a ticket's issue shows as a chip on its card and a link in its details", a
   const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
   expect(await panel.findByRole("link", { name: /Issue #7/ })).toHaveAttribute("href", ISSUE.url);
 });
+
+test("Review feedback typed in the details goes to Build for a fix on the same MR", async () => {
+  const calls = await openBoard({
+    "POST /api/projects/shop/tickets/TKT-1/review": { status: 200, body: { run: null, reason: "started" } },
+  });
+  fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
+  const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
+  fireEvent.change(await panel.findByLabelText("Review feedback for Build"), {
+    target: { value: "Use Decimal for money" },
+  });
+  fireEvent.click(panel.getByRole("button", { name: "Send to Build" }));
+  expect(await panel.findByText("Sent: Build fixes it on this MR.")).toBeInTheDocument();
+  const post = calls.find((c) => c.path === "/api/projects/shop/tickets/TKT-1/review");
+  expect(post?.body).toEqual({ text: "Use Decimal for money" });
+});
