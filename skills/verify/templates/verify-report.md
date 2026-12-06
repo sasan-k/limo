@@ -9,7 +9,7 @@ route: <none | build | plan | spec | human>
 
 ## Results
 - functional (ticket): <passed>/<total>
-- full suite: <passed>/<total>
+- full suite: <passed>/<total> (<k> pre-existing)
 - gates: <lint ✅ · duplication ✅ · architecture ✅ · types ✅>
 - trace check: <ok | errors>
 - review: <n findings | skipped (earlier failure)>
@@ -26,3 +26,7 @@ route: <none | build | plan | spec | human>
 <excerpt>
 ```
 - fix hint: <one line for the receiving stage>
+
+## Pre-existing failures
+<!-- Full-suite failures this ticket's diff is not in the path of: not findings, never route. `none` if none. -->
+- <test id>: <≤ 3-line excerpt>

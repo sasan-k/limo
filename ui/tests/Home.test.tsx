@@ -64,6 +64,7 @@ const QUESTION: InboxItem = {
   kind: "escalation",
   reason: "Should totals include tax?",
   created_at: "2026-11-26T14:05:00+00:00",
+  choices: [],
 };
 
 const SHOP_REPO: Repo = {

@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from limo.config import Settings
 from tests.builders import add_cart_project, set_status, wait_run
 from tests.fakes.host import FakeHost
-from tests.fakes.llm import FakeLlm, resolver_responder
+from tests.fakes.llm import FakeLlm, final, resolver_responder, tool_use
 
 STEP = "/api/projects/shop/step"
 POLL = "/api/projects/shop/poll"
@@ -164,3 +164,52 @@ def test_ft_10_11_continue_twice_conflicts(
 def test_ft_10_14_inbox_empty_on_fresh_app(client: TestClient) -> None:
     """FT-10.14 a fresh workspace has an empty inbox."""
     assert client.get(INBOX).json() == []
+
+
+def _sent_back(client: TestClient, tmp_path: Path, settings: Settings, llm: FakeLlm) -> dict[str, Any]:
+    """TKT-1 built; verify runs and sends it back to Plan (status todo); the next step holds it."""
+    add_cart_project(client, tmp_path)
+    set_status(settings, "shop", "TKT-1", "built")
+    llm.script = [
+        tool_use("run_command", {"argv": ["fx", "set", "work", "TKT-1", "status=todo", "build_tries=0"]}),
+        final(),
+    ]
+    run = client.post(STEP).json()["run"]
+    assert run["agent"] == "verify"
+    wait_run(client, run["id"])
+    return client.post(STEP).json()
+
+
+def test_verify_send_back_waits_in_the_inbox_without_a_resolver_or_replan(
+    client: TestClient, tmp_path: Path, settings: Settings, llm: FakeLlm
+) -> None:
+    """Verify sending a ticket back to Plan never re-plans on its own: an Inbox item offers Re-plan,
+    Retry build and Accept as is, and no resolver runs."""
+    body = _sent_back(client, tmp_path, settings, llm)
+    assert body == {"run": None, "reason": "needs_human"}
+    item = _escalation_item(client)
+    assert (item["ticket"], item["choices"]) == ("TKT-1", ["plan", "build", "close"])
+    assert item["reason"] == "Re-plan TKT-1, retry its build, or accept it as is?"
+    nxt = client.post(STEP).json()
+    assert nxt["run"] is None or nxt["run"]["ticket"] != "TKT-1"  # TKT-1 is held, not re-planned
+
+
+def test_accept_as_is_sends_a_sent_back_ticket_to_close(
+    client: TestClient, tmp_path: Path, settings: Settings, llm: FakeLlm
+) -> None:
+    _sent_back(client, tmp_path, settings, llm)
+    item = _escalation_item(client)
+    llm.script = [final()]
+    r = client.post(f"{INBOX}/{item['id']}/retry", json={"stage": "close"})
+    assert r.status_code == 200, r.text
+    assert (r.json()["run"]["agent"], r.json()["run"]["ticket"]) == ("close", "TKT-1")
+    assert not any(entry["kind"] == "escalation" for entry in client.get(INBOX).json())
+
+
+def test_a_choice_outside_the_offered_ones_is_refused(
+    client: TestClient, tmp_path: Path, settings: Settings, llm: FakeLlm
+) -> None:
+    _sent_back(client, tmp_path, settings, llm)
+    item = _escalation_item(client)
+    r = client.post(f"{INBOX}/{item['id']}/retry", json={"stage": "verify"})
+    assert (r.status_code, r.json()["error"]["code"]) == (409, "no_stage_to_retry")

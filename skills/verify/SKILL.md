@@ -15,7 +15,10 @@ argument-hint: TKT-n
 
 ## Steps
 1. Build report `stopped` → skip to 6 with it as the failure.
-2. **Tests:** ticket's functional tests (test-one per FT file), then full suite.
+2. **Tests:** ticket's functional tests (test-one per FT file), then full suite. A full-suite failure is
+   **pre-existing** (not this ticket's) when neither the failing test file nor any file its error/traceback
+   passes through is in this ticket's diff (`git diff --name-only <default branch>...HEAD`). List those under
+   `Pre-existing failures` in the report with a ≤ 3-line excerpt; they are not findings and never affect routing.
 3. **Gates:** every command in code-rules.md › Quality gates, scoped to Files changed where supported.
 4. **Trace:** `fx trace-check work TKT-n --repo .`
 5. **Review** (only if 2–4 pass) — the diff against this checklist, one finding per violation:
@@ -35,8 +38,7 @@ argument-hint: TKT-n
    | none | all pass, no findings | `set … status=verified` |
    | build | build_tries < 2 | `set … status=planned` (Build retries) |
    | build | build_tries ≥ 2 | treat as plan |
-   | plan | plan_tries < 1 | `set … status=todo build_tries=0` (Plan revises) |
-   | plan | plan_tries ≥ 1 | `set … status=blocked` → resolver (runner opens an incident), human only if it escalates |
+   | plan | any | `set … status=todo build_tries=0` (the human picks in the Inbox: Re-plan, Retry build or Accept as is) |
    | spec | any | add question to `questions.md`, `set … status=blocked` |
 8. Write `work/reports/TKT-n-verify-r<rev>-<try>.md` (same `<rev>-<try>` as build report) from `templates/verify-report.md` (this skill dir).
 
@@ -45,5 +47,6 @@ argument-hint: TKT-n
 ## Rules
 - Do not fix code or tests. Diagnose only.
 - Error excerpts ≤ 15 lines per failure; no full logs.
-- Full-suite failures outside Files changed: class **plan** (regression the plan missed).
+- Full-suite failures this ticket caused (its diff is in the failure's path) outside Files changed: class
+  **plan** (regression the plan missed). Pre-existing ones (step 2): never a class.
 - Each failure/finding gets a one-line fix hint for the receiving stage.

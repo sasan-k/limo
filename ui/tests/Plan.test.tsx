@@ -161,6 +161,7 @@ test("A spec question in the inbox takes a typed answer", async () => {
     reason: "Which currency?",
     detail: "A: EUR · B: USD",
     created_at: "2026-11-27T10:00:00+00:00",
+    choices: [],
   };
   const calls = serveApi({
     current: {

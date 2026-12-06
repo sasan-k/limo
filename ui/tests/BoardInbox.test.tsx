@@ -13,6 +13,7 @@ const ESCALATION: InboxItem = {
   kind: "escalation",
   reason: "Should totals include tax?",
   created_at: "2026-11-26T14:05:00+00:00",
+  choices: [],
   link: "https://github.com/acme/shop/issues/7",
 };
 
@@ -224,6 +225,7 @@ test("a review to-do shows its repo and MR link; Done needs no response", async 
     subject: "architecture",
     reason: "Decide whether the Keto docs stay",
     created_at: "2026-12-06T14:05:00+00:00",
+    choices: [],
     link: "https://git.example/mr/3",
   };
   const routes = {
@@ -247,7 +249,14 @@ test("a review to-do shows its repo and MR link; Done needs no response", async 
 test("Retry build on an escalation runs the failed stage again without the resolver", async () => {
   const routes = {
     current: {
-      "/api/inbox": [{ ...ESCALATION, stage: "build", detail: "- build run failed: model not supported" }],
+      "/api/inbox": [
+        {
+          ...ESCALATION,
+          stage: "build",
+          choices: ["build"],
+          detail: "- build run failed: model not supported",
+        },
+      ],
       "POST /api/inbox/inc-1/retry": { status: 200, body: { run: null, reason: "started" } },
     } as Record<string, unknown>,
   };
@@ -259,4 +268,29 @@ test("Retry build on an escalation runs the failed stage again without the resol
   fireEvent.click(entry.getByRole("button", { name: "Retry build" }));
   expect(await screen.findByText("Nothing waiting for you.")).toBeInTheDocument();
   expect(calls.find((c) => c.method === "POST")?.path).toBe("/api/inbox/inc-1/retry");
+});
+
+test("A ticket verify sent back offers Re-plan, Retry build and Accept as is", async () => {
+  const routes = {
+    current: {
+      "/api/inbox": [
+        {
+          ...ESCALATION,
+          reason: "Re-plan TKT-1, retry its build, or accept it as is?",
+          choices: ["plan", "build", "close"],
+        },
+      ],
+      "POST /api/inbox/inc-1/retry": { status: 200, body: { run: null, reason: "started" } },
+    } as Record<string, unknown>,
+  };
+  const calls = serveApi(routes);
+  await open("Inbox");
+  const entry = within(await screen.findByTestId("inbox-TKT-1"));
+  expect(entry.getByRole("button", { name: "Re-plan" })).toBeInTheDocument();
+  expect(entry.getByRole("button", { name: "Retry build" })).toBeInTheDocument();
+  expect(entry.queryByRole("button", { name: "Continue" })).toBeNull();
+  routes.current["/api/inbox"] = [];
+  fireEvent.click(entry.getByRole("button", { name: "Accept as is" }));
+  expect(await screen.findByText("Nothing waiting for you.")).toBeInTheDocument();
+  expect(calls.find((c) => c.method === "POST")?.body).toEqual({ stage: "close" });
 });

@@ -1,6 +1,6 @@
 from fastapi import APIRouter
 
-from limo.inbox.models import ContinueIn, InboxItem
+from limo.inbox.models import ContinueIn, InboxItem, RetryIn
 from limo.runner.models import StepResult
 from limo.runner.service import RunnerService
 
@@ -17,7 +17,7 @@ def inbox_router(runner: RunnerService) -> APIRouter:
         return runner.continue_item(item_id, body.response if body else None)
 
     @router.post("/api/inbox/{item_id}/retry", response_model=StepResult)
-    def retry_item(item_id: str) -> StepResult:
-        return runner.retry_item(item_id)
+    def retry_item(item_id: str, body: RetryIn | None = None) -> StepResult:
+        return runner.retry_item(item_id, body.stage if body else None)
 
     return router

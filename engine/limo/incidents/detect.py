@@ -4,12 +4,20 @@ from limo.agents.models import Run
 from limo.requirements.paths import incidents_dir
 from limo.runner.tickets import TicketState
 
+SEND_BACK = "send-back"  # verify sent the ticket back to Plan: a human decides, no resolver
+
 
 def trigger_for(
     state: TicketState, latest: Run | None, questions: dict[str, str]
 ) -> tuple[str, str | None] | None:
     if state.id in questions:
         return ("question", None)
+    if (
+        state.status == "todo"
+        and latest is not None
+        and (latest.agent, latest.status) == ("verify", "succeeded")
+    ):
+        return (SEND_BACK, latest.id)
     if state.status == "blocked":
         return ("blocked", None)
     if latest is not None and latest.status == "interrupted":

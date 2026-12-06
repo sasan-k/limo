@@ -12,13 +12,14 @@ flowchart LR
     S1[1 · Spec<br/>high model · manual] -->|RQ-n/map.yaml DAG<br/>scenarios, nfr.md| S2
     S1 -->|open questions: pause| IN[[Inbox]]
     IN -->|answers: resume| S1
-    S2[2 · Plan<br/>high model] -->|plans/TKT-n.md| S3
+    S2[2 · Plan<br/>high model · Plan on the Board:<br/>one run for the planning column] -->|plans/TKT-n.md, local<br/>build once deps done| S3
     S3[3 · Build<br/>light model] -->|code + build report| S4
     S4{4 · Verify<br/>high model}
     S4 -->|pass: verified| S5[5 · Close<br/>light model]
     S4 -->|build failure<br/>build_tries < 2| S3
-    S4 -->|plan failure<br/>plan_tries < 1| S2
-    S4 -->|spec failure / limits hit<br/>blocked| R
+    S4 -->|plan failure, or build failure<br/>after 2 tries: sent back<br/>Inbox hold, no resolver| H2
+    H2 -->|Re-plan / Retry build /<br/>Accept as is| S2
+    S4 -->|spec failure<br/>blocked| R
     S4 -->|blocked, resolver tried 2×<br/>since last plan revision / reply:<br/>inbox with report digest| H2
     R{{Resolver<br/>high model}}
     R -->|high confidence:<br/>retry / answer Q / edit ticket| S2

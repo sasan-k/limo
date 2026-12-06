@@ -1554,6 +1554,11 @@ export interface components {
             link?: string | null;
             /** Stage */
             stage?: ("plan" | "build" | "verify" | "close") | null;
+            /**
+             * Choices
+             * @default []
+             */
+            choices: ("plan" | "build" | "verify" | "close")[];
             /** Run Id */
             run_id?: string | null;
             /** Repo */
@@ -1913,6 +1918,11 @@ export interface components {
         RequirementIn: {
             /** Body */
             body: string;
+        };
+        /** RetryIn */
+        RetryIn: {
+            /** Stage */
+            stage?: ("plan" | "build" | "verify" | "close") | null;
         };
         /**
          * ReviewNote
@@ -3764,7 +3774,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RetryIn"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

@@ -56,6 +56,15 @@ _ASKS = {
 }
 
 
+def send_back_escalation(workspace: Path, ticket: str) -> tuple[str, str]:
+    """(summary, ask) when verify sent a ticket back to Plan: Limo never re-plans on its own."""
+    summary = f"Verify sent {ticket} back to Plan. Limo did not re-plan it on its own."
+    digest = latest_report(workspace, ticket)
+    if digest is not None:
+        summary += f" Verify report {digest.path}: {digest.text}"
+    return summary, f"Re-plan {ticket}, retry its build, or accept it as is?"
+
+
 def forced_escalation(
     workspace: Path, ticket: str, trigger: str, status: str, attempts: int
 ) -> tuple[str, str]:

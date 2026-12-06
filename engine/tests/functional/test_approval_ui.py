@@ -62,6 +62,7 @@ def test_ft_204_1_inbox_lists_the_ticket_awaiting_approval(
             "run_id": build["id"],
             "repo": None,
             "subject": None,
+            "choices": [],
         }
     ]
     assert get_status(settings, "shop", "TKT-1") == "awaiting_approval"

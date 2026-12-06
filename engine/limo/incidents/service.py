@@ -13,8 +13,8 @@ from limo.hosts.issue_repo import IssueRepo
 from limo.hosts.ports import HostError, HostProject, RepoHost
 from limo.incidents.actions import RETRY_STATUS, parse_action
 from limo.incidents.apply import ActionApplier, ApplyContext
-from limo.incidents.detect import trigger_for, write_bundle
-from limo.incidents.digest import forced_escalation, latest_report
+from limo.incidents.detect import SEND_BACK, trigger_for, write_bundle
+from limo.incidents.digest import forced_escalation, latest_report, send_back_escalation
 from limo.incidents.models import Incident, IncidentRow, IncidentStatus
 from limo.incidents.repo import Escalation, IncidentRepo
 from limo.projects.models import Project
@@ -177,16 +177,26 @@ class IncidentService:
         stage = self._stage_run(incident)
         return None if stage is None else STAGES.get(stage.agent)
 
-    def retry(self, incident_id: str) -> str:
-        """Retry stage from the Inbox: the ticket goes back to the failed stage's input status and the
-        escalation closes, with no resolver run (for setup errors: a wrong model, a missing tool)."""
+    def choices(self, incident: IncidentRow) -> list[Stage]:
+        """The stages a human can send an escalated ticket to from the Inbox: after a verify send-back
+        re-plan, retry build or accept as is (close); otherwise the stage that went wrong."""
+        if incident.trigger == SEND_BACK:
+            return ["plan", "build", "close"]
+        stage = self.retry_stage(incident)
+        return [] if stage is None else [stage]
+
+    def retry(self, incident_id: str, chosen: Stage | None = None) -> str:
+        """Retry stage from the Inbox: the ticket goes back to the chosen (default: the failed) stage's
+        input status and the escalation closes, with no resolver run (for setup errors: a wrong model, a
+        missing tool; after a verify send-back: Re-plan, Retry build, Accept as is)."""
         match = next((e for e in self._repo.escalations() if e.row.id == incident_id), None)
         if match is None:
             raise NotFound("hold_not_found", f"escalation {incident_id} not found or already answered")
         row, name = match.row, match.project
         project = self._projects.get_by_name(name)
-        stage = self.retry_stage(row)
-        if project is None or stage is None:
+        options = self.choices(row)
+        stage = chosen if chosen is not None else next(iter(options), None)
+        if project is None or stage is None or stage not in options:
             raise Conflict("no_stage_to_retry", f"no stage of {row.ticket} to retry")
         self._board.set_status(
             TicketRef(Path(project.workspace), project.name, row.ticket), RETRY_STATUS[stage]
@@ -274,6 +284,8 @@ class IncidentService:
         found: tuple[str, str | None],
     ) -> StepResult:
         trigger, run_id = found
+        if trigger == SEND_BACK:
+            return self._send_back(project, state.id, run_id)
         k = self._repo.count_for(project.id, state.id) + 1
         lines = [
             f"# Incident {state.id} #{k}",
@@ -293,6 +305,17 @@ class IncidentService:
             summary, ask = forced_escalation(workspace, state.id, trigger, state.status, attempts)
             return self._escalate(project, row, summary, ask)
         return self._start_resolver(project, row)
+
+    def _send_back(self, project: Project, ticket: str, run_id: str | None) -> StepResult:
+        """Verify sent the ticket back to Plan: straight to the Inbox (Re-plan, Retry build, Accept as
+        is), with no resolver and no plan run until the human picks one."""
+        k = self._repo.count_for(project.id, ticket) + 1
+        workspace = Path(project.workspace)
+        summary, ask = send_back_escalation(workspace, ticket)
+        write_bundle(workspace, ticket, k, [f"# Incident {ticket} #{k}", f"- trigger: {SEND_BACK}", summary])
+        row = _new_row(ticket, k, SEND_BACK, "needs_human", run_id)
+        self._record(project, row)
+        return self._escalate(project, row, summary, ask)
 
     def _escalate(self, project: Project, row: IncidentRow, summary: str, ask: str) -> StepResult:
         """Label + comment the ticket's issue with the ask; the ticket waits in the Inbox."""

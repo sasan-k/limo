@@ -58,24 +58,62 @@ function ContinueForm({ item }: { item: InboxItem }) {
   );
 }
 
-/** Retry <stage> on an escalation: the ticket runs the stage that failed again, with no resolver run (for
- * setup errors such as an unsupported model). */
-function RetryStage({ item }: { item: InboxItem }) {
+type Stage = NonNullable<InboxItem["stage"]>;
+
+function useRetry(item: InboxItem) {
   const queryClient = useQueryClient();
-  const retry = useMutation({
-    mutationFn: () => postJson(`/api/inbox/${encodeURIComponent(item.id)}/retry`, {}),
+  return useMutation({
+    mutationFn: (stage: Stage) => postJson(`/api/inbox/${encodeURIComponent(item.id)}/retry`, { stage }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["inbox"] });
       void queryClient.invalidateQueries({ queryKey: ["board"] });
     },
   });
+}
+
+/** Retry <stage> on an escalation: the ticket runs the stage that failed again, with no resolver run (for
+ * setup errors such as an unsupported model). */
+function RetryStage({ item, stage }: { item: InboxItem; stage: Stage }) {
+  const retry = useRetry(item);
   return (
     <div className="flex items-center gap-3">
-      <Button size="sm" variant="outline" disabled={retry.isPending} onClick={() => retry.mutate()}>
+      <Button size="sm" variant="outline" disabled={retry.isPending} onClick={() => retry.mutate(stage)}>
         <RotateCcw aria-hidden />
-        Retry {item.stage}
+        Retry {stage}
       </Button>
-      <span className="text-muted-foreground text-xs">Runs {item.stage} again without the resolver.</span>
+      <span className="text-muted-foreground text-xs">Runs {stage} again without the resolver.</span>
+      {retry.isError && <span className="text-tone-danger-fg">{retry.error.message}</span>}
+    </div>
+  );
+}
+
+const CHOICE: Partial<Record<Stage, { label: string; icon: typeof Play }>> = {
+  plan: { label: "Re-plan", icon: RotateCcw },
+  build: { label: "Retry build", icon: Play },
+  close: { label: "Accept as is", icon: Check },
+};
+
+/** Verify sent the ticket back: the human picks what happens next; nothing runs until then. */
+function Choices({ item, stages }: { item: InboxItem; stages: Stage[] }) {
+  const retry = useRetry(item);
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {stages.map((stage) => {
+        const look = CHOICE[stage] ?? { label: `Retry ${stage}`, icon: RotateCcw };
+        const Icon = look.icon;
+        return (
+          <Button
+            key={stage}
+            size="sm"
+            variant={stage === "close" ? "default" : "outline"}
+            disabled={retry.isPending}
+            onClick={() => retry.mutate(stage)}
+          >
+            <Icon aria-hidden />
+            {look.label}
+          </Button>
+        );
+      })}
       {retry.isError && <span className="text-tone-danger-fg">{retry.error.message}</span>}
     </div>
   );
@@ -94,10 +132,12 @@ function Actions({ item }: { item: InboxItem }) {
     return (
       <ApprovalPanel project={item.project} ticket={item.ticket} stage={item.stage} runId={item.run_id} />
     );
+  const choices = item.choices ?? [];
+  if (choices.length > 1) return <Choices item={item} stages={choices} />;
   return (
     <>
       <ContinueForm item={item} />
-      {item.kind === "escalation" && item.stage && <RetryStage item={item} />}
+      {item.kind === "escalation" && choices[0] && <RetryStage item={item} stage={choices[0]} />}
     </>
   );
 }

@@ -16,7 +16,7 @@ from limo.hosts.issues import IssueService
 from limo.inbox.models import InboxItem
 from limo.inbox.service import InboxService
 from limo.incidents.models import Incident
-from limo.incidents.service import IncidentService
+from limo.incidents.service import IncidentService, Stage
 from limo.projects.models import Project
 from limo.projects.repo import ProjectRepo
 from limo.projects.ticket_repos import ProjectRepos
@@ -248,6 +248,7 @@ class RunnerService:
                     created_at=e.created_at,
                     link=None if issue is None else issue.url,
                     stage=self._incidents.retry_stage(e.row),
+                    choices=self._incidents.choices(e.row),
                 )
             )
         return sorted(items, key=lambda item: item.created_at)
@@ -285,9 +286,10 @@ class RunnerService:
         name = self._incidents.answer(item_id, response)
         return self.step(name)
 
-    def retry_item(self, item_id: str) -> StepResult:
-        """Retry stage on an escalation: the ticket runs its failed stage again, no resolver."""
-        return self.step(self._incidents.retry(item_id))
+    def retry_item(self, item_id: str, stage: Stage | None = None) -> StepResult:
+        """Retry stage on an escalation: the ticket runs the chosen (default: its failed) stage again, no
+        resolver."""
+        return self.step(self._incidents.retry(item_id, stage))
 
     def poll(self, project_name: str) -> PollResult:
         with self._lock:
