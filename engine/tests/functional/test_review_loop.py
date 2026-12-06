@@ -118,3 +118,26 @@ def test_a_fix_pass_that_stops_is_stuck_like_any_build(
     assert run["args"] == "review=1"
     wait_run(client, run["id"])
     assert client.post(STEP).json()["reason"] == "resolving"  # not a second fix pass
+
+
+@NO_VERIFY
+def test_a_new_mr_says_what_it_changes_and_asks_the_reviewers(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    add_cart_project(client, tmp_path)
+    assert client.put("/api/projects/shop/repos/shop/reviewers", json={"reviewers": ["proxima"]}).is_success
+    set_status(settings, "shop", "TKT-1", "planned")
+    report = "work/reports/TKT-1-build-r1-1.md"
+    llm.script = [
+        tool_use("write_file", {"path": report, "content": "## Files changed\n- `src/cart.py` (edited)\n"}),
+        *_built(),
+    ]
+    wait_run(client, client.post(STEP).json()["run"]["id"])
+    assert client.post(STEP).json()["reason"] == "shipped"
+    mr = host.mrs[1]
+    assert mr.description.startswith("**TKT-1: Cart shows a total**")
+    assert "Requirement: RQ-1" in mr.description
+    assert "`src/cart.py` (edited)" in mr.description
+    assert "## Review" in mr.description
+    assert mr.reviewers == ["proxima"]
+    assert mr.notes[-1].body == f"{LIMO_MARK}\n@proxima please review and approve."

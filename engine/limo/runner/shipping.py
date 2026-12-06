@@ -4,12 +4,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from limo.common.errors import ExternalError
-from limo.hosts.ports import LIMO_MARK, HostError, HostProject, RepoHost, ReviewComment, new_since
+from limo.hosts.ports import LIMO_MARK, HostError, HostProject, MrChanges, RepoHost, ReviewComment, new_since
 from limo.hosts.repo import MergeRequestRepo, MrRecord, NewMr
 from limo.projects.models import Project
 from limo.projects.reviewers import ReviewerRepo
 from limo.requirements.paths import reports_dir
 from limo.runner.models import PollResult
+from limo.runner.mr_text import mr_description
 from limo.runner.tickets import TicketBoard, TicketRef
 from limo.vcs.git import GitError, GitOps
 from limo.vcs.worktrees import LINKED, TicketWorkspaces, ticket_branch
@@ -46,6 +47,11 @@ def latest_review(workspace: Path, ticket: str) -> tuple[int, str] | None:
         return None
     k, path = found[-1]
     return k, path.read_text()
+
+
+def _ask(asked: list[str]) -> str:
+    names = " ".join(f"@{u}" for u in asked)
+    return f"{names} please review and approve." if names else "Please review and approve."
 
 
 @dataclass(frozen=True)
@@ -123,12 +129,28 @@ class ShippingService:
         self._mrs.add(NewMr(project.id, ticket, branch), ref)
         if not opened:
             return
+        self._introduce(project, ticket, title, ref.number)
         if waiting:
             mr = self._mrs.open_for_ticket(project.id, ticket)
             if mr is not None:
                 self._mrs.set_auto_merge_pending(mr.id, True)
             return
         self._auto_merge(host_project, ticket, ref.number)
+
+    def _introduce(self, project: Project, ticket: str, title: str, number: int) -> None:
+        """A new MR/PR: its description (the ticket, the plan's Design, the files changed, how review works),
+        the repo's reviewers (Settings) added, and a comment asking them to review and approve. A host error
+        only logs: the MR is open either way."""
+        workspace = Path(project.workspace)
+        text = mr_description(workspace, ticket, title, self._board.board_json(workspace, project.name))
+        host_project, _ = self._host_project(project, ticket)
+        users = self._reviewers.get(project.id, self._worktrees.repo(project, ticket).name)
+        try:
+            self._host.update_merge_request(host_project, number, MrChanges(description=text))
+            asked = self._host.request_review(host_project, number, users) if users else []
+            self._host.comment_merge_request(host_project, number, f"{LIMO_MARK}\n{_ask(asked)}")
+        except HostError as e:
+            log.warning("MR %s of %s: description or review request failed: %s", number, ticket, e)
 
     def _ask_again(self, project: Project, mr: MrRecord) -> None:
         """After a fix pass is pushed: say so on the MR and ask the repo's reviewers (Settings) and the
@@ -143,12 +165,10 @@ class ShippingService:
         host_project, _ = self._host_project(project, mr.ticket)
         try:
             asked = self._host.request_review(host_project, mr.number, users) if users else []
-            names = " ".join(f"@{u}" for u in asked)
-            ask = f"{names} please review and approve." if names else "Please review and approve."
             self._host.comment_merge_request(
                 host_project,
                 mr.number,
-                f"{LIMO_MARK}\nPushed fixes for the review comments.\n\n{answers}{ask}",
+                f"{LIMO_MARK}\nPushed fixes for the review comments.\n\n{answers}{_ask(asked)}",
             )
         except HostError as e:
             log.warning("MR %s of %s: review not requested again: %s", mr.number, mr.ticket, e)
