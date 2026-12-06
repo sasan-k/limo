@@ -154,3 +154,20 @@ def test_spent_budget_holds_the_ticket_without_starting_a_session(
     assert second["error"].startswith("budget: plan budget reached")
     holds = [i for i in client.get("/api/inbox").json() if i["kind"] == "budget"]
     assert [h["ticket"] for h in holds] == ["TKT-1"]
+
+
+def test_summarize_is_one_claude_session_on_haiku_with_no_tools(
+    client: TestClient, tmp_path: Path, cli: FakeCli
+) -> None:
+    """Ticket details › Summarize: one `claude -p` on Haiku, no MCP server, its answer and cost kept."""
+    add_cart_project(client, tmp_path)
+    cli.result = CliResult(ok=True, text="- Not started yet.", error=None, usage=LlmUsage(), cost_micros=4200)
+    r = client.post("/api/projects/shop/board/TKT-1/summary")
+    assert r.status_code == 200
+    assert (r.json()["text"], r.json()["cost"]) == ("- Not started yet.", "0.004200")
+    seen = cli.seen[-1]
+    assert seen.request.model == "claude-haiku-5-5"
+    assert seen.mcp == {"mcpServers": {}}
+    assert "# TKT-1:" in seen.request.task
+    assert "summarize the history of one ticket" in seen.system_prompt
+    assert not seen.request.system_prompt_file.exists()

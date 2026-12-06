@@ -49,3 +49,4 @@ export type CommitAuthor = components["schemas"]["CommitAuthor"];
 export type Reviewers = components["schemas"]["Reviewers"];
 export type ArtifactReview = components["schemas"]["ArtifactReview"];
 export type ReviewNote = components["schemas"]["ReviewNote"];
+export type TicketSummary = components["schemas"]["TicketSummary"];

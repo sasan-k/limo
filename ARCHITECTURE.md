@@ -28,6 +28,7 @@ flowchart LR
     R -->|high confidence:<br/>retry / answer Q / edit ticket<br/>ticket not built yet| S2
     R -->|re-plan of a built ticket:<br/>suggestion, Inbox<br/>Re-plan / Retry build| H2
     R -.->|every incident: why, sent by,<br/>diagnosis, action, result, moves| AUD[(Resolver audit<br/>page + ticket details)]
+    AUD -.->|with moves, runs, review feedback:<br/>Summarize button| SUM[[Ticket summary<br/>Haiku · no tools · a few bullets]]
     R -.->|gitlab-query| GL[(GitLab<br/>issue + MR per ticket)]
     R -->|not confident:<br/>Inbox escalation| H2([Human])
     H2 -.->|Continue / Retry stage<br/>in the Inbox| R

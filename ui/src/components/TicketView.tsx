@@ -17,6 +17,7 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { TicketApproval } from "@/components/TicketApproval";
 import { TicketHold } from "@/components/TicketHold";
 import { TicketSpend } from "@/components/TicketSpend";
+import { TicketSummary } from "@/components/TicketSummary";
 import { Button } from "@/components/ui/button";
 import { agentHue, HUE_SOFT, requirementHue } from "@/lib/hues";
 import { AgentIcon } from "@/lib/icons";
@@ -171,6 +172,7 @@ function Body({ project, detail }: { project: string; detail: TicketDetail }) {
   return (
     <>
       <Waits project={project} detail={detail} />
+      <TicketSummary project={project} id={detail.ticket.id} />
       <Facts ticket={detail.ticket} />
       <TicketSpend runs={detail.runs} />
       <TicketHistory moves={detail.moves} />

@@ -37,6 +37,7 @@ from limo.api.prompts_routes import prompts_router
 from limo.api.requirements_routes import requirements_router
 from limo.api.runner_routes import runner_router
 from limo.api.runs_routes import runs_router
+from limo.api.summary_routes import summary_router
 from limo.api.switch_routes import switch_router
 from limo.approvals.gate import ApprovalGate
 from limo.approvals.repo import ApprovalRepo
@@ -95,6 +96,8 @@ from limo.runner.service import RunnerDeps, RunnerService
 from limo.runner.shipping import ShippingService, ShipStores
 from limo.runner.tickets import TicketBoard
 from limo.store.db import migrate
+from limo.summary.repo import SummaryRepo
+from limo.summary.service import SummarySources, TicketSummarizer, api_backend, cli_backend
 from limo.vcs.git import GitOps
 from limo.vcs.views import PlanViews
 from limo.vcs.worktrees import TicketWorkspaces
@@ -160,8 +163,9 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
         settings.anthropic_api_key,
         settings.claude_settings,
     )
+    agent_cli_backend = deps.cli or ClaudeCli(settings.claude_bin, agent_cli.auth_env)
     cli = CliRunner(
-        deps.cli or ClaudeCli(settings.claude_bin, agent_cli.auth_env),
+        agent_cli_backend,
         gateway,
         CliConfig(
             settings.engine_url,
@@ -300,21 +304,18 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
         agents_router(AgentService(AgentRegistry(settings.skills_dir), agent_settings, models))
     )
     app.include_router(cards_router(AgentCardService(CardRepo(settings.db_path), agent_settings, models)))
-    app.include_router(
-        board_router(
-            BoardService(
-                ProjectRepo(settings.db_path),
-                board,
-                runs,
-                (
-                    QueueRepo(settings.db_path),
-                    MergeRequestRepo(settings.db_path),
-                    IssueRepo(settings.db_path),
-                    MoveRepo(settings.db_path),
-                ),
-            )
-        )
+    board_service = BoardService(
+        ProjectRepo(settings.db_path),
+        board,
+        runs,
+        (
+            QueueRepo(settings.db_path),
+            MergeRequestRepo(settings.db_path),
+            IssueRepo(settings.db_path),
+            MoveRepo(settings.db_path),
+        ),
     )
+    app.include_router(board_router(board_service))
     app.include_router(
         prompts_router(PromptService(settings.skills_dir, git, PromptSaveRepo(settings.db_path), events))
     )
@@ -333,6 +334,15 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
         ProjectRepo(settings.db_path), IncidentRepo(settings.db_path), runs, MoveRepo(settings.db_path)
     )
     app.include_router(incidents_router(runner, auditor))
+    summary_backend = (
+        cli_backend(agent_cli_backend, settings.data_dir / "summary", settings.run_timeout_s)
+        if settings.agent_backend == "claude-cli"
+        else api_backend(deps.llm, PriceRepo(settings.db_path))
+    )
+    summary_sources = SummarySources(
+        ProjectRepo(settings.db_path), board_service, auditor, SummaryRepo(settings.db_path)
+    )
+    app.include_router(summary_router(TicketSummarizer(summary_sources, summary_backend)))
     app.include_router(budget_router(budget))
     app.include_router(inbox_router(runner))
     app.include_router(requirements_router(requirements))

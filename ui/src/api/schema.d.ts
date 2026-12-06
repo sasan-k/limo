@@ -704,6 +704,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{name}/board/{ticket}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Latest */
+        get: operations["latest_api_projects__name__board__ticket__summary_get"];
+        put?: never;
+        /**
+         * Summarize
+         * @description Ask Haiku for a few bullets on the ticket's history (waits for the answer, ~10–30 s).
+         */
+        post: operations["summarize_api_projects__name__board__ticket__summary_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/budgets/defaults": {
         parameters: {
             query?: never;
@@ -2297,6 +2318,22 @@ export interface components {
             /** Kind */
             kind: string;
         };
+        /**
+         * TicketSummary
+         * @description An AI summary of one ticket's history: what happened, what failed and why, what succeeded.
+         */
+        TicketSummary: {
+            /** Ticket */
+            ticket: string;
+            /** Text */
+            text: string;
+            /** Model */
+            model: string;
+            /** Cost */
+            cost: string;
+            /** Created At */
+            created_at: string;
+        };
         /** TokenCounts */
         TokenCounts: {
             /** Input */
@@ -3832,6 +3869,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResolverAudit"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    latest_api_projects__name__board__ticket__summary_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                ticket: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketSummary"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    summarize_api_projects__name__board__ticket__summary_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                ticket: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketSummary"];
                 };
             };
             /** @description Validation Error */
