@@ -31,7 +31,7 @@
 | run | queued neutral `Clock` · running progress `LoaderCircle` (spin) · succeeded success `CircleCheck` · failed danger `CircleX` · interrupted warning `CirclePause` |
 | incident | open warning `TriangleAlert` · resolved success `CircleCheck` · needs_human danger `Hand` |
 | agent | idle neutral `Coffee` · active info `LoaderCircle` (spin) · stuck danger `OctagonAlert` |
-| inbox | question warning `MessageCircleQuestion` · escalation danger `Hand` · budget warning `Wallet` |
+| inbox | question warning `MessageCircleQuestion` · escalation danger `Hand` · budget warning `Wallet` (its item: amount field for the limit it hit, prefilled ×2, "spent $x of $y", **Raise and continue** `TrendingUp`) |
 | adr | proposed info `CircleDashed` · accepted success `CircleCheck` · rejected danger `CircleX` · superseded neutral `Archive` |
 | outcome (run list) | moved success `CircleArrowRight` · blocked danger `OctagonAlert` · no_change warning `CircleMinus` · failed danger `CircleX` · running progress `LoaderCircle` (spin) · done neutral `CircleCheck` · escalated danger `Hand` |
 | call | ok success · error danger · rejected warning `Ban` |

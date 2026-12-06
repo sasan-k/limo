@@ -5,6 +5,7 @@ import { useState } from "react";
 import { postJson } from "@/api/client";
 import type { InboxItem } from "@/api/types";
 import { ApprovalPanel } from "@/components/ApprovalPanel";
+import { RaiseBudget } from "@/components/RaiseBudget";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -136,6 +137,7 @@ function Actions({ item }: { item: InboxItem }) {
   if (choices.length > 1) return <Choices item={item} stages={choices} />;
   return (
     <>
+      {item.kind === "budget" && <RaiseBudget item={item} />}
       <ContinueForm item={item} />
       {item.kind === "escalation" && choices[0] && <RetryStage item={item} stage={choices[0]} />}
     </>
