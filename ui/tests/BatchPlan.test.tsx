@@ -46,8 +46,27 @@ test("Plan on the planning column plans its queued tickets in one run", async ()
   await screen.findByTestId("ticket-TKT-1");
   const planning = screen.getByRole("region", { name: "planning" });
   fireEvent.click(within(planning).getByRole("button", { name: "Plan 2" }));
-  await within(planning).findByRole("button", { name: "Planning started" });
-  expect(calls.some((c) => c.method === "POST" && c.path === "/api/projects/shop/plan")).toBe(true);
+  await vi.waitFor(() =>
+    expect(calls.some((c) => c.method === "POST" && c.path === "/api/projects/shop/plan")).toBe(true),
+  );
+});
+
+test("While the batch waits for a slot the button says so and its tickets wait to plan", async () => {
+  serveApi({
+    current: {
+      "/api/projects": [{ name: "shop" }],
+      "/api/projects/shop/board": {
+        ...BOARD,
+        batch: { run_id: "r1", status: "queued", tickets: ["TKT-1", "TKT-2"] },
+      },
+    },
+  });
+  renderApp("Board");
+  await screen.findByTestId("ticket-TKT-1");
+  const planning = screen.getByRole("region", { name: "planning" });
+  expect(within(planning).getByRole("button", { name: "Planning 2…" })).toBeDisabled();
+  expect(within(planning).getByText("Waiting for a free agent slot.")).toBeInTheDocument();
+  expect(within(planning).getAllByText("waiting to plan")).toHaveLength(2);
 });
 
 test("Plan is off when nothing waits in the planning column", async () => {

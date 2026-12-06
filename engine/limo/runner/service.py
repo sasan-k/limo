@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Literal
 
 from limo.agents.models import Run, RunIn
+from limo.agents.plan_context import BATCH
 from limo.agents.service import RunService
 from limo.approvals.models import STAGE_INPUT
 from limo.approvals.service import ApprovalService
@@ -34,7 +35,6 @@ AgentName = Literal["plan", "build", "verify", "close"]
 NEXT_AGENT: dict[str, AgentName] = {"verified": "close", "built": "verify", "planned": "build"}
 FINISHED = frozenset({"done", "abandoned"})
 Target = tuple[AgentName, str, str]
-BATCH = "batch"  # the args (and plan view name) of the run that plans the planning column
 
 
 def _active(state: TicketState) -> bool:

@@ -144,13 +144,23 @@ function useTicketActivity(project: string): ReadonlyMap<string, Activity> {
   ]);
 }
 
+/** Tickets the batch plan run covers show as planning (or waiting to plan, while the run waits for a slot). */
+function withBatch(activity: ReadonlyMap<string, Activity>, batch: Board["batch"]) {
+  if (!batch) return activity;
+  const label = batch.status === "running" ? "planning…" : "waiting to plan";
+  return new Map<string, Activity>([
+    ...batch.tickets.map((id): [string, Activity] => [id, { kind: "working", label }]),
+    ...activity,
+  ]);
+}
+
 function Columns(props: {
   project: string;
   board: Board;
   selected: string | null;
   onOpen: (id: string) => void;
 }) {
-  const activity = useTicketActivity(props.project);
+  const activity = withBatch(useTicketActivity(props.project), props.board.batch);
   const queue = useQueue(props.project);
   const costs = useQuery({
     queryKey: ["costs", props.project],
@@ -160,6 +170,7 @@ function Columns(props: {
   const queued = new Set(props.board.queued);
   const shown = new Map(tickets.map((t) => [t.id, shownIn(t, queued, activity)]));
   const toPlan = tickets.filter((t) => queued.has(t.id) && t.status === "todo").length;
+  const plan = <PlanButton project={props.project} count={toPlan} batch={props.board.batch} />;
   return (
     <>
       {queue.isError && <ErrorNote message={queue.error.message} />}
@@ -175,9 +186,7 @@ function Columns(props: {
             costs={costs.data?.per_ticket ?? {}}
             onOpen={props.onOpen}
             onDrop={dropFor(stage.id, queued, (id, q) => queue.mutate({ id, queued: q }))}
-            action={
-              stage.id === "planning" ? <PlanButton project={props.project} count={toPlan} /> : undefined
-            }
+            action={stage.id === "planning" ? plan : undefined}
           />
         ))}
       </div>

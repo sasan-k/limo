@@ -1279,6 +1279,21 @@ export interface components {
             enabled: boolean;
         };
         /**
+         * BatchPlan
+         * @description The project's batch plan run while it waits for a free agent slot (queued) or runs.
+         */
+        BatchPlan: {
+            /** Run Id */
+            run_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running";
+            /** Tickets */
+            tickets: string[];
+        };
+        /**
          * Board
          * @description One board per project: every ticket of every requirement document.
          */
@@ -1296,6 +1311,7 @@ export interface components {
              * @default []
              */
             queued: string[];
+            batch?: components["schemas"]["BatchPlan"] | null;
         };
         /** BoardTicket */
         BoardTicket: {

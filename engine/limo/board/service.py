@@ -3,8 +3,9 @@ import re
 import textwrap
 from pathlib import Path
 
+from limo.agents.plan_context import BATCH
 from limo.agents.service import RunService
-from limo.board.models import Board, BoardTicket, ScenarioText, TicketDetail, TicketMr
+from limo.board.models import BatchPlan, Board, BoardTicket, ScenarioText, TicketDetail, TicketMr
 from limo.common.constants import TICKET_STATUSES
 from limo.common.errors import Conflict, NotFound
 from limo.hosts.repo import MergeRequestRepo, MrRecord
@@ -73,7 +74,15 @@ class BoardService:
             requirements=_requirements(workspace),
             tickets=tickets,
             queued=[t.id for t in tickets if t.id in queued and t.status == "todo"],
+            batch=self._batch(project),
         )
+
+    def _batch(self, project: Project) -> BatchPlan | None:
+        """The batch plan run (Plan on the planning column) while it is queued or running."""
+        for run in self._runs.runs_for_agent(project.id, "plan", 20):
+            if run.args == BATCH and run.status in ("queued", "running"):
+                return BatchPlan(run_id=run.id, status=run.status, tickets=(run.note or "").split())
+        return None
 
     def enqueue(self, project_name: str, ticket_id: str) -> Board:
         """Queue a todo ticket for the runner to plan (dropped on Planned); it waits for its dependencies."""

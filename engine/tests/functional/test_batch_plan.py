@@ -2,6 +2,7 @@
 none, in a view of the repos on their default branch, writing only work/; planned tickets build once their
 dependencies are done."""
 
+import threading
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -77,3 +78,24 @@ def test_a_planned_ticket_builds_only_once_its_dependencies_are_done(
     assert (second["run"]["agent"], second["run"]["ticket"]) == ("build", "TKT-2")
     wait_run(client, second["run"]["id"])
     assert get_status(settings, "shop", "TKT-2") in ("planned", "built")
+
+
+def test_the_board_shows_the_batch_plan_while_it_waits_or_runs(
+    client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
+) -> None:
+    _fresh_cart(client, settings, tmp_path)
+    gate = threading.Event()
+
+    def slow(request: object) -> object:
+        gate.wait(5)
+        return final()
+
+    llm.responder = slow
+    run = client.post(PLAN).json()
+    batch = client.get("/api/projects/shop/board").json()["batch"]
+    assert batch["run_id"] == run["id"]
+    assert batch["status"] in ("queued", "running")
+    assert batch["tickets"] == ["TKT-1", "TKT-2", "TKT-3"]
+    gate.set()
+    wait_run(client, run["id"])
+    assert client.get("/api/projects/shop/board").json()["batch"] is None

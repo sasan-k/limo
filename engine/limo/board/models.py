@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel
 
 from limo.agents.models import Run
@@ -32,6 +34,14 @@ class BoardTicket(BaseModel):
     repo: str | None = None  # the repo its plan names; None before a plan or without that line
 
 
+class BatchPlan(BaseModel):
+    """The project's batch plan run while it waits for a free agent slot (queued) or runs."""
+
+    run_id: str
+    status: Literal["queued", "running"]
+    tickets: list[str]
+
+
 class Board(BaseModel):
     """One board per project: every ticket of every requirement document."""
 
@@ -40,6 +50,7 @@ class Board(BaseModel):
     requirements: list[str]  # every requirement document (RQ-n) of the project, unfiltered
     tickets: list[BoardTicket]
     queued: list[str] = []  # todo tickets queued for the runner to plan, in board order
+    batch: BatchPlan | None = None
 
 
 class ScenarioText(BaseModel):
