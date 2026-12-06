@@ -268,7 +268,12 @@ class RunService:
             self._stores.runs.finish(run.id, "failed", None, setup)
             return
         ref = CallRef(run.id, project.id, run.agent, run.ticket)
-        env = {"FX_DB": str(self._config.fx_db), "FX_SCOPE": project.name}
+        env = {
+            "FX_DB": str(self._config.fx_db),
+            "FX_SCOPE": project.name,
+            "FX_MOVE_BY": run.agent,
+            "FX_MOVE_RUN": run.id,
+        }
         agent_dir = self._config.skills_dir / run.agent
         ctx = ToolContext(run.agent, setup.workspace, agent_dir, setup.readable, env=env, scope=setup.scope)
         if setup.wins and run.ticket is not None:

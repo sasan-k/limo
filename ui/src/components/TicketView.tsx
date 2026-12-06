@@ -11,6 +11,7 @@ import { QueueButton } from "@/components/QueueButton";
 import { RichText } from "@/components/RichText";
 import { RunContext } from "@/components/RunContext";
 import { RunMeta } from "@/components/RunMeta";
+import { TicketHistory } from "@/components/TicketMoves";
 import { StatusBadge } from "@/components/StatusBadge";
 import { TicketApproval } from "@/components/TicketApproval";
 import { TicketHold } from "@/components/TicketHold";
@@ -158,6 +159,7 @@ function Body({ project, detail }: { project: string; detail: TicketDetail }) {
       <Waits project={project} detail={detail} />
       <Facts ticket={detail.ticket} />
       <TicketSpend runs={detail.runs} />
+      <TicketHistory moves={detail.moves} />
       <section aria-label="scenarios" className="flex flex-col gap-2">
         <h3 className="text-hue-4-fg text-sm font-semibold">Scenarios</h3>
         {detail.scenarios.length === 0 && <p className="text-muted-foreground text-sm">None found.</p>}

@@ -22,6 +22,7 @@ Exit code 0 = ok, 1 = check failed, 2 = usage/parse error.
 """
 import json, os, re, sqlite3, sys
 from pathlib import Path
+from datetime import datetime, timezone
 
 STATUSES = {"todo", "planned", "built", "verified", "review", "done", "blocked", "abandoned", "awaiting_approval"}
 ADR_STATUSES = {"proposed", "accepted", "rejected"}
@@ -100,6 +101,9 @@ def db(work):
         build_tries INTEGER NOT NULL, plan_tries INTEGER NOT NULL, PRIMARY KEY (scope, id))""")
     if "feature" in [c[1] for c in con.execute("PRAGMA table_info(tickets)")]:
         con.execute("ALTER TABLE tickets RENAME COLUMN feature TO scope")  # pre-RQ databases
+    con.execute("""CREATE TABLE IF NOT EXISTS ticket_moves (scope TEXT NOT NULL, id TEXT NOT NULL,
+        at TEXT NOT NULL, from_status TEXT NOT NULL, to_status TEXT NOT NULL, by TEXT NOT NULL,
+        run_id TEXT, reason TEXT NOT NULL)""")
     return con
 
 
@@ -389,6 +393,7 @@ def cmd_set(work, ticket, pairs):
     t = next((t for t in tickets if t["id"] == ticket), None)
     if not t:
         die(f"unknown ticket {ticket}")
+    before = t["status"]
     for p in pairs:
         k, _, v = p.partition("=")
         if k == "status":
@@ -402,6 +407,11 @@ def cmd_set(work, ticket, pairs):
     with db(work) as con:
         con.execute("UPDATE tickets SET status=?, build_tries=?, plan_tries=? WHERE scope=? AND id=?",
                     (t["status"], t["build_tries"], t["plan_tries"], scope, ticket))
+        if t["status"] != before:  # who moved it and why: FX_MOVE_* from the engine or the agent's run
+            con.execute("INSERT INTO ticket_moves VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (
+                scope, ticket, datetime.now(timezone.utc).isoformat(), before, t["status"],
+                os.environ.get("FX_MOVE_BY") or "fx", os.environ.get("FX_MOVE_RUN") or None,
+                os.environ.get("FX_MOVE_REASON", "")))
     print(f"{ticket}: " + " ".join(f"{k}={t[k]}" for k in STATE_KEYS))
 
 

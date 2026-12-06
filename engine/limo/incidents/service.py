@@ -2,7 +2,7 @@ import json
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 from uuid import uuid4
 
 from limo.agents.models import Run, RunIn
@@ -12,9 +12,9 @@ from limo.events.bus import EventBus
 from limo.hosts.issue_repo import IssueRepo
 from limo.hosts.ports import HostError, HostProject, RepoHost
 from limo.incidents.actions import RETRY_STATUS, parse_action
-from limo.incidents.apply import ActionApplier, ApplyContext
+from limo.incidents.apply import ActionApplier, ApplyContext, to_plan
 from limo.incidents.detect import SEND_BACK, trigger_for, write_bundle
-from limo.incidents.digest import forced_escalation, latest_report, send_back_escalation
+from limo.incidents.digest import forced_escalation, latest_report, review_rounds, send_back_escalation
 from limo.incidents.models import Incident, IncidentRow, IncidentStatus
 from limo.incidents.repo import Escalation, IncidentRepo
 from limo.projects.models import Project
@@ -33,7 +33,22 @@ def _latest_line(latest: Run | None) -> str:
     if latest is None:
         return "-"
     session = "session ended normally" if latest.status == "succeeded" else f"session {latest.status}"
-    return f"{latest.agent} run, {session} (error: {latest.error or '-'})"
+    args = f" args {latest.args}" if latest.args else ""
+    return f"{latest.agent} run{args}, {session} (error: {latest.error or '-'})"
+
+
+_CHOICE = {"plan": "Re-plan", "build": "Retry build", "verify": "Retry verify", "close": "Accept as is"}
+
+
+def _action(incident: IncidentRow) -> dict[str, Any] | None:
+    """The resolver's action stored on the incident (its suggestion, when it is waiting for a human)."""
+    if not incident.action:
+        return None
+    try:
+        value = json.loads(incident.action)
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
 
 
 def _report_lines(workspace: Path, ticket: str) -> list[str]:
@@ -44,6 +59,13 @@ def _report_lines(workspace: Path, ticket: str) -> list[str]:
         lines = [f"- plan: {plan}"]
     else:
         lines = [f"- plan: none ({plan} missing: never planned, so plan is the only stage that can run next)"]
+    rounds = review_rounds(workspace, ticket)
+    if rounds:
+        lines.append(
+            f"- review loop: {ticket} is built and its MR is open; reviewers commented {len(rounds)} time(s)"
+            f" (newest: {rounds[-1]}). A build run with args review=<k> is a fix pass for those comments"
+            " on the built code: its problems are Build problems, not plan problems."
+        )
     digest = latest_report(workspace, ticket)
     if digest is None:
         return lines
@@ -186,6 +208,8 @@ class IncidentService:
         re-plan, retry build or accept as is (close); otherwise the stage that went wrong."""
         if incident.trigger == SEND_BACK:
             return ["plan", "build", "close"]
+        if to_plan(_action(incident)):  # the resolver suggested sending it back to Plan
+            return ["plan", "build"]
         stage = self.retry_stage(incident)
         return [] if stage is None else [stage]
 
@@ -202,10 +226,18 @@ class IncidentService:
         stage = chosen if chosen is not None else next(iter(options), None)
         if project is None or stage is None or stage not in options:
             raise Conflict("no_stage_to_retry", f"no stage of {row.ticket} to retry")
-        self._board.set_status(
-            TicketRef(Path(project.workspace), project.name, row.ticket), RETRY_STATUS[stage]
-        )
-        self._repo.close(row.id, "resolved", json.dumps({"type": "retry", "stage": stage, "by": "human"}))
+        suggested = _action(row)
+        if (
+            stage == "plan"
+            and to_plan(suggested)
+            and self._applier.approve(ApplyContext(project, row), suggested)
+        ):
+            done: dict[str, Any] = {**(suggested or {}), "by": "human"}  # a replan's fix stays for Plan
+        else:
+            ref = TicketRef(Path(project.workspace), project.name, row.ticket)
+            self._board.set_status(ref, RETRY_STATUS[stage], f"You chose {_CHOICE[stage]} in the Inbox")
+            done = {"type": "retry", "stage": stage, "by": "human"}
+        self._repo.close(row.id, "resolved", json.dumps(done))
         return name
 
     def _record(self, project: Project, row: IncidentRow) -> None:
@@ -294,7 +326,7 @@ class IncidentService:
         lines = [
             f"# Incident {state.id} #{k}",
             f"- trigger: {trigger}",
-            f"- ticket status: {state.status}",
+            f"- ticket status: {state.status} (build tries: {state.build_tries})",
             f"- latest run: {_latest_line(latest)}",
         ]
         workspace = Path(project.workspace)

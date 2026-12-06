@@ -71,8 +71,10 @@ class TicketBoard:
         ready_ids = [] if match is None or match.group(1).strip() == "-" else match.group(1).split()
         return states, ready_ids
 
-    def _output(self, workspace: Path, project: str, args: list[str]) -> str:
-        env = {"FX_DB": str(self._fx_db), "FX_SCOPE": project}
+    def _output(
+        self, workspace: Path, project: str, args: list[str], extra: dict[str, str] | None = None
+    ) -> str:
+        env = {"FX_DB": str(self._fx_db), "FX_SCOPE": project, **(extra or {})}
         try:
             result = self._executor.run(["fx", *args], workspace, self._timeout_s, env=env)
         except ExecutorError as e:
@@ -100,8 +102,10 @@ class TicketBoard:
     def _fx(self, ref: TicketRef, args: list[str]) -> None:
         self._output(ref.workspace, ref.project, args)
 
-    def set_status(self, ref: TicketRef, status: str) -> None:
-        self._fx(ref, ["set", WORK, ref.ticket, f"status={status}"])
+    def set_status(self, ref: TicketRef, status: str, reason: str) -> None:
+        """Move the ticket; `reason` is kept in its history (why it moved, shown on the board)."""
+        extra = {"FX_MOVE_BY": "limo", "FX_MOVE_REASON": reason}
+        self._output(ref.workspace, ref.project, ["set", WORK, ref.ticket, f"status={status}"], extra)
 
     def retitle(self, ref: TicketRef, title: str) -> None:
         self._fx(ref, ["retitle", WORK, ref.ticket, title])

@@ -46,6 +46,7 @@ from limo.artifacts.repo import ArtifactBranchRepo
 from limo.artifacts.service import ArtifactReviews, ReviewStores
 from limo.artifacts.todos import ReviewTodoRepo
 from limo.audit.recorder import ContextAudit
+from limo.board.moves import MoveRepo
 from limo.board.service import BoardService
 from limo.budget.repo import BudgetRepo
 from limo.budget.service import BudgetService
@@ -308,6 +309,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
                     QueueRepo(settings.db_path),
                     MergeRequestRepo(settings.db_path),
                     IssueRepo(settings.db_path),
+                    MoveRepo(settings.db_path),
                 ),
             )
         )

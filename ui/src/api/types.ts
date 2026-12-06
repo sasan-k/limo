@@ -8,6 +8,7 @@ export type CostTotals = components["schemas"]["CostTotals"];
 export type RequirementCost = components["schemas"]["RequirementCost"];
 export type Board = components["schemas"]["Board"];
 export type BoardTicket = components["schemas"]["BoardTicket"];
+export type TicketMove = components["schemas"]["TicketMove"];
 export type TicketDetail = components["schemas"]["TicketDetail"];
 export type InboxItem = components["schemas"]["InboxItem"];
 export type RunnerSwitch = components["schemas"]["RunnerSwitch"];

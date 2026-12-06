@@ -95,7 +95,8 @@ class ShippingService:
         if next((s.status for s in states if s.id == ticket), None) != "review":
             raise Conflict("not_in_review", f"{ticket} is not in review (a fix may still be under way)")
         _write_review(workspace, ticket, [ReviewComment("limo", text, "")])
-        self._board.set_status(TicketRef(workspace, project.name, ticket), "planned")
+        reason = "Review feedback typed in Limo: a Build fix pass is due"
+        self._board.set_status(TicketRef(workspace, project.name, ticket), "planned", reason)
         self._mrs.set_needs_push(mr.id, True)
 
     def review_fix(self, project: Project, ticket: str) -> tuple[int, str] | None:
@@ -217,14 +218,16 @@ class ShippingService:
                 continue  # a fix pass is under way: its comments wait for the next check
             if status.state == "merged":
                 self._mrs.set_state(mr.id, "merged")
-                self._board.set_status(ref, "done")
+                self._board.set_status(ref, "done", f"MR !{mr.number} merged")
                 merged.append(mr.ticket)
                 continue
             new = new_since(status.change_requests, mr.last_review_id)
             if not new:
                 continue
             _write_review(workspace, mr.ticket, new)
-            self._board.set_status(ref, "planned")
+            authors = ", ".join(sorted({f"@{c.author}" for c in new if c.author})) or "a reviewer"
+            reason = f"New comments on MR !{mr.number} from {authors}: Build fixes them"
+            self._board.set_status(ref, "planned", reason)
             self._mrs.set_review(mr.id, new[-1].id, True)
             changes_requested.append(mr.ticket)
         return PollResult(merged=merged, changes_requested=changes_requested)

@@ -1355,6 +1355,7 @@ export interface components {
             plan_tries: number;
             mr?: components["schemas"]["TicketMr"] | null;
             issue?: components["schemas"]["TicketIssue"] | null;
+            moved?: components["schemas"]["TicketMove"] | null;
             /**
              * Part Of
              * @default
@@ -2137,6 +2138,11 @@ export interface components {
             plan: string | null;
             /** Runs */
             runs: components["schemas"]["Run"][];
+            /**
+             * Moves
+             * @default []
+             */
+            moves: components["schemas"]["TicketMove"][];
         };
         /**
          * TicketIssue
@@ -2147,6 +2153,24 @@ export interface components {
             number: number;
             /** Url */
             url: string;
+        };
+        /**
+         * TicketMove
+         * @description One status change of a ticket: who moved it (limo, an agent run, or fx by hand) and why.
+         */
+        TicketMove: {
+            /** At */
+            at: string;
+            /** From Status */
+            from_status: string;
+            /** To Status */
+            to_status: string;
+            /** By */
+            by: string;
+            /** Run Id */
+            run_id?: string | null;
+            /** Reason */
+            reason: string;
         };
         /**
          * TicketMr

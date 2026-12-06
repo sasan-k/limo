@@ -16,6 +16,7 @@ import type { DragEvent, ReactNode } from "react";
 import { TICKET_DRAG } from "@/api/board";
 
 import type { BoardTicket } from "@/api/types";
+import { MovedBack } from "@/components/TicketMoves";
 import { HUE_SOFT, HUE_TEXT, PAGE_HUE, requirementHue } from "@/lib/hues";
 import { statusLook, TONE_SURFACE, TONE_TEXT } from "@/lib/status";
 import { formatUsd } from "@/lib/format";
@@ -232,6 +233,7 @@ export function TicketCard(props: {
       <IdLine ticket={ticket} />
       {props.activity ? <ActivityLine activity={props.activity} /> : props.queued && <QueuedBadge />}
       <span className="line-clamp-2 text-sm font-medium">{ticket.title}</span>
+      <MovedBack ticket={ticket} />
       <RepoLine ticket={ticket} />
       <FootLine ticket={ticket} cost={props.cost} />
     </button>

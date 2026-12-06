@@ -349,7 +349,8 @@ class RunnerService:
         done = {s.id for s in states if s.status == "done"}
         for state in states:
             if state.status == "built" and not self._verify:
-                self._board.set_status(TicketRef(Path(project.workspace), project.name, state.id), "review")
+                ref = TicketRef(Path(project.workspace), project.name, state.id)
+                self._board.set_status(ref, "review", "Build finished; its MR opens for review")
                 state = replace(state, status="review")
             if state.status == "review" and self._shipping.needs_ship(project.id, state.id):
                 waiting = bool(set(state.depends_on) - done)

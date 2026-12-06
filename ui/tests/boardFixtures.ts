@@ -42,6 +42,7 @@ export function detail(): TicketDetail {
     ticket: board("planned").tickets[0]!,
     scenarios: [{ id: "SC-1", text: "@SC-1 @REQ-1\nScenario: Cart shows a total\n  Given a cart" }],
     plan: "# TKT-1\n\n## Steps\n1. add total()",
+    moves: [],
     runs: [
       {
         id: "run-1",

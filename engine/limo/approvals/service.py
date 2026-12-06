@@ -44,7 +44,9 @@ class ApprovalService:
         project = self._project(project_name)
         approval = self._decidable(project, ticket)
         self._board.set_status(
-            TicketRef(Path(project.workspace), project.name, ticket), approval.result_status
+            TicketRef(Path(project.workspace), project.name, ticket),
+            approval.result_status,
+            f"You approved its {approval.stage} in the Inbox",
         )
         self._repo.decide(approval.run_id, "approved", None)
         return approval
@@ -62,7 +64,9 @@ class ApprovalService:
             if row.ticket in skip:
                 continue
             ref = TicketRef(Path(project.workspace), project.name, row.ticket)
-            self._board.set_status(ref, STAGE_INPUT[row.stage])
+            self._board.set_status(
+                ref, STAGE_INPUT[row.stage], f"You rejected its {row.stage}: it runs again"
+            )
             self._repo.mark_rerun(row.run_id)
             return row
         return None

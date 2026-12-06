@@ -35,11 +35,17 @@ You unblock tickets. You never write code, tests, plans, scenarios or ADRs. The 
    saves it as `work/reports/TKT-n-resolve-<k>.md`. The runner reads only its last ```json block:
    one JSON object with `type` and the action's fields, exactly as in the template's Action section.
 
-## Actions (exactly one)
+## Actions (exactly one; every action also takes `why`: one line a human reads in the ticket's history)
 - `retry` — `stage`: the stage to rerun. Never twice for the same error text.
 - `answer` — `question`: Q-n, `answer`: one line, `source`: evidence. Runner writes it to questions.md and unblocks.
 - `edit-ticket` — `title`: new one-line title, `source`: evidence. Runner updates map.yaml + issue, then re-plans.
 - `replan` — `fix`: the exact plan correction (≤ 3 lines), `source`: evidence. Runner sends the ticket to Plan with this note; at most once per ticket on your own judgment; a replan a human asks for is always allowed.
+
+A ticket whose build already ran (`build tries:` > 0 on the status line) never goes back to Plan on your judgment
+alone: `replan`, `edit-ticket` and `retry` `plan` become a suggestion a human approves in the Inbox (Re-plan or
+Retry build).
+Re-planning costs a new plan and a full build, so suggest it only when the plan itself is wrong; a build that
+stopped on its own mistake (a failing test it wrote, a typo, a missed file the plan names) is `retry` `build`.
 - `escalate` — `summary`: what is stuck and why (≤ 3 lines), `ask`: the one question a human must answer.
 
 ## Rules
@@ -59,4 +65,7 @@ You unblock tickets. You never write code, tests, plans, scenarios or ADRs. The 
   absence is not evidence against a human reply that says it exists; take the reply.
 - An open question already marked `[answered]` in questions.md while the ticket is still blocked → `retry` the
   stage that raised it (`raised by:`).
+- The bundle has a `review loop:` line → the ticket is built and its MR is open. A failed or stopped fix pass
+  (`args review=<k>`) is a Build problem: `retry` `build` (it runs the fix pass again) or `escalate`; never
+  `replan`, `edit-ticket` or `retry` `plan` (the reviewers asked for code changes, not a new plan).
 - Keep the report under 30 lines; quote ≤ 5 lines per evidence item.

@@ -32,7 +32,12 @@ def latest_report(workspace: Path, ticket: str) -> ReportDigest | None:
     folder = reports_dir(workspace)
     if not folder.is_dir():
         return None
-    reports = [p for p in folder.glob(f"{ticket}-*.md") if "-resolve-" not in p.name]
+    rounds = set(review_rounds(workspace, ticket))
+    reports = [
+        p
+        for p in folder.glob(f"{ticket}-*.md")
+        if "-resolve-" not in p.name and str(p.relative_to(workspace)) not in rounds
+    ]
     if not reports:
         return None
     path = max(reports, key=lambda p: p.stat().st_mtime)
@@ -44,6 +49,18 @@ def latest_report(workspace: Path, ticket: str) -> ReportDigest | None:
             parts.append(f"{name}: " + "; ".join(lines))
     rel = str(path.relative_to(workspace))
     return ReportDigest(rel, " · ".join(part for part in parts if part))
+
+
+def review_rounds(workspace: Path, ticket: str) -> list[str]:
+    """The ticket's MR review comment files (`TKT-n-review-<k>.md`, oldest first), workspace-relative."""
+    folder = reports_dir(workspace)
+    found = [
+        (int(m.group(1)), p) for p in folder.glob(f"{ticket}-review-*.md") if (m := _ROUND.search(p.name))
+    ]
+    return [str(p.relative_to(workspace)) for _, p in sorted(found)]
+
+
+_ROUND = re.compile(r"-review-(\d+)\.md$")
 
 
 _ASKS = {

@@ -1,6 +1,6 @@
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
 
@@ -22,6 +22,21 @@ QUESTION_ID = re.compile(r"^Q-\d+$")
 class ApplyContext:
     project: Project
     incident: IncidentRow
+    approved: bool = False  # a human approved the resolver's suggestion in the Inbox
+
+
+def to_plan(action: dict[str, Any] | None) -> bool:
+    """The action sends the ticket back to Plan (status todo): a re-plan, a retitle, or a retry of plan."""
+    if action is None:
+        return False
+    kind = action.get("type")
+    return kind in ("replan", "edit-ticket") or (kind == "retry" and action.get("stage") == "plan")
+
+
+def _why(action: dict[str, Any]) -> str:
+    """The resolver's one-line reason (`why`, else its `source`), for the ticket's history."""
+    text = str(action.get("why") or action.get("source") or "").strip()
+    return text.splitlines()[0][:200] if text else ""
 
 
 def _line(value: Any, limit: int) -> bool:
@@ -47,6 +62,9 @@ class ActionApplier:
     ) -> Literal["resolved", "needs_human"]:
         """`failure`: what went wrong when the resolver run itself failed (its error and the stage run's)."""
         try:
+            if self._needs_approval(ctx, action):
+                self._suggest(ctx, action)
+                return "needs_human"
             if self._handle(ctx, action):
                 return "resolved"
             if action is not None and action.get("type") == "escalate":
@@ -65,6 +83,41 @@ class ActionApplier:
             return "needs_human"
         except HostError as e:
             raise ExternalError("host_error", "repo host call failed") from e
+
+    def _needs_approval(self, ctx: ApplyContext, action: dict[str, Any] | None) -> bool:
+        """A ticket whose build already ran goes back to Plan only when a human says so: re-planning it
+        throws away built code and costs a new plan and build, so the resolver's call is a suggestion."""
+        if ctx.approved or ctx.incident.human_input or not to_plan(action):
+            return False
+        states, _ = self._board.read(Path(ctx.project.workspace), ctx.project.name)
+        return any(s.id == ctx.incident.ticket and s.build_tries > 0 for s in states)
+
+    def _suggest(self, ctx: ApplyContext, action: dict[str, Any] | None) -> None:
+        ticket = ctx.incident.ticket
+        act = action or {}
+        if act.get("type") == "replan":
+            what = f"re-plan it with this fix: {str(act.get('fix', '')).strip()}"
+        elif act.get("type") == "edit-ticket":
+            what = f'retitle it to "{act.get("title", "")}" and re-plan it'
+        else:
+            what = "re-plan it"
+        why = _why(act)
+        summary = (
+            f"The resolver suggests to {what}."
+            + (f" Why: {why}." if why else "")
+            + f" {ticket} is already built, so Limo did not send it back to Plan on its own."
+        )
+        self.escalate(ctx, summary, f"Re-plan {ticket} as suggested, or retry its build?")
+
+    def approve(self, ctx: ApplyContext, action: dict[str, Any] | None) -> bool:
+        """Apply a suggestion a human approved (Re-plan in the Inbox); False if it cannot be applied."""
+        try:
+            return self._handle(replace(ctx, approved=True), action)
+        except HostError as e:
+            raise ExternalError("host_error", "repo host call failed") from e
+
+    def _who(self, ctx: ApplyContext) -> str:
+        return "You approved the resolver's suggestion" if ctx.approved else "Resolver"
 
     def _handle(self, ctx: ApplyContext, action: dict[str, Any] | None) -> bool:
         if action is None:
@@ -89,7 +142,9 @@ class ActionApplier:
         stage = action.get("stage")
         if not isinstance(stage, str) or stage not in RETRY_STATUS:
             return False
-        self._board.set_status(self._ref(ctx), RETRY_STATUS[stage])
+        why = _why(action)
+        reason = f"{self._who(ctx)}: retry {stage}" + (f" ({why})" if why else "")
+        self._board.set_status(self._ref(ctx), RETRY_STATUS[stage], reason)
         return True
 
     def _answer(self, ctx: ApplyContext, action: dict[str, Any]) -> bool:
@@ -104,7 +159,8 @@ class ActionApplier:
         # the stage that asked stopped the ticket as blocked: back to todo so plan runs again with the answer
         states, _ = self._board.read(workspace, ctx.project.name)
         if any(s.id == ctx.incident.ticket and s.status == "blocked" for s in states):
-            self._board.set_status(self._ref(ctx), "todo")
+            reason = f"{self._who(ctx)}: answered {question} ({answer}); Plan runs again with it"
+            self._board.set_status(self._ref(ctx), "todo", reason)
         return True
 
     def _edit_ticket(self, ctx: ApplyContext, action: dict[str, Any]) -> bool:
@@ -121,13 +177,14 @@ class ActionApplier:
             self._host.set_issue_title(
                 self._host_project(ctx), issue.number, f"{ctx.incident.ticket}: {title}"
             )
-        self._board.set_status(ref, "todo")
+        self._board.set_status(ref, "todo", f'{self._who(ctx)}: retitled to "{title}"; Plan runs again')
         return True
 
     def _replan(self, ctx: ApplyContext, action: dict[str, Any]) -> bool:
         fix = action.get("fix")
         # once per ticket on the resolver's own judgment; a replan a human asked for is always allowed
-        if not _lines(fix, 500, 3) or (self._has_replan(ctx) and not ctx.incident.human_input):
+        human = ctx.incident.human_input or ctx.approved
+        if not _lines(fix, 500, 3) or (self._has_replan(ctx) and not human):
             return False
         report = (
             reports_dir(Path(ctx.project.workspace)) / f"{ctx.incident.ticket}-replan-{ctx.incident.k}.md"
@@ -135,7 +192,8 @@ class ActionApplier:
         report.parent.mkdir(parents=True, exist_ok=True)
         report.write_text(f"{fix}\n")
         self._repo.set_note_pending(ctx.incident.id, True)
-        self._board.set_status(self._ref(ctx), "todo")
+        first = str(fix).strip().splitlines()[0]
+        self._board.set_status(self._ref(ctx), "todo", f"{self._who(ctx)}: re-plan ({first})")
         return True
 
     def _has_replan(self, ctx: ApplyContext) -> bool:

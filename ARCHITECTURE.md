@@ -25,7 +25,8 @@ flowchart LR
     S4 -->|spec failure<br/>blocked| R
     S4 -->|blocked, resolver tried 2×<br/>since last plan revision / reply:<br/>inbox with report digest| H2
     R{{Resolver<br/>high model}}
-    R -->|high confidence:<br/>retry / answer Q / edit ticket| S2
+    R -->|high confidence:<br/>retry / answer Q / edit ticket<br/>ticket not built yet| S2
+    R -->|re-plan of a built ticket:<br/>suggestion, Inbox<br/>Re-plan / Retry build| H2
     R -.->|gitlab-query| GL[(GitLab<br/>issue + MR per ticket)]
     R -->|not confident:<br/>Inbox escalation| H2([Human])
     H2 -.->|Continue / Retry stage<br/>in the Inbox| R
@@ -130,7 +131,7 @@ flowchart LR
             FX[fx<br/>checks · status flips]
             RH[RepoHost<br/>GitLab · GitHub<br/>GitLab: glab api (glab's login) or REST + GITLAB_TOKEN<br/>server from the repo's git URL]
             ADM[ProjectAdmin<br/>repos: add · remove · Test before add<br/>per repo: connection check · sync · default branch<br/>remove project · 409 project_busy while a run is active]
-            LOG[(Event log<br/>runs · tokens · incidents)]
+            LOG[(Event log<br/>runs · tokens · incidents<br/>ticket moves: who + why)]
         end
     end
     UI <-->|REST + SSE| RUN

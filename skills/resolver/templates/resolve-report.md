@@ -17,9 +17,10 @@ confidence: <high | low>
 ## Action
 <!-- Exactly one JSON object. The runner validates it against the allowlist and applies it. -->
 ```json
-{"type": "retry", "stage": "<plan|build|verify|close>"}
+{"type": "retry", "stage": "<plan|build|verify|close>", "why": "<one line>"}
 ```
-<!-- or {"type": "answer", "question": "Q-<n>", "answer": "<one line>", "source": "<evidence>"}
+<!-- every action takes "why": one line a human reads in the ticket's history
+     or {"type": "answer", "question": "Q-<n>", "answer": "<one line>", "source": "<evidence>"}
      or {"type": "edit-ticket", "title": "<one line>", "source": "<evidence>"}
      or {"type": "replan", "fix": "<exact plan correction, ≤ 3 lines>", "source": "<evidence>"}
      or {"type": "escalate", "summary": "<≤ 3 lines>", "ask": "<one question for a human>"} -->

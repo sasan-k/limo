@@ -6,6 +6,7 @@ from pathlib import Path
 from limo.agents.plan_context import BATCH
 from limo.agents.service import RunService
 from limo.board.models import BatchPlan, Board, BoardTicket, ScenarioText, TicketDetail, TicketIssue, TicketMr
+from limo.board.moves import MoveRepo
 from limo.common.constants import TICKET_STATUSES
 from limo.common.errors import Conflict, NotFound
 from limo.hosts.issue_repo import IssueRepo, IssueRow
@@ -50,11 +51,12 @@ class BoardService:
         projects: ProjectRepo,
         tickets: TicketBoard,
         runs: RunService,
-        queues: tuple[QueueRepo, MergeRequestRepo, IssueRepo],
+        queues: tuple[QueueRepo, MergeRequestRepo, IssueRepo, MoveRepo],
     ) -> None:
         self._projects = projects
         self._mrs = queues[1]
         self._issues = queues[2]
+        self._moves = queues[3]
         self._tickets = tickets
         self._runs = runs
         self._queue = queues[0]
@@ -117,6 +119,7 @@ class BoardService:
             scenarios=[ScenarioText(id=sc, text=blocks[sc]) for sc in ticket.scenarios if sc in blocks],
             plan=plan.read_text() if plan.is_file() else None,
             runs=self._runs.runs_for_ticket(project.id, ticket.id),
+            moves=self._moves.for_ticket(project.name, ticket.id),
         )
 
     def _project(self, name: str) -> Project:
@@ -129,6 +132,7 @@ class BoardService:
         rows = json.loads(self._tickets.board_json(Path(project.workspace), project.name))
         mrs = self._mrs.latest_by_ticket(project.id)
         issues = self._issues.for_project(project.id)
+        moves = self._moves.latest_by_ticket(project.name)
         kind = "MR" if project.host == "gitlab" else "PR"
         workspace = Path(project.workspace)
         return [
@@ -136,6 +140,7 @@ class BoardService:
                 **row,
                 mr=_mr(mrs.get(row["id"]), kind),
                 issue=_issue(issues.get(row["id"])),
+                moved=moves.get(row["id"]),
                 repo=planned_repo(workspace, row["id"]),
             )
             for row in rows

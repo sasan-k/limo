@@ -21,6 +21,17 @@ class TicketIssue(BaseModel):
     url: str
 
 
+class TicketMove(BaseModel):
+    """One status change of a ticket: who moved it (limo, an agent run, or fx by hand) and why."""
+
+    at: str
+    from_status: str
+    to_status: str
+    by: str
+    run_id: str | None = None
+    reason: str
+
+
 REQUIREMENT_PATTERN = r"^[A-Za-z0-9._-]+$"
 REQUIREMENT_MAX_LENGTH = 100
 TEXT_MAX_LENGTH = 200
@@ -38,6 +49,7 @@ class BoardTicket(BaseModel):
     plan_tries: int
     mr: TicketMr | None = None
     issue: TicketIssue | None = None
+    moved: TicketMove | None = None  # its latest status change (why it is in this column)
     part_of: str = ""  # the ticket this one is a part of (Plan split it across repos); "" for none
     repo: str | None = None  # the repo its plan names; None before a plan or without that line
 
@@ -73,3 +85,4 @@ class TicketDetail(BaseModel):
     scenarios: list[ScenarioText]
     plan: str | None
     runs: list[Run]
+    moves: list[TicketMove] = []  # its status history, newest first
