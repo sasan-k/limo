@@ -1,5 +1,6 @@
 import {
   ClipboardCheck,
+  ListTodo,
   Archive,
   Ban,
   Circle,
@@ -121,6 +122,7 @@ export const STATUS = {
     escalation: look("danger", Hand),
     budget: look("warning", Wallet),
     approval: look("info", ClipboardCheck),
+    todo: look("warning", ListTodo),
   } satisfies Record<InboxItem["kind"], Look>,
   adr: {
     proposed: look("info", CircleDashed),

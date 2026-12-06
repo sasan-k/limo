@@ -8,7 +8,7 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 
-from limo.agents.architecture_context import run_mode, run_repo, run_upto
+from limo.agents.architecture_context import REVISE_SCOPE, run_mode, run_repo, run_upto
 from limo.agents.models import NOTE_LIMIT, Run, RunIn
 from limo.agents.service import RunService
 from limo.architecture.models import (
@@ -20,6 +20,7 @@ from limo.architecture.models import (
     ContextGroup,
     ContextVersion,
 )
+from limo.artifacts.answer import describe, parse_answer
 from limo.artifacts.models import ReviewNote, review_of
 from limo.artifacts.repo import ArtifactBranch, ArtifactBranchRepo
 from limo.artifacts.service import ArtifactReviews
@@ -191,7 +192,7 @@ class ArchitectureService:
             mode = run_mode(run.args)
             message = "architecture: review fixes" if mode == "revise" else f"architecture: {mode}"
             try:
-                changed = self._git.commit_dir(path, CONTEXT, message)
+                changed = self._commit(path, mode, message)
             except GitError as e:
                 return f"commit failed: {e}"
             finally:
@@ -201,14 +202,27 @@ class ArchitectureService:
                 self._answer(found, record, run, changed and error is None)
             return error
 
+    def _commit(self, path: Path, mode: str, message: str) -> bool:
+        """init/refresh: context/ only; revise: also ADRs and agent docs a review asked for, never code."""
+        if mode != "revise":
+            return self._git.commit_dir(path, CONTEXT, message)
+        files = [f for f in self._git.changed_files(path) if REVISE_SCOPE.can_write(f)]
+        return self._git.commit_files(path, files, message)
+
     def _answer(self, repo: Repo, record: ArtifactBranch, run: Run, pushed: bool) -> None:
-        """A revise run's feedback is handled: its comments stop showing; the MR gets the run's answer."""
+        """A revise run's feedback is handled: its comments stop showing; the MR gets the run's answer and its
+        settings; what only the human can do goes to the page and the Inbox, never to the reviewer."""
         upto = run_upto(run.args)
         authors = self._reviews.authors_upto(repo, record, upto)
         if upto is not None:
             self._reviews.handled(record, upto)
-        head = f"Pushed review fixes to `{record.branch}`." if pushed else "No context/ change was pushed."
-        answer = (run.output or "").strip()[:REPLY_LIMIT]
+        parsed = parse_answer(run.output or "")
+        todos = list(parsed.needs_you)
+        if parsed.changes is not None and (refused := self._reviews.update_mr(repo, record, parsed.changes)):
+            todos.append(f"Set on the MR by hand ({refused}): {describe(parsed.changes)}")
+        self._reviews.leave_todos(record, todos)
+        head = f"Pushed review fixes to `{record.branch}`." if pushed else "No change was pushed."
+        answer = parsed.reply[:REPLY_LIMIT]
         asked = self._reviews.ask_review(repo, record, authors)
         mentions = " ".join(f"@{u}" for u in asked)
         ask = f"{mentions} please review again and approve." if asked else "Please review again and approve."
@@ -243,6 +257,7 @@ class ArchitectureService:
             blocked = self._blocked(project, found)
             unpushed = 0 if record is None else self._unpushed(project, found, record)
             comments = [] if record is None else self._reviews.feedback(found, record)
+            todos = [] if record is None else self._reviews.todos(record)
         mine = repo if project.name != project_name else None
         recent = self._runs.runs_for_agent(project.id, "architecture", RUNS_SHOWN * 4)
         runs = [
@@ -258,6 +273,7 @@ class ArchitectureService:
             unpushed=unpushed,
             review=review_of(record),
             feedback=[ReviewNote(id=c.id, body=c.body) for c in comments],
+            todos=[ReviewNote(id=t.id, body=t.body) for t in todos],
         )
 
     def file(self, project_name: str, path: str, repo: str | None = None) -> ContextDoc:

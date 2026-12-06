@@ -3,12 +3,18 @@
 import logging
 
 from limo.artifacts.repo import ArtifactBranch, ArtifactBranchRepo
-from limo.common.errors import Conflict, ExternalError
-from limo.hosts.ports import LIMO_MARK, HostError, HostProject, RepoHost, ReviewComment, new_since
+from limo.artifacts.todos import ReviewTodo, ReviewTodoRepo, TodoSubject
+from limo.common.errors import Conflict, ExternalError, NotFound
+from limo.hosts.ports import LIMO_MARK, HostError, HostProject, MrChanges, RepoHost, ReviewComment, new_since
+from limo.inbox.models import InboxItem
 from limo.projects.models import Project, Repo
 from limo.projects.ticket_repos import ProjectRepos
 
 log = logging.getLogger(__name__)
+
+
+def _subject(record: ArtifactBranch) -> TodoSubject:
+    return TodoSubject(record.project_id, record.repo, record.subject)
 
 
 def _host_project(repo: Repo) -> HostProject:
@@ -16,10 +22,13 @@ def _host_project(repo: Repo) -> HostProject:
 
 
 class ArtifactReviews:
-    def __init__(self, branches: ArtifactBranchRepo, host: RepoHost, repos: ProjectRepos) -> None:
+    def __init__(
+        self, branches: ArtifactBranchRepo, host: RepoHost, repos: ProjectRepos, todos: ReviewTodoRepo
+    ) -> None:
         self._branches = branches
         self._host = host
         self._repos = repos
+        self._todos = todos
 
     def refresh(self, repo: Repo, record: ArtifactBranch) -> ArtifactBranch:
         """The record with its MR's state as the host has it now (merged or closed end the review)."""
@@ -83,6 +92,48 @@ class ArtifactReviews:
         except HostError as e:
             log.warning("MR %s of %s: review not requested: %s", record.mr_number, record.branch, e)
             return []
+
+    def update_mr(self, repo: Repo, record: ArtifactBranch, changes: MrChanges) -> str | None:
+        """Set the MR settings a feedback run asked for; the host's refusal, if any."""
+        if record.mr_number is None:
+            return "the MR is not open yet"
+        try:
+            self._host.update_merge_request(_host_project(repo), record.mr_number, changes)
+        except HostError as e:
+            log.warning("MR %s of %s: settings not changed: %s", record.mr_number, record.branch, e)
+            return str(e)
+        return None
+
+    def leave_todos(self, record: ArtifactBranch, bodies: list[str]) -> None:
+        """What only the human can do: on the page and in the Inbox until marked done."""
+        if bodies:
+            self._todos.add(_subject(record), bodies, record.mr_url)
+
+    def todos(self, record: ArtifactBranch) -> list[ReviewTodo]:
+        return self._todos.open_for(_subject(record))
+
+    def todo_items(self) -> list[InboxItem]:
+        return [
+            InboxItem(
+                id=t.id,
+                project=t.project,
+                repo=t.repo,
+                subject=t.subject,
+                kind="todo",
+                reason=t.body,
+                created_at=t.created_at,
+                link=t.link,
+            )
+            for t in self._todos.open_all()
+        ]
+
+    def is_todo(self, todo_id: str) -> bool:
+        return self._todos.is_open(todo_id)
+
+    def done(self, todo_id: str) -> None:
+        if not self._todos.is_open(todo_id):
+            raise NotFound("todo_not_found", f"to-do {todo_id} not found or already done")
+        self._todos.done(todo_id)
 
     def handled(self, record: ArtifactBranch, comment_id: str) -> None:
         self._branches.set_last_comment(record.id, comment_id)

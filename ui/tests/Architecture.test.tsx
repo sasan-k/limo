@@ -14,6 +14,7 @@ function overview(overrides: Partial<ArchitectureOverview> = {}): ArchitectureOv
     base: "main",
     review: null,
     feedback: [],
+    todos: [],
     files: [
       { path: "context/INDEX.md", group: "snapshot", status: null },
       { path: "context/code-rules.md", group: "rules", status: null },
@@ -234,4 +235,19 @@ test("No review feedback panel before the branch is pushed", async () => {
   serveApi(routes(overview({ review: { ...REVIEW, pushed: false } })));
   await openArchitecture();
   expect(screen.queryByRole("region", { name: "review feedback" })).not.toBeInTheDocument();
+});
+
+test("Needs you lists what a feedback run left for the human; Done clears it", async () => {
+  const r = routes(
+    overview({ branch: REVIEW.branch, review: REVIEW, todos: [{ id: "t1", body: "Decide the Keto docs" }] }),
+  );
+  r.current["POST /api/inbox/t1/continue"] = { status: 200, body: { run: null, reason: "done" } };
+  const calls = serveApi(r);
+  await openArchitecture();
+  const panel = within(screen.getByRole("region", { name: "needs you" }));
+  expect(panel.getByText("Decide the Keto docs")).toBeInTheDocument();
+  r.current[BASE] = overview({ branch: REVIEW.branch, review: REVIEW });
+  fireEvent.click(panel.getByRole("button", { name: "Done" }));
+  await waitFor(() => expect(calls.some((c) => c.path === "/api/inbox/t1/continue")).toBe(true));
+  await waitFor(() => expect(screen.queryByRole("region", { name: "needs you" })).not.toBeInTheDocument());
 });

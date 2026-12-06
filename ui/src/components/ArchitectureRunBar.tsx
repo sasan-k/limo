@@ -8,6 +8,7 @@ import type { ArchitectureOverview } from "@/api/types";
 import { Notice } from "@/components/Notice";
 import { ReviewBar } from "@/components/ReviewBar";
 import { type ArchitectureRunBody, ReviewFeedback } from "@/components/ReviewFeedback";
+import { ReviewTodos } from "@/components/ReviewTodos";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 
@@ -134,6 +135,7 @@ export function ArchitectureRunBar(props: { project: string; overview: Architect
         <StackForm actions={actions} onDone={() => setAskStack(false)} />
       )}
       <Blockers overview={props.overview} actions={actions} />
+      <ReviewTodos todos={props.overview.todos ?? []} />
       <ReviewFeedback overview={props.overview} revise={actions.run} />
     </div>
   );

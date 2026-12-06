@@ -1182,6 +1182,11 @@ export interface components {
              * @default []
              */
             feedback: components["schemas"]["ReviewNote"][];
+            /**
+             * Todos
+             * @default []
+             */
+            todos: components["schemas"]["ReviewNote"][];
         };
         /** ArchitectureRunIn */
         ArchitectureRunIn: {
@@ -1465,7 +1470,8 @@ export interface components {
         };
         /**
          * InboxItem
-         * @description Something waiting for a human: a budget hold, a resolver escalation, or an open spec question.
+         * @description Something waiting for a human: a budget hold, a resolver escalation, an open spec question, a ticket
+         *     awaiting approval, or a review to-do (what an architecture feedback run could not do itself).
          */
         InboxItem: {
             /** Id */
@@ -1482,7 +1488,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "budget" | "escalation" | "question" | "approval";
+            kind: "budget" | "escalation" | "question" | "approval" | "todo";
             /** Reason */
             reason: string;
             /** Detail */
@@ -1495,6 +1501,10 @@ export interface components {
             stage?: ("plan" | "build" | "verify" | "close") | null;
             /** Run Id */
             run_id?: string | null;
+            /** Repo */
+            repo?: string | null;
+            /** Subject */
+            subject?: string | null;
         };
         /** Incident */
         Incident: {
@@ -1978,7 +1988,7 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "started" | "run_active" | "no_ready_ticket" | "requirement_unmerged" | "ticket_limit" | "shipped" | "resolving" | "resolved" | "needs_human" | "answered";
+            reason: "started" | "run_active" | "no_ready_ticket" | "requirement_unmerged" | "ticket_limit" | "shipped" | "resolving" | "resolved" | "needs_human" | "answered" | "done";
         };
         /** SyncResult */
         SyncResult: {

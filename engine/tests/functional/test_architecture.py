@@ -349,6 +349,70 @@ def test_typed_feedback_alone_still_asks_for_review_and_approval(
     assert _run_revise(client, "Is INDEX.md complete?")["status"] == "succeeded"
     reply = host.mrs[1].notes[-1].body
     assert reply.endswith(
-        "No context/ change was pushed.\n\n- page: nothing to change\n\nPlease review again and approve."
+        "No change was pushed.\n\n- page: nothing to change\n\nPlease review again and approve."
     )
     assert ("request_review", "") not in host.calls
+
+
+def test_feedback_run_fixes_adrs_and_agent_docs_and_leaves_only_the_rest_to_the_human(
+    client: TestClient, llm: FakeLlm, host: FakeHost, tmp_path: Path
+) -> None:
+    """A revise run reads and fixes this MR's ADRs and the repo's agent docs (never code); its `## MR
+    changes` are set on the MR; its `## Needs you` items go to the page and the Inbox, not to the reviewer,
+    until marked done."""
+    _open_reviewed_branch(client, llm, tmp_path)
+    host.comment(1, "ADR-1 says Go; AGENTS.md still says 40 lines; add a description and type::docs")
+    llm.script = [
+        tool_use("read_file", {"path": "context/adr/ADR-1.md"}, "tu_1"),
+        _write("context/adr/ADR-1.md", "# ADR-1: Python engine\nstatus: accepted\nports: service\n", "tu_2"),
+        _write("AGENTS.md", "# Agents\nRead context/INDEX.md first.\n", "tu_3"),
+        _write("src/cart.py", "hacked\n", "tu_4"),
+        final(
+            "- MR comment n1: ADR-1 and AGENTS.md fixed\n\n"
+            "## MR changes\nlabels: type::docs\nassignee: me\ndescription:\nContext snapshot.\n\nRefs #12\n\n"
+            "## Needs you\n- Decide whether the Keto docs stay"
+        ),
+    ]
+    assert _run_revise(client, "")["status"] == "succeeded"
+    results = str(llm.requests[-1].messages)
+    assert "read not allowed" not in results
+    assert "write not allowed: src/cart.py" in results
+    assert _origin_log(tmp_path, "AGENTS.md", BRANCH) == ["architecture: review fixes"]
+    assert _origin_log(tmp_path, "context/adr", BRANCH)[0] == "architecture: review fixes"
+    assert _origin_log(tmp_path, "src", BRANCH) == ["init"]
+    mr = host.mrs[1]
+    assert (mr.labels, mr.assignee, mr.description) == (
+        ["type::docs"],
+        "dev",
+        "Context snapshot.\n\nRefs #12",
+    )
+    reply = mr.notes[-1].body
+    assert "ADR-1 and AGENTS.md fixed" in reply
+    assert "Keto" not in reply and "MR changes" not in reply
+    todos = client.get(BASE).json()["todos"]
+    assert [t["body"] for t in todos] == ["Decide whether the Keto docs stay"]
+    item = next(i for i in client.get("/api/inbox").json() if i["kind"] == "todo")
+    assert (item["reason"], item["repo"], item["subject"], item["link"]) == (
+        "Decide whether the Keto docs stay",
+        "shop",
+        "architecture",
+        mr_url(client),
+    )
+    assert client.post(f"/api/inbox/{item['id']}/continue", json={}).json()["reason"] == "done"
+    assert client.get(BASE).json()["todos"] == []
+    assert all(i["kind"] != "todo" for i in client.get("/api/inbox").json())
+
+
+def test_mr_settings_the_host_refuses_become_a_todo(
+    client: TestClient, llm: FakeLlm, host: FakeHost, tmp_path: Path
+) -> None:
+    _open_reviewed_branch(client, llm, tmp_path)
+    host.fail_next.add("update_merge_request")
+    llm.script = [final("- page: labels asked\n\n## MR changes\nlabels: type::docs")]
+    assert _run_revise(client, "add type::docs")["status"] == "succeeded"
+    todos = client.get(BASE).json()["todos"]
+    assert [t["body"] for t in todos] == ["Set on the MR by hand (fake failure): labels type::docs"]
+
+
+def mr_url(client: TestClient) -> str:
+    return str(client.get(BASE).json()["review"]["mr_url"])

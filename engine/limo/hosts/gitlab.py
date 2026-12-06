@@ -1,13 +1,15 @@
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import quote
 
 from limo.hosts.http import HttpHost
 from limo.hosts.ports import (
     LIMO_MARK,
+    HostError,
     HostProject,
     IssueComment,
     IssueRef,
     MergeRequestRef,
+    MrChanges,
     MrStatus,
     RepoPermissions,
     ReviewComment,
@@ -88,6 +90,24 @@ class GitLabHost(HttpHost):
             for note in notes
             if not note["system"] and not note["body"].startswith(LIMO_MARK)
         ]
+
+    def update_merge_request(self, project: HostProject, number: int, changes: MrChanges) -> None:
+        body: dict[str, Any] = {}
+        if changes.description is not None:
+            body["description"] = changes.description
+        if changes.labels:
+            body["add_labels"] = ",".join(changes.labels)
+        if changes.assignee:
+            body["assignee_id"] = self._user_id(project, changes.assignee)
+        if body:
+            self._request("PUT", f"{self._project(project)}/merge_requests/{number}", body)
+
+    def _user_id(self, project: HostProject, login: str) -> int:
+        name = self._me(self._api(project)) if login == "me" else login.removeprefix("@")
+        found = self._request("GET", f"{self._api(project)}/users?username={quote(name, safe='')}")
+        if not found:
+            raise HostError(f"gitlab user {name} not found")
+        return int(found[0]["id"])
 
     def request_review(self, project: HostProject, number: int, users: list[str]) -> list[str]:
         """Add them to the MR's reviewers (kept: the ones already there); the @mention in Limo's reply is

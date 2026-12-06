@@ -13,6 +13,7 @@ from limo.hosts.ports import (
     HostProject,
     IssueComment,
     MergeRequestRef,
+    MrChanges,
     MrStatus,
     RepoPermissions,
     ReviewComment,
@@ -474,3 +475,35 @@ def test_github_request_review_re_requests_the_commenters(respx_mock):
 
     assert asked == ["ann", "rev"]
     assert body_of(post) == {"reviewers": ["ann", "rev"]}
+
+
+def test_gitlab_update_merge_request_sets_description_labels_and_assignee(respx_mock):
+    respx_mock.get(f"{GL}/user").mock(return_value=httpx.Response(200, json=fx("gitlab", "user")))
+    respx_mock.get(f"{GL}/users?username=limo-bot").mock(return_value=httpx.Response(200, json=[{"id": 4}]))
+    put = respx_mock.put(f"{GL_PROJECT}/merge_requests/7").mock(return_value=httpx.Response(200, json={}))
+    changes = MrChanges(
+        description="Snapshot\n\nRefs #12", labels=("type::docs", "area::authz"), assignee="me"
+    )
+
+    make_host("gitlab").update_merge_request(project_for("gitlab"), 7, changes)
+
+    assert body_of(put) == {
+        "description": "Snapshot\n\nRefs #12",
+        "add_labels": "type::docs,area::authz",
+        "assignee_id": 4,
+    }
+
+
+def test_github_update_merge_request_sets_body_labels_and_assignee(respx_mock):
+    patch = respx_mock.patch(f"{GH_REPO}/pulls/7").mock(return_value=httpx.Response(200, json={}))
+    labels = respx_mock.post(f"{GH_REPO}/issues/7/labels").mock(return_value=httpx.Response(200, json=[]))
+    assignees = respx_mock.post(f"{GH_REPO}/issues/7/assignees").mock(
+        return_value=httpx.Response(201, json={})
+    )
+    changes = MrChanges(description="Snapshot", labels=("docs",), assignee="@ann")
+
+    make_host("github").update_merge_request(project_for("github"), 7, changes)
+
+    assert body_of(patch) == {"body": "Snapshot"}
+    assert body_of(labels) == {"labels": ["docs"]}
+    assert body_of(assignees) == {"assignees": ["ann"]}

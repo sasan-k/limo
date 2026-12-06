@@ -81,12 +81,14 @@ class AccessScope:
     read: tuple[str, ...] | None  # None: the whole workspace
     write: tuple[str, ...]
     commands: tuple[str, ...] | None  # None: any command
+    write_suffixes: tuple[str, ...] = ()  # files anywhere with these endings are writable too (`.md`)
+    read_adrs: bool = False  # the ADR records (hidden from every agent but one fixing its own)
 
     def can_read(self, rel: str) -> bool:
         return self.read is None or _under(rel, self.read)
 
     def can_write(self, rel: str) -> bool:
-        return _under(rel, self.write)
+        return _under(rel, self.write) or (bool(self.write_suffixes) and rel.endswith(self.write_suffixes))
 
     def can_run(self, command: str) -> bool:
         return self.commands is None or command in self.commands
@@ -119,8 +121,8 @@ class ToolOutcome:
     target: str
 
 
-def _never_read(rel: str) -> ToolOutcome | None:
-    if _under(rel, NEVER_READ):
+def _never_read(ctx: ToolContext, rel: str) -> ToolOutcome | None:
+    if _under(rel, NEVER_READ) and not (ctx.scope is not None and ctx.scope.read_adrs):
         return ToolOutcome(f"read not allowed: {rel} (ADRs are records for humans)", "rejected", rel)
     return None
 
@@ -210,7 +212,7 @@ def _grep_name(ctx: ToolContext, file: Path) -> str | None:
         name = _rel(ctx, file.resolve())
     except ValueError:
         return None
-    return None if ".git" in name.split("/") or _never_read(name) else name
+    return None if ".git" in name.split("/") or _never_read(ctx, name) else name
 
 
 def _grep_lines(file: Path, name: str, regex: re.Pattern[str]) -> list[str]:
@@ -252,7 +254,7 @@ class ToolBox:
         path = _confine(ctx.workspace, rel)
         if path is None:
             return _outside(rel, "outside workspace")
-        if (hidden := _never_read(_rel(ctx, path))) is not None:
+        if (hidden := _never_read(ctx, _rel(ctx, path))) is not None:
             return hidden
         if ctx.readable is not None and rel not in ctx.readable:
             return ToolOutcome(f"not in context pack: {rel}", "rejected", rel)
@@ -289,7 +291,7 @@ class ToolBox:
             return _outside(rel, "outside workspace")
         if ctx.scope is not None and not ctx.scope.can_read(_rel(ctx, root)):
             return _out_of_scope(ctx.scope, rel, "grep")
-        if (hidden := _never_read(_rel(ctx, root))) is not None:
+        if (hidden := _never_read(ctx, _rel(ctx, root))) is not None:
             return hidden
         try:
             regex = re.compile(pattern)

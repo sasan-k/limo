@@ -214,3 +214,32 @@ test("FT-30.11 a ticket shows the repo its plan picked and the ticket it is a pa
   expect(card.getByText("part of TKT-1")).toBeInTheDocument();
   expect(within(screen.getByTestId("ticket-TKT-1")).queryByText("part of", { exact: false })).toBeNull();
 });
+
+test("a review to-do shows its repo and MR link; Done needs no response", async () => {
+  const todo: InboxItem = {
+    id: "t1",
+    project: "shop",
+    kind: "todo",
+    repo: "authz",
+    subject: "architecture",
+    reason: "Decide whether the Keto docs stay",
+    created_at: "2026-12-06T14:05:00+00:00",
+    link: "https://git.example/mr/3",
+  };
+  const routes = {
+    current: {
+      "/api/inbox": [todo],
+      "POST /api/inbox/t1/continue": { status: 200, body: { run: null, reason: "done" } },
+    } as Record<string, unknown>,
+  };
+  const calls = serveApi(routes);
+  await open("Inbox");
+  const entry = within(await screen.findByTestId("inbox-t1"));
+  expect(entry.getByText("architecture · authz")).toBeInTheDocument();
+  expect(entry.getByRole("link", { name: "Open MR" })).toHaveAttribute("href", todo.link);
+  expect(entry.queryByLabelText("Response")).toBeNull();
+  routes.current["/api/inbox"] = [];
+  fireEvent.click(entry.getByRole("button", { name: "Done" }));
+  expect(await screen.findByText("Nothing waiting for you.")).toBeInTheDocument();
+  expect(calls.find((c) => c.method === "POST")?.path).toBe("/api/inbox/t1/continue");
+});

@@ -348,12 +348,29 @@ class GitOps:
         if checkout.code != 0:
             raise GitError(checkout.stderr)
 
-    def commit_dir(self, workspace: Path, path: str, message: str) -> bool:
-        """Commit every change under `path` only; False when there was nothing to commit."""
-        tracked = self._git(workspace, "ls-files", "--", path).stdout.strip()
-        if not (workspace / path).exists() and not tracked:
+    def changed_files(self, workspace: Path) -> list[str]:
+        """Every path with an uncommitted change (new, edited, deleted; both names of a rename)."""
+        status = self._git(workspace, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+        if status.code != 0:
+            raise GitError(status.stderr)
+        entries = status.stdout.split("\0")
+        paths: list[str] = []
+        i = 0
+        while i < len(entries):
+            entry = entries[i]
+            if len(entry) > 3:
+                paths.append(entry[3:])
+                if entry[0] in "RC":  # a rename's or copy's old name follows
+                    i += 1
+                    paths.append(entries[i])
+            i += 1
+        return paths
+
+    def commit_files(self, workspace: Path, files: list[str], message: str) -> bool:
+        """Commit the changes of `files` only; False when there was nothing to commit."""
+        if not files:
             return False
-        added = self._git(workspace, "add", "-A", "--", path)
+        added = self._git(workspace, "add", "-A", "--", *files)
         if added.code != 0:
             raise GitError(added.stderr)
         if self._git(workspace, "diff", "--cached", "--quiet").code == 0:
@@ -362,6 +379,13 @@ class GitOps:
         if committed.code != 0:
             raise GitError(committed.stderr or committed.stdout)
         return True
+
+    def commit_dir(self, workspace: Path, path: str, message: str) -> bool:
+        """Commit every change under `path` only; False when there was nothing to commit."""
+        tracked = self._git(workspace, "ls-files", "--", path).stdout.strip()
+        if not (workspace / path).exists() and not tracked:
+            return False
+        return self.commit_files(workspace, [path], message)
 
     def push_latest(self, workspace: Path, branch: str) -> None:
         """Replay local commits of `branch` on origin's tip and push them."""

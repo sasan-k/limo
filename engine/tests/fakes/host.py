@@ -10,6 +10,7 @@ from limo.hosts.ports import (
     IssueComment,
     IssueRef,
     MergeRequestRef,
+    MrChanges,
     MrStatus,
     RepoPermissions,
     ReviewComment,
@@ -34,6 +35,9 @@ class FakeMr:
     comments: list[ReviewComment] = field(default_factory=list)
     notes: list[ReviewComment] = field(default_factory=list)  # its discussion, Limo's replies included
     reviewers: list[str] = field(default_factory=list)
+    description: str = ""
+    labels: list[str] = field(default_factory=list)
+    assignee: str | None = None
 
 
 class FakeHost:
@@ -92,6 +96,16 @@ class FakeHost:
         notes = self.mrs[number].notes
         notes.append(ReviewComment(id=f"n{len(notes) + 1}", body=body, author=self.me))
         self.calls.append(("comment_merge_request", number))
+
+    def update_merge_request(self, project: HostProject, number: int, changes: MrChanges) -> None:
+        self._check("update_merge_request")
+        mr = self.mrs[number]
+        if changes.description is not None:
+            mr.description = changes.description
+        mr.labels += [label for label in changes.labels if label not in mr.labels]
+        if changes.assignee:
+            mr.assignee = self.me if changes.assignee == "me" else changes.assignee
+        self.calls.append(("update_merge_request", number))
 
     def request_review(self, project: HostProject, number: int, users: list[str]) -> list[str]:
         self._check("request_review")

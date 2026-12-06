@@ -187,6 +187,7 @@ class RunnerService:
         items = [InboxItem(**hold.model_dump(), link=None) for hold in self._inbox.list()]
         items += self._requirements.inbox_questions()
         items += self._approval_items()
+        items += self._reviews.todo_items()
         for e in self._incidents.escalations():
             project = self._projects.get_by_name(e.project)
             issue = None
@@ -229,6 +230,9 @@ class RunnerService:
             return StepResult(run=self._requirements.answer_item(item_id, response), reason="answered")
         if self._inbox.has(item_id):
             return self.continue_hold(item_id)
+        if self._reviews.is_todo(item_id):
+            self._reviews.done(item_id)
+            return StepResult(run=None, reason="done")
         if not self._incidents.exists(item_id):
             raise NotFound("hold_not_found", f"item {item_id} not found")
         if response is None:

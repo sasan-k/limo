@@ -33,15 +33,28 @@ Templates: `templates/` in this skill dir. Read a template only when writing tha
 
 **revise** — apply review feedback (the task lists each item: an MR comment id or the page)
 1. Change only what an item asks for, checked against the code like any other claim. Edit as diffs.
+   You may edit `context/` (ADRs included: this MR's own records, readable in this mode), and the repo's
+   agent docs: `CLAUDE.md`, `AGENTS.md`, `.claude/**`, any other `*.md`. Never code.
 2. An item that is wrong, unclear or would break a rule → change nothing for it; say why.
-3. Final answer (posted on the MR): one line per item — `- <item>: <what changed in which file>` or
-   `- <item>: not changed — <reason>`.
+3. MR settings (description, `Refs #N`, labels, assignee): don't say you can't; ask the engine to set them:
+   ```
+   ## MR changes
+   labels: type::docs, area::authz
+   assignee: me            (or a login)
+   description:
+   <the whole new description, e.g. ending with Refs #12>
+   ```
+4. Only what no file edit or MR setting can do (a decision, an access you lack, an unknown fact) goes under
+   `## Needs you`, one `- ` line each: it goes to the human's Inbox, never to the reviewer. Never write
+   "a human should …" anywhere else.
+5. Final answer (posted on the MR, without the two sections above): one line per item —
+   `- <item>: <what changed in which file>` or `- <item>: not changed — <reason>`.
 
 ## Rules
 - Evidence only. Unknown → `<unknown>` + a question in `context/questions.md`, never invent.
 - Each file ≤ 60 lines. Larger → split (e.g. `layout/<module>.md`) and link from INDEX.md routing table.
 - One fact, one file. Others link to it. The snapshot states every decision as a rule (*what*); agents read only that.
-- ADRs (`templates/adr.md`) are records for humans: no agent ever reads them, you included. Never link to them.
+- ADRs (`templates/adr.md`) are records for humans: no agent ever reads them, you included (except in revise, to fix this MR's own). Never link to them.
 - Point to code paths; never paste code except a short pattern in code-rules.md with no reference yet.
 - Scope tags: only those in INDEX.md. Add a tag there first if truly needed.
 - Read budget: grep/glob first; open files by line range; ≤ 30 files in init-existing.

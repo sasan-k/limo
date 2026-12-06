@@ -53,3 +53,4 @@ class ArchitectureOverview(BaseModel):
     unpushed: int
     review: ArtifactReview | None
     feedback: list[ReviewNote] = []  # MR comments no revise run has applied yet
+    todos: list[ReviewNote] = []  # what feedback runs left for the human (open until marked done)

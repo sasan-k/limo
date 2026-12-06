@@ -37,6 +37,15 @@ class ReviewComment:
 
 
 @dataclass(frozen=True)
+class MrChanges:
+    """MR/PR settings a review asked for; None / empty leaves that setting as it is."""
+
+    description: str | None = None
+    labels: tuple[str, ...] = ()  # added to the ones already there
+    assignee: str | None = None  # a host login, or "me" (the signed-in user)
+
+
+@dataclass(frozen=True)
 class IssueComment:
     id: str
     body: str
@@ -75,6 +84,10 @@ class RepoHost(Protocol):
 
     def comment_merge_request(self, project: HostProject, number: int, body: str) -> None:
         """Post `body` (it starts with `LIMO_MARK`) on the MR/PR's discussion."""
+        ...
+
+    def update_merge_request(self, project: HostProject, number: int, changes: MrChanges) -> None:
+        """Set the MR/PR's description, add labels, set the assignee (each only when given)."""
         ...
 
     def request_review(self, project: HostProject, number: int, users: list[str]) -> list[str]:

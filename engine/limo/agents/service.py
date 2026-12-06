@@ -8,8 +8,8 @@ from typing import Any
 from uuid import uuid4
 
 from limo.agents.architecture_context import (
-    ARCHITECTURE_SCOPE,
     architecture_preloads,
+    architecture_scope,
     architecture_task,
     run_mode,
     run_repo,
@@ -283,7 +283,7 @@ class RunService:
             task = spec_task(run.requirement, preloads)
         if run.agent == "architecture":
             workspace = self._architecture_workspace(project, run, workspace)
-            scope = ARCHITECTURE_SCOPE
+            scope = architecture_scope(run_mode(run.args))
             preloads = architecture_preloads(workspace)
             self._record_preloads(run, preloads)
             task = architecture_task(run_mode(run.args), run.note, preloads)

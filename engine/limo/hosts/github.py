@@ -9,6 +9,7 @@ from limo.hosts.ports import (
     IssueComment,
     IssueRef,
     MergeRequestRef,
+    MrChanges,
     MrStatus,
     RepoPermissions,
     ReviewComment,
@@ -85,6 +86,16 @@ class GitHubHost(HttpHost):
             for _, cid, body, author in sorted(found)
             if body.strip() and not body.startswith(LIMO_MARK)
         ]
+
+    def update_merge_request(self, project: HostProject, number: int, changes: MrChanges) -> None:
+        repo = self._repo(project)
+        if changes.description is not None:
+            self._request("PATCH", f"/repos/{repo}/pulls/{number}", {"body": changes.description})
+        if changes.labels:
+            self._request("POST", f"/repos/{repo}/issues/{number}/labels", {"labels": list(changes.labels)})
+        if changes.assignee:
+            login = self._me() if changes.assignee == "me" else changes.assignee.removeprefix("@")
+            self._request("POST", f"/repos/{repo}/issues/{number}/assignees", {"assignees": [login]})
 
     def request_review(self, project: HostProject, number: int, users: list[str]) -> list[str]:
         """Re-request their review (it works for someone who already reviewed, too)."""

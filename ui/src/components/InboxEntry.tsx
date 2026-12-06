@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, Play } from "lucide-react";
+import { Check, ExternalLink, Play } from "lucide-react";
 import { useState } from "react";
 
 import { postJson } from "@/api/client";
@@ -23,10 +23,11 @@ function useContinue(item: InboxItem, response: string, needsResponse: boolean) 
   });
 }
 
-/** Continue for one item: escalations and spec questions need a typed response, budget holds do not. */
+/** Continue for one item: escalations and spec questions need a typed response, budget holds and review
+ * to-dos (Done) do not. */
 function ContinueForm({ item }: { item: InboxItem }) {
   const [response, setResponse] = useState("");
-  const needsResponse = item.kind !== "budget";
+  const needsResponse = item.kind !== "budget" && item.kind !== "todo";
   const label = item.kind === "question" ? "Answer" : "Response";
   const send = useContinue(item, response, needsResponse);
   return (
@@ -48,8 +49,8 @@ function ContinueForm({ item }: { item: InboxItem }) {
           disabled={send.isPending || (needsResponse && response.trim() === "")}
           onClick={() => send.mutate()}
         >
-          <Play aria-hidden />
-          Continue
+          {item.kind === "todo" ? <Check aria-hidden /> : <Play aria-hidden />}
+          {item.kind === "todo" ? "Done" : "Continue"}
         </Button>
         {send.isError && <span className="text-tone-danger-fg">{send.error.message}</span>}
       </div>
@@ -57,12 +58,20 @@ function ContinueForm({ item }: { item: InboxItem }) {
   );
 }
 
+/** What an item is about: a ticket, a spec question of a requirement, or a review to-do's repo. */
+function subjectOf(item: InboxItem): string | null | undefined {
+  if (item.kind === "question") return `${item.question} of ${item.requirement}`;
+  if (item.kind === "todo") return `${item.subject} · ${item.repo}`;
+  return item.ticket;
+}
+
 /** One inbox item: what waits (ticket, or a spec question of a requirement), the ask, and Continue — or, awaiting
  * approval, Approve/Reject (REQ-41, REQ-77). */
 export function InboxEntry({ item }: { item: InboxItem }) {
-  const subject = item.kind === "question" ? `${item.question} of ${item.requirement}` : item.ticket;
+  const subject = subjectOf(item);
+  const linkLabel = item.kind === "todo" ? "Open MR" : "Open issue";
   return (
-    <Card data-testid={`inbox-${item.ticket ?? item.question}`}>
+    <Card data-testid={`inbox-${item.ticket ?? item.question ?? item.id}`}>
       <CardHeader>
         <div className="flex flex-col gap-1">
           <CardTitle className="font-mono text-sm">{subject}</CardTitle>
@@ -81,7 +90,7 @@ export function InboxEntry({ item }: { item: InboxItem }) {
             rel="noreferrer"
           >
             <ExternalLink aria-hidden className="size-4" />
-            Open issue
+            {linkLabel}
           </a>
         )}
         {item.kind === "approval" && item.ticket && item.stage && item.run_id ? (

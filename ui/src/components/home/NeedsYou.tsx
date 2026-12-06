@@ -22,7 +22,9 @@ export function NeedsYou({ items }: { items: InboxItem[] }) {
         <li key={item.id} data-testid={`needs-${item.id}`} className="flex flex-col gap-1 text-sm">
           <div className="flex items-center gap-2">
             <StatusBadge kind="inbox" status={item.kind} />
-            <span className="font-mono text-xs">{item.ticket ?? item.requirement ?? ""}</span>
+            <span className="font-mono text-xs">
+              {item.ticket ?? item.requirement ?? (item.repo ? `${item.subject} · ${item.repo}` : "")}
+            </span>
             <span className="text-muted-foreground ml-auto font-mono text-xs">
               {formatShortTime(item.created_at)}
             </span>

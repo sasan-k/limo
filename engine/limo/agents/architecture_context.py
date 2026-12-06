@@ -9,6 +9,16 @@ CONTEXT = "context/"
 ADRS = "context/adr/"
 # Reads the whole codebase and runs its build and tests; writes only the snapshot.
 ARCHITECTURE_SCOPE = AccessScope(read=None, write=(CONTEXT,), commands=None)
+# Applying review feedback: the snapshot, its ADR records (this MR's own, so readable here) and the repo's
+# agent guidance and other docs (CLAUDE.md, AGENTS.md, .claude/, any *.md); never code.
+AGENT_DOCS = ("CLAUDE.md", "AGENTS.md", ".claude/")
+REVISE_SCOPE = AccessScope(
+    read=None, write=(CONTEXT, *AGENT_DOCS), commands=None, write_suffixes=(".md",), read_adrs=True
+)
+
+
+def architecture_scope(mode: str) -> AccessScope:
+    return REVISE_SCOPE if mode == "revise" else ARCHITECTURE_SCOPE
 
 
 def architecture_preloads(workspace: Path) -> list[Preload]:

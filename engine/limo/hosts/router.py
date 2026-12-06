@@ -6,6 +6,7 @@ from limo.hosts.ports import (
     IssueComment,
     IssueRef,
     MergeRequestRef,
+    MrChanges,
     MrStatus,
     RepoAccess,
     RepoHost,
@@ -48,6 +49,9 @@ class RoutedHost:
 
     def comment_merge_request(self, project: HostProject, number: int, body: str) -> None:
         self._pick(project).comment_merge_request(project, number, body)
+
+    def update_merge_request(self, project: HostProject, number: int, changes: MrChanges) -> None:
+        self._pick(project).update_merge_request(project, number, changes)
 
     def request_review(self, project: HostProject, number: int, users: list[str]) -> list[str]:
         return self._pick(project).request_review(project, number, users)

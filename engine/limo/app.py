@@ -44,6 +44,7 @@ from limo.approvals.service import ApprovalService
 from limo.architecture.service import ArchitectureService, ArchitectureStores
 from limo.artifacts.repo import ArtifactBranchRepo
 from limo.artifacts.service import ArtifactReviews
+from limo.artifacts.todos import ReviewTodoRepo
 from limo.audit.recorder import ContextAudit
 from limo.board.service import BoardService
 from limo.budget.repo import BudgetRepo
@@ -205,7 +206,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     shipping = ShippingService(git, host, MergeRequestRepo(settings.db_path), board, worktrees)
     incident_repo = IncidentRepo(settings.db_path)
     artifact_branches = ArtifactBranchRepo(settings.db_path)
-    reviews = ArtifactReviews(artifact_branches, host, project_repos)
+    reviews = ArtifactReviews(artifact_branches, host, project_repos, ReviewTodoRepo(settings.db_path))
     requirements = RequirementService(
         RequirementRepo(settings.db_path),
         ProjectRepo(settings.db_path),
