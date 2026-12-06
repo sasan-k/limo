@@ -8,9 +8,11 @@ import { renderApp, serveApi } from "./harness";
 
 const MR = { number: 51, url: "https://github.com/acme/shop/pull/51", state: "open", kind: "PR" };
 
+const ISSUE = { number: 7, url: "https://github.com/acme/shop/issues/7" };
+
 function withMr(): Board {
   const b = board("review");
-  b.tickets[0] = { ...b.tickets[0]!, mr: MR };
+  b.tickets[0] = { ...b.tickets[0]!, mr: MR, issue: ISSUE };
   return b;
 }
 
@@ -110,4 +112,16 @@ test("a ticket waiting on no one shows no hold", async () => {
   fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
   await screen.findByRole("dialog", { name: "ticket TKT-1" });
   expect(screen.queryByRole("region", { name: "waiting for you" })).toBeNull();
+});
+
+test("a ticket's issue shows as a chip on its card and a link in its details", async () => {
+  const open = vi.fn();
+  vi.stubGlobal("open", open);
+  await openBoard();
+  const card = within(await screen.findByTestId("ticket-TKT-1"));
+  fireEvent.click(card.getByRole("link", { name: "#7" }));
+  expect(open).toHaveBeenCalledWith(ISSUE.url, "_blank", "noopener,noreferrer");
+  fireEvent.click(screen.getByTestId("ticket-TKT-1"));
+  const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
+  expect(await panel.findByRole("link", { name: /Issue #7/ })).toHaveAttribute("href", ISSUE.url);
 });

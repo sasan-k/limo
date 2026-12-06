@@ -144,3 +144,15 @@ def test_issue_sync_skips_tickets_finished_before_first_sync(
     assert [i.title for i in host.issues.values()] == ["TKT-2: Cart total includes tax"]
     _run_step(client)
     assert len(host.issues) == 1
+
+
+def test_the_board_shows_each_tickets_issue(client: TestClient, host: FakeHost, tmp_path: Any) -> None:
+    """Each ticket on the board carries its issue (number and link) once Limo created it."""
+    add_cart_project(client, tmp_path)
+    tickets = client.get("/api/projects/shop/board").json()["tickets"]
+    assert all(t["issue"] is None for t in tickets)
+    _post_step(client)
+    tickets = {t["id"]: t for t in client.get("/api/projects/shop/board").json()["tickets"]}
+    number, issue = _issue_by_title(host, "TKT-1: Cart shows a total")
+    assert tickets["TKT-1"]["issue"]["number"] == number
+    assert tickets["TKT-1"]["issue"]["url"].endswith(f"/{number}")

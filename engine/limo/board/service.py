@@ -5,9 +5,10 @@ from pathlib import Path
 
 from limo.agents.plan_context import BATCH
 from limo.agents.service import RunService
-from limo.board.models import BatchPlan, Board, BoardTicket, ScenarioText, TicketDetail, TicketMr
+from limo.board.models import BatchPlan, Board, BoardTicket, ScenarioText, TicketDetail, TicketIssue, TicketMr
 from limo.common.constants import TICKET_STATUSES
 from limo.common.errors import Conflict, NotFound
+from limo.hosts.issue_repo import IssueRepo, IssueRow
 from limo.hosts.repo import MergeRequestRepo, MrRecord
 from limo.projects.models import Project
 from limo.projects.repo import ProjectRepo
@@ -49,10 +50,11 @@ class BoardService:
         projects: ProjectRepo,
         tickets: TicketBoard,
         runs: RunService,
-        queues: tuple[QueueRepo, MergeRequestRepo],
+        queues: tuple[QueueRepo, MergeRequestRepo, IssueRepo],
     ) -> None:
         self._projects = projects
         self._mrs = queues[1]
+        self._issues = queues[2]
         self._tickets = tickets
         self._runs = runs
         self._queue = queues[0]
@@ -126,10 +128,16 @@ class BoardService:
     def _board(self, project: Project) -> list[BoardTicket]:
         rows = json.loads(self._tickets.board_json(Path(project.workspace), project.name))
         mrs = self._mrs.latest_by_ticket(project.id)
+        issues = self._issues.for_project(project.id)
         kind = "MR" if project.host == "gitlab" else "PR"
         workspace = Path(project.workspace)
         return [
-            BoardTicket(**row, mr=_mr(mrs.get(row["id"]), kind), repo=planned_repo(workspace, row["id"]))
+            BoardTicket(
+                **row,
+                mr=_mr(mrs.get(row["id"]), kind),
+                issue=_issue(issues.get(row["id"])),
+                repo=planned_repo(workspace, row["id"]),
+            )
             for row in rows
         ]
 
@@ -160,6 +168,10 @@ def _haystack(workspace: Path, ticket: BoardTicket, cache: dict[str, dict[str, s
     parts = [ticket.title, *(blocks.get(sc, "") for sc in ticket.scenarios)]
     parts.append(plan.read_text(errors="ignore") if plan.is_file() else "")
     return "\n".join(parts).casefold()
+
+
+def _issue(row: IssueRow | None) -> TicketIssue | None:
+    return None if row is None else TicketIssue(number=row.number, url=row.url)
 
 
 def _mr(record: MrRecord | None, kind: str) -> TicketMr | None:

@@ -1334,6 +1334,7 @@ export interface components {
             /** Plan Tries */
             plan_tries: number;
             mr?: components["schemas"]["TicketMr"] | null;
+            issue?: components["schemas"]["TicketIssue"] | null;
             /**
              * Part Of
              * @default
@@ -2111,6 +2112,16 @@ export interface components {
             plan: string | null;
             /** Runs */
             runs: components["schemas"]["Run"][];
+        };
+        /**
+         * TicketIssue
+         * @description The ticket's issue on the repo host (one per ticket, labelled `limo:<status>`).
+         */
+        TicketIssue: {
+            /** Number */
+            number: number;
+            /** Url */
+            url: string;
         };
         /**
          * TicketMr

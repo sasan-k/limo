@@ -1,5 +1,6 @@
 import {
   CircleAlert,
+  CircleDot,
   Clock,
   Coins,
   FolderGit2,
@@ -10,7 +11,7 @@ import {
   LoaderCircle,
 } from "lucide-react";
 
-import type { DragEvent } from "react";
+import type { DragEvent, ReactNode } from "react";
 
 import { TICKET_DRAG } from "@/api/board";
 
@@ -85,14 +86,16 @@ function CostChip({ cost }: { cost: string }) {
   );
 }
 
-/** Dependencies on the left; its PR/MR and spend so far on the right (each only when there is one). */
-function FootLine({ ids, cost, mr }: { ids: string[]; cost?: string; mr?: Mr | null }) {
+/** Dependencies on the left; its issue, PR/MR and spend so far on the right (each only when there is one). */
+function FootLine({ ticket, cost }: { ticket: BoardTicket; cost?: string }) {
+  const { depends_on: ids, mr, issue } = ticket;
   const spent = cost !== undefined && Number(cost) > 0;
-  if (ids.length === 0 && !spent && !mr) return null;
+  if (ids.length === 0 && !spent && !mr && !issue) return null;
   return (
     <span className="flex items-center justify-between gap-2">
       <DependsOn ids={ids} />
       <span className="flex items-center gap-1.5">
+        {issue && <IssueChip issue={issue} />}
         {mr && <MrChip mr={mr} />}
         {spent && <CostChip cost={cost} />}
       </span>
@@ -111,6 +114,7 @@ function QueuedBadge() {
 }
 
 type Mr = NonNullable<BoardTicket["mr"]>;
+type Issue = NonNullable<BoardTicket["issue"]>;
 
 const MR_LOOK: Record<string, string> = {
   open: "bg-tone-progress-bg text-tone-progress-fg",
@@ -118,28 +122,51 @@ const MR_LOOK: Record<string, string> = {
   closed: "bg-muted text-muted-foreground",
 };
 
-/** The ticket's PR/MR as a chip; clicking it opens the PR in a new tab, not the ticket details. (The card is a
- * button, which cannot hold a real link; the details panel has the full link.) */
-function MrChip({ mr }: { mr: Mr }) {
+/** A chip that opens a host page in a new tab, not the ticket details. (The card is a button, which cannot
+ * hold a real link; the details panel has the full links.) */
+function HostChip(props: { url: string; field: string; title: string; look: string; children: ReactNode }) {
   const open = (e: { stopPropagation: () => void }) => {
     e.stopPropagation();
-    window.open(mr.url, "_blank", "noopener,noreferrer");
+    window.open(props.url, "_blank", "noopener,noreferrer");
   };
   return (
     <span
       role="link"
-      data-field="mr"
-      title={`Open ${mr.kind} #${mr.number} (${mr.state})`}
+      data-field={props.field}
+      title={props.title}
       onClick={open}
       onKeyDown={(e) => e.key === "Enter" && open(e)}
       className={cn(
         "flex items-center gap-1 rounded-md px-1.5 font-mono text-xs leading-5 font-medium hover:underline",
-        MR_LOOK[mr.state] ?? MR_LOOK.closed,
+        props.look,
       )}
+    >
+      {props.children}
+    </span>
+  );
+}
+
+/** The ticket's PR/MR as a chip, tinted by its state. */
+function MrChip({ mr }: { mr: Mr }) {
+  return (
+    <HostChip
+      url={mr.url}
+      field="mr"
+      title={`Open ${mr.kind} #${mr.number} (${mr.state})`}
+      look={MR_LOOK[mr.state] ?? MR_LOOK.closed!}
     >
       <GitPullRequest aria-hidden className="size-3" />
       {mr.kind} #{mr.number}
-    </span>
+    </HostChip>
+  );
+}
+
+/** The ticket's issue on the repo host as a chip. */
+function IssueChip({ issue }: { issue: Issue }) {
+  return (
+    <HostChip url={issue.url} field="issue" title={`Open issue #${issue.number}`} look="bg-background/70">
+      <CircleDot aria-hidden className="size-3" />#{issue.number}
+    </HostChip>
   );
 }
 
@@ -206,7 +233,7 @@ export function TicketCard(props: {
       {props.activity ? <ActivityLine activity={props.activity} /> : props.queued && <QueuedBadge />}
       <span className="line-clamp-2 text-sm font-medium">{ticket.title}</span>
       <RepoLine ticket={ticket} />
-      <FootLine ids={ticket.depends_on} cost={props.cost} mr={ticket.mr} />
+      <FootLine ticket={ticket} cost={props.cost} />
     </button>
   );
 }

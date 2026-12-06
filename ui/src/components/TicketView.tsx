@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ExternalLink, GitPullRequest, X } from "lucide-react";
+import { CircleDot, ExternalLink, GitPullRequest, X } from "lucide-react";
 import { useEffect } from "react";
 
 import { getJson } from "@/api/client";
@@ -60,6 +60,33 @@ function TicketActions(props: { project: string; id: string; queued: boolean; de
     return <QueueButton project={props.project} id={props.id} queued={props.queued} />;
   if (ticket.mr?.state === "open") return <CheckMrButton project={props.project} id={props.id} />;
   return null;
+}
+
+/** The ticket's issue on the repo host, opened in a new tab. */
+function IssueLink({ issue }: { issue: NonNullable<TicketDetail["ticket"]["issue"]> }) {
+  return (
+    <a
+      href={issue.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      data-field="issue"
+      className="text-muted-foreground flex items-center gap-1 text-xs font-medium hover:underline"
+    >
+      <CircleDot aria-hidden className="size-3.5" />
+      Issue #{issue.number}
+      <ExternalLink aria-hidden className="size-3" />
+    </a>
+  );
+}
+
+/** Its issue and PR/MR on the repo host, each when there is one. */
+function HostLinks({ ticket }: { ticket: TicketDetail["ticket"] }) {
+  return (
+    <>
+      {ticket.issue && <IssueLink issue={ticket.issue} />}
+      {ticket.mr && <MrLink mr={ticket.mr} />}
+    </>
+  );
 }
 
 /** The ticket's PR/MR on the repo host, opened in a new tab. */
@@ -191,7 +218,7 @@ export function TicketView(props: { project: string; id: string; queued: boolean
           <div className="flex items-center gap-2">
             <span className="text-muted-foreground font-mono text-xs">{id}</span>
             {d && <StatusBadge kind="ticket" status={d.ticket.status} field="status" />}
-            {d?.ticket.mr && <MrLink mr={d.ticket.mr} />}
+            {d && <HostLinks ticket={d.ticket} />}
           </div>
           {d && <h2 className="text-lg font-semibold">{d.ticket.title}</h2>}
         </div>

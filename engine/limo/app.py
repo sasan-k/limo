@@ -304,7 +304,11 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
                 ProjectRepo(settings.db_path),
                 board,
                 runs,
-                (QueueRepo(settings.db_path), MergeRequestRepo(settings.db_path)),
+                (
+                    QueueRepo(settings.db_path),
+                    MergeRequestRepo(settings.db_path),
+                    IssueRepo(settings.db_path),
+                ),
             )
         )
     )

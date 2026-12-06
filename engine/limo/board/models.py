@@ -14,6 +14,13 @@ class TicketMr(BaseModel):
     kind: str  # "PR" on GitHub, "MR" on GitLab
 
 
+class TicketIssue(BaseModel):
+    """The ticket's issue on the repo host (one per ticket, labelled `limo:<status>`)."""
+
+    number: int
+    url: str
+
+
 REQUIREMENT_PATTERN = r"^[A-Za-z0-9._-]+$"
 REQUIREMENT_MAX_LENGTH = 100
 TEXT_MAX_LENGTH = 200
@@ -30,6 +37,7 @@ class BoardTicket(BaseModel):
     build_tries: int
     plan_tries: int
     mr: TicketMr | None = None
+    issue: TicketIssue | None = None
     part_of: str = ""  # the ticket this one is a part of (Plan split it across repos); "" for none
     repo: str | None = None  # the repo its plan names; None before a plan or without that line
 
