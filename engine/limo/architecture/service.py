@@ -221,7 +221,7 @@ class ArchitectureService:
         if parsed.changes is not None and (refused := self._reviews.update_mr(repo, record, parsed.changes)):
             todos.append(f"Set on the MR by hand ({refused}): {describe(parsed.changes)}")
         self._reviews.leave_todos(record, todos)
-        head = f"Pushed review fixes to `{record.branch}`." if pushed else "No change was pushed."
+        head = "Pushed review fixes." if pushed else "No change was pushed."
         answer = parsed.reply[:REPLY_LIMIT]
         asked = self._reviews.ask_review(repo, record, authors)
         mentions = " ".join(f"@{u}" for u in asked)

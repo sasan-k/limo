@@ -3,7 +3,7 @@ from urllib.parse import quote
 
 from limo.hosts.http import HttpHost
 from limo.hosts.ports import (
-    LIMO_MARK,
+    OWN_MARKS,
     HostError,
     HostProject,
     IssueComment,
@@ -15,7 +15,8 @@ from limo.hosts.ports import (
     ReviewComment,
 )
 
-_LIMO_PREFIX = "limo:"
+_LIMO_PREFIX = "agent:"  # issue status label
+_OLD_PREFIX = "limo:"  # the label prefix before 2026-12-06, removed on the next status change
 
 
 def _login(item: dict[str, Any]) -> str:
@@ -84,7 +85,7 @@ class GitHubHost(HttpHost):
         return [
             ReviewComment(cid, body, author)
             for _, cid, body, author in sorted(found)
-            if body.strip() and not body.startswith(LIMO_MARK)
+            if body.strip() and not body.startswith(OWN_MARKS)
         ]
 
     def update_merge_request(self, project: HostProject, number: int, changes: MrChanges) -> None:
@@ -118,7 +119,7 @@ class GitHubHost(HttpHost):
         new_label = f"{_LIMO_PREFIX}{status}"
         for label in self._request("GET", f"{base}/labels"):
             name = label["name"]
-            if name.startswith(_LIMO_PREFIX) and name != new_label:
+            if name.startswith((_LIMO_PREFIX, _OLD_PREFIX)) and name != new_label:
                 self._request("DELETE", f"{base}/labels/{quote(name, safe=':')}")
         self._request("POST", f"{base}/labels", {"labels": [new_label]})
 

@@ -3,7 +3,8 @@ from typing import Literal, Protocol
 
 # Starts every comment Limo writes on an MR/PR, so reading the discussion back skips Limo's own replies (with
 # glab, Limo comments as the user, so the author cannot tell them apart).
-LIMO_MARK = "<!-- limo -->"
+LIMO_MARK = "<!-- agent -->"  # hidden marker on every comment the engine posts (never read back as feedback)
+OWN_MARKS = (LIMO_MARK, "<!-- limo -->")  # the marker before 2026-12-06 too
 
 
 class HostError(Exception):

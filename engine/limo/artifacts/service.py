@@ -92,9 +92,9 @@ class ArtifactReviews:
         return list(dict.fromkeys(c.author for c in taken if c.author))
 
     def ask_review(self, repo: Repo, record: ArtifactBranch, users: list[str]) -> list[str]:
-        """Ask the repo's reviewers from Settings and `users` (the commenters) to review the MR again (the
-        signed-in user is skipped); the logins asked."""
-        users = list(dict.fromkeys([*self._reviewers.get(record.project_id, record.repo), *users]))
+        """Ask the repo's reviewers from Settings to review the MR again; only with no reviewers set, `users`
+        (the commenters). The signed-in user is skipped; the logins asked."""
+        users = self._reviewers.get(record.project_id, record.repo) or list(dict.fromkeys(users))
         if record.mr_number is None or not users:
             return []
         try:

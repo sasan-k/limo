@@ -47,7 +47,7 @@ Templates: `templates/` in this skill dir. Read a template only when writing tha
 4. Only what no file edit or MR setting can do (a decision, an access you lack, an unknown fact) goes under
    `## Needs you`, one `- ` line each: it goes to the human's Inbox, never to the reviewer. Never write
    "a human should …" anywhere else.
-5. Final answer (posted on the MR, without the two sections above): one line per item —
+5. Final answer (posted on the MR, without the two sections above; never name the tool that runs you, say "the agent"): one line per item —
    `- <item>: <what changed in which file>` or `- <item>: not changed — <reason>`.
 
 ## Rules

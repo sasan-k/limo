@@ -3,7 +3,7 @@ from urllib.parse import quote
 
 from limo.hosts.http import HttpHost
 from limo.hosts.ports import (
-    LIMO_MARK,
+    OWN_MARKS,
     HostError,
     HostProject,
     IssueComment,
@@ -16,7 +16,8 @@ from limo.hosts.ports import (
 )
 from limo.hosts.repo_url import repo_host
 
-_LIMO_PREFIX = "limo:"
+_LIMO_PREFIX = "agent:"  # issue status label
+_OLD_PREFIX = "limo:"  # the label prefix before 2026-12-06, removed on the next status change
 _DEVELOPER = 30  # GitLab access level that may push branches and open merge requests
 NOTES = "notes?sort=asc&per_page=100"  # GitLab's default page is 20 notes: later ones would be missed
 
@@ -78,7 +79,7 @@ class GitLabHost(HttpHost):
         changes = [
             ReviewComment(str(note["id"]), note["body"], note["author"]["username"])
             for note in notes
-            if not note["system"] and not note["body"].startswith(LIMO_MARK)
+            if not note["system"] and not note["body"].startswith(OWN_MARKS)
         ]
         return MrStatus(state=state, approved=bool(approvals["approved"]), change_requests=changes)
 
@@ -87,7 +88,7 @@ class GitLabHost(HttpHost):
         return [
             ReviewComment(str(note["id"]), note["body"], note["author"]["username"])
             for note in notes
-            if not note["system"] and not note["body"].startswith(LIMO_MARK)
+            if not note["system"] and not note["body"].startswith(OWN_MARKS)
         ]
 
     def update_merge_request(self, project: HostProject, number: int, changes: MrChanges) -> None:
@@ -136,7 +137,8 @@ class GitLabHost(HttpHost):
         path = f"{self._project(project)}/issues/{number}"
         new_label = f"{_LIMO_PREFIX}{status}"
         issue = self._request("GET", path)
-        others = [label for label in issue["labels"] if label.startswith(_LIMO_PREFIX) and label != new_label]
+        ours = (_LIMO_PREFIX, _OLD_PREFIX)
+        others = [label for label in issue["labels"] if label.startswith(ours) and label != new_label]
         self._request("PUT", path, {"add_labels": new_label, "remove_labels": ",".join(others)})
 
     def set_issue_title(self, project: HostProject, number: int, title: str) -> None:

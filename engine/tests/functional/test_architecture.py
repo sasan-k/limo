@@ -251,7 +251,8 @@ def test_review_feedback_round_trip_until_merged(
     )
     assert _origin_log(tmp_path, branch=BRANCH)[0] == "architecture: review fixes"
     reply = host.mrs[1].notes[-1].body
-    assert reply.startswith("<!-- limo -->\nPushed review fixes to `limo/architecture-1`.")
+    assert reply.startswith("<!-- agent -->\nPushed review fixes.")
+    assert "limo" not in reply.lower()
     assert "code-rules.md gets the 60-line rule" in reply
     assert reply.endswith("@rev please review again and approve.")
     assert host.mrs[1].reviewers == ["rev"]
@@ -418,10 +419,10 @@ def mr_url(client: TestClient) -> str:
     return str(client.get(BASE).json()["review"]["mr_url"])
 
 
-def test_repo_reviewers_from_settings_are_asked_with_the_commenters(
+def test_repo_reviewers_from_settings_are_the_only_ones_asked(
     client: TestClient, llm: FakeLlm, host: FakeHost, tmp_path: Path
 ) -> None:
-    """Reviewers set for the repo in Settings are asked to review and approve too (first), plus whoever
+    """Reviewers set for the repo in Settings are the ones asked to review and approve, not whoever else
     commented; logins are saved without `@`, once each."""
     _open_reviewed_branch(client, llm, tmp_path)
     path = "/api/projects/shop/repos/shop/reviewers"
@@ -432,5 +433,5 @@ def test_repo_reviewers_from_settings_are_asked_with_the_commenters(
     host.comment(1, "stack.md: Python 3.12", author="ann")
     llm.script = [final("- MR comment n1: not changed — already 3.12")]
     assert _run_revise(client, "")["status"] == "succeeded"
-    assert host.mrs[1].notes[-1].body.endswith("@proxima @rev @ann please review again and approve.")
-    assert host.mrs[1].reviewers == ["proxima", "rev", "ann"]
+    assert host.mrs[1].notes[-1].body.endswith("\n@proxima @rev please review again and approve.")
+    assert host.mrs[1].reviewers == ["proxima", "rev"]

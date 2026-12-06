@@ -166,15 +166,16 @@ class ShippingService:
             log.warning("MR %s of %s: description or review request failed: %s", number, ticket, e)
 
     def _ask_again(self, project: Project, mr: MrRecord) -> None:
-        """After a fix pass is pushed: say so on the MR and ask the repo's reviewers (Settings) and the
-        commenters to review and approve again. A host error only logs: the fix is pushed either way."""
+        """After a fix pass is pushed: say so on the MR and ask the repo's reviewers (Settings) to review and
+        approve again; only with no reviewers set, the commenters. A host error only logs: the fix is pushed
+        either way."""
         workspace = Path(project.workspace)
         review = latest_review(workspace, mr.ticket)
         authors = REVIEW_AUTHOR.findall(review[1]) if review else []
         answer = reports_dir(workspace) / f"{mr.ticket}-build-review-{review[0]}.md" if review else None
         answers = answer.read_text().strip()[:ANSWER_SHOWN] + "\n\n" if answer and answer.is_file() else ""
         repo = self._worktrees.repo(project, mr.ticket)
-        users = list(dict.fromkeys([*self._reviewers.get(project.id, repo.name), *authors]))
+        users = self._reviewers.get(project.id, repo.name) or list(dict.fromkeys(authors))
         host_project, _ = self._host_project(project, mr.ticket)
         try:
             asked = self._host.request_review(host_project, mr.number, users) if users else []

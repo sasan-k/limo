@@ -45,7 +45,7 @@ def _facts(entry: dict[str, object]) -> str:
 
 def mr_description(workspace: Path, ticket: str, title: str, board_json: str) -> str:
     """The MR/PR description for a ticket: its facts, the plan's Design, the files the build changed, and how
-    review works (comments go to Limo's Build agent; approve and merge when done)."""
+    review works (comments go to the agent; approve and merge when done)."""
     entries = [e for e in json.loads(board_json or "[]") if isinstance(e, dict) and e.get("id") == ticket]
     lines = [f"**{ticket}: {title}**" if title else f"**{ticket}**"]
     facts = _facts(entries[0]) if entries else ""
@@ -62,7 +62,7 @@ def mr_description(workspace: Path, ticket: str, title: str, board_json: str) ->
     lines += [
         "",
         "## Review",
-        "Please review and approve. Each comment goes to Limo's Build agent, which fixes it on this branch,"
+        "Please review and approve. Each comment goes to the agent, which fixes it on this branch,"
         " answers here and asks you to review again. Approve and merge when it is ready; the ticket is done"
         " once this merges.",
     ]

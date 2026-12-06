@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from limo.hosts.ports import (
-    LIMO_MARK,
+    OWN_MARKS,
     HostError,
     HostProject,
     IssueComment,
@@ -89,7 +89,7 @@ class FakeHost:
     def merge_request_comments(self, project: HostProject, number: int) -> list[ReviewComment]:
         self._check("merge_request_comments")
         self.calls.append(("merge_request_comments", number))
-        return [n for n in self.mrs[number].notes if not n.body.startswith(LIMO_MARK)]
+        return [n for n in self.mrs[number].notes if not n.body.startswith(OWN_MARKS)]
 
     def comment_merge_request(self, project: HostProject, number: int, body: str) -> None:
         self._check("comment_merge_request")
@@ -124,8 +124,8 @@ class FakeHost:
     def set_issue_status(self, project: HostProject, number: int, status: str) -> None:
         self._check("set_issue_status")
         issue = self.issues[number]
-        issue.labels = [label for label in issue.labels if not label.startswith("limo:")]
-        issue.labels.append(f"limo:{status}")
+        issue.labels = [label for label in issue.labels if not label.startswith(("agent:", "limo:"))]
+        issue.labels.append(f"agent:{status}")
         self.calls.append(("set_issue_status", number))
 
     def set_issue_title(self, project: HostProject, number: int, title: str) -> None:

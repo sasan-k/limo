@@ -79,11 +79,13 @@ def test_review_comments_go_to_a_build_fix_pass_and_the_reviewers_are_asked_agai
     wait_run(client, run["id"])
     assert client.post(STEP).json()["reason"] == "shipped"
     assert get_status(settings, "shop", "TKT-1") == "review"
-    assert host.mrs[1].reviewers == ["proxima", "ann"]
+    assert host.mrs[1].reviewers == ["proxima"]  # the reviewer set in Settings, not the other commenter
     reply = host.mrs[1].notes[-1].body
     assert reply.startswith(LIMO_MARK)
     assert "total() is cart_total()" in reply
-    assert "@proxima @ann please review and approve." in reply
+    assert "\n@proxima please review and approve." in reply
+    assert "@ann" not in reply
+    assert "limo" not in reply.lower()
     assert client.post(POLL).json()["changes_requested"] == []  # Limo's own reply is not a review
 
 
@@ -169,3 +171,18 @@ def test_feedback_waits_while_a_fix_is_under_way(
     set_status(settings, "shop", "TKT-1", "planned")
     r = client.post("/api/projects/shop/tickets/TKT-1/review", json={"text": "more"})
     assert (r.status_code, r.json()["error"]["code"]) == (409, "not_in_review")
+
+
+@NO_VERIFY
+def test_with_no_reviewers_set_the_commenters_are_asked_again(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    """No reviewers in Settings: after the fix pass, whoever commented is asked to review again."""
+    _build_and_ship(client, llm, settings, tmp_path)
+    host.request_changes(1, "rename total()", author="ann")
+    assert client.post(POLL).json()["changes_requested"] == ["TKT-1"]
+    llm.script = [*_built()]
+    wait_run(client, client.post(STEP).json()["run"]["id"])
+    assert client.post(STEP).json()["reason"] == "shipped"
+    assert host.mrs[1].reviewers == ["ann"]
+    assert host.mrs[1].notes[-1].body.endswith("\n@ann please review and approve.")

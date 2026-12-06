@@ -177,9 +177,9 @@ def test_ft_18_4_issue_create_and_status_replaces_old_limo_label(respx_mock, hos
         deleted = unquote(str(delete.calls.last.request.url))
         assert deleted.endswith("limo:todo")
         assert "bug" not in deleted
-        assert body_of(add) == {"labels": ["limo:planned"]}
+        assert body_of(add) == {"labels": ["agent:planned"]}
     else:
-        assert body_of(put) == {"add_labels": "limo:planned", "remove_labels": "limo:todo"}
+        assert body_of(put) == {"add_labels": "agent:planned", "remove_labels": "limo:todo"}
 
 
 @pytest.mark.parametrize("host_kind", HOSTS)

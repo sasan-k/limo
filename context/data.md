@@ -41,7 +41,7 @@
 - `agent_settings` — agent (PK), model, updated_at — `003_agent_settings.sql`
 - `agent_cli` — id (PK, always 1), cli, auth (`login`|`api_key`), updated_at — `024_agent_cli.sql` (ADR-23)
 - `artifact_branches` — id, project_id, repo, subject (`architecture` | `RQ-n`), branch, state (open|merged|closed), mr_number, mr_url, pushed_at, error (last push failure), created_at — `026_artifact_branches.sql`; last_comment_id (newest MR comment a revise run handled) — `027_artifact_feedback.sql`; one row per review cycle, the latest per (project, repo, subject) counts
-- `repo_reviewers` — project_id, repo, reviewers (comma-separated host logins) — `029_repo_reviewers.sql`; asked to review and approve along with the commenters
+- `repo_reviewers` — project_id, repo, reviewers (comma-separated host logins) — `029_repo_reviewers.sql`; asked to review and approve; when none is set, the commenters are asked instead
 - `review_todos` — id, project_id, repo, subject, body, link (the MR), created_at, done_at — `028_review_todos.sql`; what a feedback run left for the human (its `## Needs you` items, MR settings the host refused); open while done_at is null
 - `model_list` — id (PK, always 1), models (JSON `[{id, label}]`), base_url, fetched_at — `025_model_list.sql`; the last list fetched from the gateway's `/v1/models` (ADR-23)
 - `settings` — caps, polling interval (planned)

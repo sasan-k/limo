@@ -78,7 +78,7 @@ def test_ft_10_1_resolve_limit_escalates(
     assert body["run"] is None
     assert incidents[2]["status"] == "needs_human"
     assert incidents[2]["trigger"] == "blocked"
-    assert (issue.labels, issue.comments) == (["limo:blocked"], [])  # nothing about being stuck
+    assert (issue.labels, issue.comments) == (["agent:blocked"], [])  # nothing about being stuck
     assert _escalation_item(client)["ticket"] == "TKT-1"
 
 

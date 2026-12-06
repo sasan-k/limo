@@ -58,7 +58,7 @@ def test_ft_8_1_first_sync_creates_issue_per_ticket(
     write_workspace_file(settings, "shop", "work/requirements/RQ-2/scenarios/a.feature", POSTS_FEATURE)
     _run_step(client)
     assert [i.title for i in host.issues.values()] == ["TKT-4: Posts can be listed"]
-    assert host.issues[1].labels == ["limo:todo"]
+    assert host.issues[1].labels == ["agent:todo"]
 
 
 def test_ft_8_2_status_change_moves_label(
@@ -72,8 +72,8 @@ def test_ft_8_2_status_change_moves_label(
     set_status(settings, "shop", "TKT-1", "built")
     _run_step(client)
     _, issue = _issue_by_title(host, "TKT-1: Cart shows a total")
-    assert "limo:built" in issue.labels
-    assert "limo:planned" not in issue.labels
+    assert "agent:built" in issue.labels
+    assert "agent:planned" not in issue.labels
 
 
 def test_ft_8_3_repeated_sync_creates_no_duplicates(
@@ -130,7 +130,7 @@ def test_ft_8_7_label_failure_is_502_then_retried(
     assert r.json()["error"]["code"] == "host_error"
     _run_step(client)
     _, issue = _issue_by_title(host, "TKT-1: Cart shows a total")
-    assert "limo:planned" in issue.labels
+    assert "agent:planned" in issue.labels
 
 
 def test_issue_sync_skips_tickets_finished_before_first_sync(

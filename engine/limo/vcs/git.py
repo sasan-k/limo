@@ -8,7 +8,7 @@ from limo.executor.ports import CommandResult, Executor, ExecutorError
 
 # Used only where git has no identity configured: commits are otherwise authored by the configured user, as a
 # terminal push would be (hosts may reject authors who are not project members, e.g. GitLab's push rules).
-FALLBACK_IDENTITY = ("-c", "user.name=Limo", "-c", "user.email=limo@localhost")
+FALLBACK_IDENTITY = ("-c", "user.name=Agent", "-c", "user.email=agent@localhost")
 
 
 class GitError(Exception):
