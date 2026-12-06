@@ -77,7 +77,7 @@ def _register_status(respx_mock, host_kind: str, scenario: str) -> None:
     respx_mock.get(f"{GL_PROJECT}/merge_requests/7/approvals").mock(
         return_value=httpx.Response(200, json=fx("gitlab", APPROVALS[scenario]))
     )
-    respx_mock.get(f"{GL_PROJECT}/merge_requests/7/notes?sort=asc").mock(
+    respx_mock.get(f"{GL_PROJECT}/merge_requests/7/notes?sort=asc&per_page=100").mock(
         return_value=httpx.Response(200, json=fx("gitlab", NOTES[scenario]))
     )
     respx_mock.get(f"{GL}/user").mock(return_value=httpx.Response(200, json=fx("gitlab", "user")))
@@ -227,7 +227,7 @@ def test_ft_18_6_comment_and_list_mark_own_comments(respx_mock, host_kind):
         post = respx_mock.post(f"{GL_PROJECT}/issues/3/notes").mock(
             return_value=httpx.Response(201, json=fx("gitlab", "empty"))
         )
-        respx_mock.get(f"{GL_PROJECT}/issues/3/notes?sort=asc").mock(
+        respx_mock.get(f"{GL_PROJECT}/issues/3/notes?sort=asc&per_page=100").mock(
             return_value=httpx.Response(200, json=fx("gitlab", "notes"))
         )
 
@@ -262,7 +262,9 @@ def test_ft_18_7_external_failures_raise_host_error_without_token(respx_mock, ho
         )
         respx_mock.post(f"{GL_PROJECT}/issues").mock(return_value=httpx.Response(500, json={}))
         respx_mock.post(f"{GL_PROJECT}/issues/3/notes").mock(side_effect=httpx.ConnectError("boom"))
-        respx_mock.get(f"{GL_PROJECT}/issues/3/notes?sort=asc").mock(side_effect=httpx.ConnectError("boom"))
+        respx_mock.get(f"{GL_PROJECT}/issues/3/notes?sort=asc&per_page=100").mock(
+            side_effect=httpx.ConnectError("boom")
+        )
         respx_mock.get(f"{GL}/user").mock(return_value=httpx.Response(200, json=fx("gitlab", "user")))
     calls = [
         lambda: host.open_merge_request(project, "limo/TKT-1", "main", "TKT-1 (cart)"),
@@ -392,7 +394,7 @@ def test_gitlab_mr_comments_keep_every_human_note_but_none_of_limos(respx_mock):
         },
         {"id": 4, "body": "api.md misses /orders", "system": False, "author": {"username": "bob"}},
     ]
-    respx_mock.get(f"{GL_PROJECT}/merge_requests/7/notes?sort=asc").mock(
+    respx_mock.get(f"{GL_PROJECT}/merge_requests/7/notes?sort=asc&per_page=100").mock(
         return_value=httpx.Response(200, json=notes)
     )
     post = respx_mock.post(f"{GL_PROJECT}/merge_requests/7/notes").mock(

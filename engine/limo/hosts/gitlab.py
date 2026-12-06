@@ -16,6 +16,7 @@ from limo.hosts.repo_url import repo_host
 
 _LIMO_PREFIX = "limo:"
 _DEVELOPER = 30  # GitLab access level that may push branches and open merge requests
+NOTES = "notes?sort=asc&per_page=100"  # GitLab's default page is 20 notes: later ones would be missed
 
 
 class GitLabHost(HttpHost):
@@ -64,7 +65,7 @@ class GitLabHost(HttpHost):
         base = f"{self._project(project)}/merge_requests/{number}"
         mr = self._request("GET", base)
         approvals = self._request("GET", f"{base}/approvals")
-        notes = self._request("GET", f"{base}/notes?sort=asc")
+        notes = self._request("GET", f"{base}/{NOTES}")
         me = self._me(self._api(project))
         state: Literal["open", "merged", "closed"]
         if mr["state"] == "merged":
@@ -81,7 +82,7 @@ class GitLabHost(HttpHost):
         return MrStatus(state=state, approved=bool(approvals["approved"]), change_requests=changes)
 
     def merge_request_comments(self, project: HostProject, number: int) -> list[ReviewComment]:
-        notes = self._request("GET", f"{self._project(project)}/merge_requests/{number}/notes?sort=asc")
+        notes = self._request("GET", f"{self._project(project)}/merge_requests/{number}/{NOTES}")
         return [
             ReviewComment(str(note["id"]), note["body"])
             for note in notes
@@ -112,7 +113,7 @@ class GitLabHost(HttpHost):
         self._request("POST", f"{self._project(project)}/issues/{number}/notes", {"body": body})
 
     def issue_comments(self, project: HostProject, number: int) -> list[IssueComment]:
-        path = f"{self._project(project)}/issues/{number}/notes?sort=asc"
+        path = f"{self._project(project)}/issues/{number}/{NOTES}"
         notes = self._request("GET", path)
         me = self._me(self._api(project))
         return [

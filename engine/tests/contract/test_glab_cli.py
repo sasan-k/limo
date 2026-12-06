@@ -1,10 +1,12 @@
 import json
+import subprocess
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from limo.executor.local import OUTPUT_LIMIT, LocalExecutor
 from limo.executor.ports import CommandResult, ExecutorError
 from limo.hosts.glab_cli import GlabGitLabHost
 from limo.hosts.ports import HostError, HostProject, MergeRequestRef
@@ -78,7 +80,7 @@ def test_ft_31_3_status_reads_the_signed_in_user_through_glab() -> None:
         {
             ("GET", base): (200, {"state": "opened"}),
             ("GET", f"{base}/approvals"): (200, {"approved": False}),
-            ("GET", f"{base}/notes?sort=asc"): (200, notes),
+            ("GET", f"{base}/notes?sort=asc&per_page=100"): (200, notes),
             ("GET", "user"): (200, {"username": "dev"}),
         }
     )
@@ -98,3 +100,27 @@ def test_ft_31_4_glab_failures_are_host_errors(glab: FakeGlab, error: str) -> No
     """FT-31.4 an HTTP error, a glab error (not logged in) and a missing glab each fail as a HostError."""
     with pytest.raises(HostError, match=error):
         host(glab).repo_access(PROJECT)
+
+
+def test_an_unreadable_glab_answer_is_a_host_error() -> None:
+    """A cut or garbled body fails as a HostError (the page shows no feedback), not as a 500."""
+
+    class Cut(FakeGlab):
+        def run(
+            self, argv: Sequence[str], cwd: Path, timeout_s: float, env: Mapping[str, str] | None = None
+        ) -> CommandResult:
+            return CommandResult(0, 'HTTP/2.0 200 OK\r\n\r\n[{"id": 1, "body": "unterminat', "")
+
+    with pytest.raises(HostError, match="unreadable answer"):
+        host(Cut({})).merge_request_comments(PROJECT, 7)
+
+
+def test_git_and_glab_output_is_never_cut(tmp_path: Path) -> None:
+    """Limo parses git and glab output, so the output cap shown to agents does not apply to them."""
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    big = "x" * (OUTPUT_LIMIT * 2)
+    blob = subprocess.run(
+        ["git", "hash-object", "-w", "--stdin"], cwd=tmp_path, input=big, text=True, capture_output=True
+    ).stdout.strip()
+    result = LocalExecutor().run(["git", "cat-file", "-p", blob], tmp_path, 10.0)
+    assert result.stdout == big

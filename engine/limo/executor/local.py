@@ -5,7 +5,7 @@ from pathlib import Path
 
 from limo.executor.ports import CommandResult, ExecutorError
 
-OUTPUT_LIMIT = 20_000
+OUTPUT_LIMIT = 20_000  # what a test or tool run keeps of its output (it is shown to agents and in the UI)
 # Run directly, not through `mise exec`: they need no project toolchain, and mise inside a target repo would
 # read that repo's mise.toml / .tool-versions (install its tools, or fail on an untrusted config).
 DIRECT = frozenset({"git", "glab"})
@@ -34,6 +34,8 @@ class LocalExecutor:
             )
         except (subprocess.TimeoutExpired, OSError) as e:
             raise ExecutorError(str(e)) from e
+        if argv[0] in DIRECT:  # parsed by Limo (JSON, file lists): cut, it would be wrong, not shorter
+            return CommandResult(code=proc.returncode, stdout=proc.stdout, stderr=proc.stderr[:OUTPUT_LIMIT])
         return CommandResult(
             code=proc.returncode,
             stdout=proc.stdout[:OUTPUT_LIMIT],

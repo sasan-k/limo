@@ -47,7 +47,10 @@ class GlabGitLabHost(GitLabHost):
             raise HostError(f"gitlab {method} {endpoint} failed: glab: {reason}")
         if status >= 400:
             raise HostError(f"gitlab {method} {endpoint} failed: {status}")
-        return json.loads(body) if body.strip() else None
+        try:
+            return json.loads(body) if body.strip() else None
+        except json.JSONDecodeError as e:
+            raise HostError(f"gitlab {method} {endpoint} failed: unreadable answer: {e}") from None
 
 
 def fields(body: Any) -> list[str]:
