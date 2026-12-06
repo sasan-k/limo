@@ -9,6 +9,7 @@ import { RunnerSwitch } from "@/components/RunnerSwitch";
 import { Select } from "@/components/Select";
 import { Sidebar } from "@/components/Sidebar";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { WorkingBadge } from "@/components/WorkingBadge";
 import { PAGE_ICON } from "@/lib/icons";
 import { AgentsPage } from "@/pages/AgentsPage";
 import { ArchitecturePage } from "@/pages/ArchitecturePage";
@@ -51,11 +52,12 @@ function ProjectPicker() {
   );
 }
 
-function TopBar({ page }: { page: PageName }) {
+function TopBar({ page, go }: { page: PageName; go: (page: PageName) => void }) {
   return (
     <header className="bg-background/40 sticky top-0 z-[5] flex h-14 items-center justify-between gap-4 px-6 backdrop-blur">
       <div>{PROJECT_PAGES.includes(page) && <ProjectPicker />}</div>
       <div className="flex items-center gap-2">
+        <WorkingBadge onOpen={() => go("Agents")} />
         <div role="group" aria-label="Runner controls" className="flex items-center gap-2">
           <RunnerSwitch />
           <ApprovalModeSwitch />
@@ -75,7 +77,7 @@ export function App() {
       <div className="bg-background text-foreground flex min-h-screen bg-(image:--app-bg) bg-fixed">
         <Sidebar pages={PAGE_ICON} page={page} onSelect={setPage} />
         <div className="flex min-w-0 flex-1 flex-col">
-          <TopBar page={page} />
+          <TopBar page={page} go={setPage} />
           <main
             className={cn(
               "flex w-full min-w-0 flex-1 flex-col gap-6 p-6",

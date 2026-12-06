@@ -9,7 +9,7 @@
 - type: Figtree for UI; JetBrains Mono for IDs (RQ-n, TKT-n), paths, code, money, tokens; `tabular-nums` on every number column
 - scale: page title `text-3xl font-normal` · big numbers `text-4xl font-light` · section `text-sm font-semibold` · body `text-sm` · meta `text-xs text-muted-foreground`
 - spacing (4px grid): page `p-6` · sections `gap-6` · card `p-4 gap-3` · list row `px-3 py-2`
-- radius (`--radius` 0.5rem): buttons, badges, nav items `rounded-full`; panels/cards squarish `rounded-lg` (8px), inner boxes and tickets `rounded-md`; cards = no border + soft `shadow-xs`; icon buttons round with border; also `glow-active` (theme.css: info-blue pulsing glow on any card an agent is working on now)
+- radius (`--radius` 0.5rem): buttons, badges, nav items `rounded-full`; panels/cards squarish `rounded-lg` (8px), inner boxes and tickets `rounded-md`; cards = no border + soft `shadow-xs`; icon buttons round with border; also `glow-active` (theme.css: info-blue pulsing glow on any card an agent is working on now); top bar working badge: `rounded-full` info-tone pill with `glow-active` and a pinging info dot, "build · TKT-3" or "N agents working" (title lists all), opens Agents; hidden while every agent is idle
 
 ## Icons
 - lucide only; `size-4` inline/buttons, `size-3.5` in badges, `size-5` page header, `size-8` empty state; `aria-hidden`

@@ -142,3 +142,19 @@ test("runs list shows each run newest first: agent, ticket, result and cost", as
     "warning",
   );
 });
+
+test("the top bar glows with what is working while an agent runs, opens Agents, and hides when all idle", async () => {
+  const cards = { current: [card({ state: "active" })] };
+  serveCards(cards);
+  renderApp("Home");
+  const badge = await screen.findByRole("button", { name: "Agents working: build · TKT-1" });
+  expect(badge).toHaveTextContent("build · TKT-1");
+  cards.current = [card({ state: "active" }), card({ agent: "plan", ticket: "TKT-2", state: "active" })];
+  act(() => FakeEventSource.last?.emit("run.started"));
+  await vi.waitFor(() => expect(badge).toHaveTextContent("2 agents working"));
+  fireEvent.click(badge);
+  expect(await screen.findByTestId("agent-card-build")).toBeInTheDocument();
+  cards.current = [card()];
+  act(() => FakeEventSource.last?.emit("run.finished"));
+  await vi.waitFor(() => expect(screen.queryByRole("button", { name: /Agents working/ })).toBeNull());
+});
