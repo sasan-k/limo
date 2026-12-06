@@ -204,11 +204,15 @@ class ArchitectureService:
     def _answer(self, repo: Repo, record: ArtifactBranch, run: Run, pushed: bool) -> None:
         """A revise run's feedback is handled: its comments stop showing; the MR gets the run's answer."""
         upto = run_upto(run.args)
+        authors = self._reviews.authors_upto(repo, record, upto)
         if upto is not None:
             self._reviews.handled(record, upto)
         head = f"Pushed review fixes to `{record.branch}`." if pushed else "No context/ change was pushed."
         answer = (run.output or "").strip()[:REPLY_LIMIT]
-        self._reviews.reply(repo, record, f"{head}\n\n{answer}" if answer else head)
+        asked = self._reviews.ask_review(repo, record, authors)
+        mentions = " ".join(f"@{u}" for u in asked)
+        ask = f"{mentions} please review again and approve." if asked else "Please review again and approve."
+        self._reviews.reply(repo, record, "\n\n".join(part for part in (head, answer, ask) if part))
 
     def _push(self, project: Project, repo: Repo, record: ArtifactBranch) -> str | None:
         try:

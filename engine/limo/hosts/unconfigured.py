@@ -29,6 +29,9 @@ class UnconfiguredHost:
     def comment_merge_request(self, project: HostProject, number: int, body: str) -> None:
         raise HostError("repo host adapter not configured")
 
+    def request_review(self, project: HostProject, number: int, users: list[str]) -> list[str]:
+        raise HostError("repo host adapter not configured")
+
     def create_issue(self, project: HostProject, title: str) -> IssueRef:
         raise HostError("repo host adapter not configured")
 

@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import quote
 
 from limo.hosts.http import HttpHost
@@ -15,6 +15,10 @@ from limo.hosts.ports import (
 )
 
 _LIMO_PREFIX = "limo:"
+
+
+def _login(item: dict[str, Any]) -> str:
+    return str((item.get("user") or {}).get("login") or "")  # a deleted account has no user
 
 
 class GitHubHost(HttpHost):
@@ -74,13 +78,22 @@ class GitHubHost(HttpHost):
         repo = self._repo(project)
         reviews = self._request("GET", f"/repos/{repo}/pulls/{number}/reviews")
         comments = self._request("GET", f"/repos/{repo}/issues/{number}/comments")
-        found = [(r["submitted_at"] or "", f"r{r['id']}", r["body"] or "") for r in reviews]
-        found += [(c["created_at"], str(c["id"]), c["body"] or "") for c in comments]
+        found = [(r["submitted_at"] or "", f"r{r['id']}", r["body"] or "", _login(r)) for r in reviews]
+        found += [(c["created_at"], str(c["id"]), c["body"] or "", _login(c)) for c in comments]
         return [
-            ReviewComment(cid, body)
-            for _, cid, body in sorted(found)
+            ReviewComment(cid, body, author)
+            for _, cid, body, author in sorted(found)
             if body.strip() and not body.startswith(LIMO_MARK)
         ]
+
+    def request_review(self, project: HostProject, number: int, users: list[str]) -> list[str]:
+        """Re-request their review (it works for someone who already reviewed, too)."""
+        me = self._me()
+        asked = [u for u in dict.fromkeys(users) if u and u != me]
+        if asked:
+            path = f"/repos/{self._repo(project)}/pulls/{number}/requested_reviewers"
+            self._request("POST", path, {"reviewers": asked})
+        return asked
 
     def comment_merge_request(self, project: HostProject, number: int, body: str) -> None:
         self.comment_issue(project, number, body)  # a PR's conversation is its issue's comments

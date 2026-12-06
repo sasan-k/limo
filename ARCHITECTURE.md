@@ -117,7 +117,7 @@ flowchart LR
         subgraph ENG["engine/ (Python)"]
             RUN[Runner<br/>ships each ticket's plan + reports in its MR<br/>one stage per active ticket without a run, up to max_concurrent (default 2)<br/>a ticket and its parts = one active ticket<br/>dispatch by ticket status · plans only queued tickets · active-ticket cap · stuck guard<br/>manual mode: approval after each stage<br/>writes ticket_events<br/>never starts spec/architecture]
             RQS[Requirements<br/>RQ-n status · Create tickets<br/>files → limo/RQ-n after each step · Create MR]
-            ARS[Architecture<br/>3 run buttons · push context/ to limo/architecture-n<br/>Create MR · docs · git history<br/>Review feedback: MR comments + typed → Apply feedback (revise run) → push + answer on MR]
+            ARS[Architecture<br/>3 run buttons · push context/ to limo/architecture-n<br/>Create MR · docs · git history<br/>Review feedback: MR comments + typed → Apply feedback (revise run) → push + answer on MR + ask commenters to review & approve]
             RT[Agent runtime<br/>claude -p per run · or Messages API loop<br/>build of > 10 steps: one session per step window<br/>plan starts with its standard docs preloaded · command output ≤ 4k chars]
             APR[Approvals<br/>ApprovalGate holds a stage result as awaiting_approval · approvals table<br/>approve → result status · reject → rerun stage with note · limit → escalate]
             AUD[Context audit — off by default<br/>switch: /api/context-audit · mise run audit:on/off<br/>transcript per run · report: context per turn, reads × turns re-sent, repeats]

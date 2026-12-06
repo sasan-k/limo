@@ -67,6 +67,23 @@ class ArtifactReviews:
             return []
         return new_since(comments, record.last_comment_id)
 
+    def authors_upto(self, repo: Repo, record: ArtifactBranch, upto: str | None) -> list[str]:
+        """Who wrote the MR comments not handled yet, up to `upto` (the ones a feedback run took)."""
+        comments = self.feedback(repo, record)
+        ids = [c.id for c in comments]
+        taken = comments[: ids.index(upto) + 1] if upto in ids else []
+        return list(dict.fromkeys(c.author for c in taken if c.author))
+
+    def ask_review(self, repo: Repo, record: ArtifactBranch, users: list[str]) -> list[str]:
+        """Ask `users` to review the MR again (the signed-in user is skipped); the logins asked."""
+        if record.mr_number is None or not users:
+            return []
+        try:
+            return self._host.request_review(_host_project(repo), record.mr_number, users)
+        except HostError as e:
+            log.warning("MR %s of %s: review not requested: %s", record.mr_number, record.branch, e)
+            return []
+
     def handled(self, record: ArtifactBranch, comment_id: str) -> None:
         self._branches.set_last_comment(record.id, comment_id)
 

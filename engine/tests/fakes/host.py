@@ -33,6 +33,7 @@ class FakeMr:
     approved: bool = False
     comments: list[ReviewComment] = field(default_factory=list)
     notes: list[ReviewComment] = field(default_factory=list)  # its discussion, Limo's replies included
+    reviewers: list[str] = field(default_factory=list)
 
 
 class FakeHost:
@@ -44,6 +45,7 @@ class FakeHost:
         self.issues: dict[int, FakeIssue] = {}
         self.fail_next: set[str] = set()
         self.can_push = True
+        self.me = "dev"  # the signed-in user (Limo acts as them)
 
     def _check(self, name: str) -> None:
         if name in self.fail_next:
@@ -88,8 +90,15 @@ class FakeHost:
     def comment_merge_request(self, project: HostProject, number: int, body: str) -> None:
         self._check("comment_merge_request")
         notes = self.mrs[number].notes
-        notes.append(ReviewComment(id=f"n{len(notes) + 1}", body=body))
+        notes.append(ReviewComment(id=f"n{len(notes) + 1}", body=body, author=self.me))
         self.calls.append(("comment_merge_request", number))
+
+    def request_review(self, project: HostProject, number: int, users: list[str]) -> list[str]:
+        self._check("request_review")
+        asked = [u for u in dict.fromkeys(users) if u and u != self.me]
+        self.mrs[number].reviewers += [u for u in asked if u not in self.mrs[number].reviewers]
+        self.calls.append(("request_review", ",".join(asked)))
+        return asked
 
     def create_issue(self, project: HostProject, title: str) -> IssueRef:
         self._check("create_issue")
@@ -139,10 +148,10 @@ class FakeHost:
         mr = self.mrs[number]
         mr.comments.append(ReviewComment(id=f"c{len(mr.comments) + 1}", body=body))
 
-    def comment(self, number: int, body: str) -> None:
+    def comment(self, number: int, body: str, author: str = "rev") -> None:
         """A human comments on the MR's discussion."""
         notes = self.mrs[number].notes
-        notes.append(ReviewComment(id=f"n{len(notes) + 1}", body=body))
+        notes.append(ReviewComment(id=f"n{len(notes) + 1}", body=body, author=author))
 
     def merge(self, number: int) -> None:
         mr = self.mrs[number]

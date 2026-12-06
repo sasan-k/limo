@@ -33,6 +33,7 @@ class IssueRef:
 class ReviewComment:
     id: str
     body: str
+    author: str = ""  # the host login of who wrote it
 
 
 @dataclass(frozen=True)
@@ -74,6 +75,11 @@ class RepoHost(Protocol):
 
     def comment_merge_request(self, project: HostProject, number: int, body: str) -> None:
         """Post `body` (it starts with `LIMO_MARK`) on the MR/PR's discussion."""
+        ...
+
+    def request_review(self, project: HostProject, number: int, users: list[str]) -> list[str]:
+        """Ask `users` (host logins) to review the MR/PR again; the signed-in user is skipped (one cannot
+        review one's own). Returns the logins asked."""
         ...
 
     def create_issue(self, project: HostProject, title: str) -> IssueRef: ...

@@ -84,10 +84,27 @@ class GitLabHost(HttpHost):
     def merge_request_comments(self, project: HostProject, number: int) -> list[ReviewComment]:
         notes = self._request("GET", f"{self._project(project)}/merge_requests/{number}/{NOTES}")
         return [
-            ReviewComment(str(note["id"]), note["body"])
+            ReviewComment(str(note["id"]), note["body"], note["author"]["username"])
             for note in notes
             if not note["system"] and not note["body"].startswith(LIMO_MARK)
         ]
+
+    def request_review(self, project: HostProject, number: int, users: list[str]) -> list[str]:
+        """Add them to the MR's reviewers (kept: the ones already there); the @mention in Limo's reply is
+        what notifies them again."""
+        me = self._me(self._api(project))
+        asked = [u for u in dict.fromkeys(users) if u and u != me]
+        if not asked:
+            return []
+        path = f"{self._project(project)}/merge_requests/{number}"
+        current = [r["id"] for r in self._request("GET", path).get("reviewers") or []]
+        found = [
+            self._request("GET", f"{self._api(project)}/users?username={quote(u, safe='')}") for u in asked
+        ]
+        ids = [match[0]["id"] for match in found if match and match[0]["id"] not in current]
+        if ids:  # a comma-separated list: GitLab reads it as the id array (and glab sends plain fields)
+            self._request("PUT", path, {"reviewer_ids": ",".join(str(i) for i in current + ids)})
+        return asked
 
     def comment_merge_request(self, project: HostProject, number: int, body: str) -> None:
         self._request("POST", f"{self._project(project)}/merge_requests/{number}/notes", {"body": body})

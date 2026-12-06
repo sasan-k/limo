@@ -406,8 +406,8 @@ def test_gitlab_mr_comments_keep_every_human_note_but_none_of_limos(respx_mock):
     host.comment_merge_request(project_for("gitlab"), 7, "<!-- limo -->\ndone")
 
     assert comments == [
-        ReviewComment("2", "Split layout.md per module"),
-        ReviewComment("4", "api.md misses /orders"),
+        ReviewComment("2", "Split layout.md per module", "me"),
+        ReviewComment("4", "api.md misses /orders", "bob"),
     ]
     assert body_of(post) == {"body": "<!-- limo -->\ndone"}
 
@@ -419,11 +419,17 @@ def test_github_pr_comments_merge_reviews_and_conversation_in_time_order(respx_m
             "body": "Rename the Shape section",
             "state": "COMMENTED",
             "submitted_at": "2026-12-06T10:05:00Z",
+            "user": {"login": "rev"},
         },
         {"id": 10, "body": "", "state": "APPROVED", "submitted_at": "2026-12-06T10:09:00Z"},
     ]
     comments = [
-        {"id": 31, "body": "stack.md: Python 3.12, not 3.11", "created_at": "2026-12-06T10:01:00Z"},
+        {
+            "id": 31,
+            "body": "stack.md: Python 3.12, not 3.11",
+            "created_at": "2026-12-06T10:01:00Z",
+            "user": {"login": "ann"},
+        },
         {"id": 32, "body": "<!-- limo -->\nPushed review fixes", "created_at": "2026-12-06T10:07:00Z"},
     ]
     respx_mock.get(f"{GH_REPO}/pulls/7/reviews").mock(return_value=httpx.Response(200, json=reviews))
@@ -437,7 +443,34 @@ def test_github_pr_comments_merge_reviews_and_conversation_in_time_order(respx_m
     host.comment_merge_request(project_for("github"), 7, "<!-- limo -->\ndone")
 
     assert found == [
-        ReviewComment("31", "stack.md: Python 3.12, not 3.11"),
-        ReviewComment("r9", "Rename the Shape section"),
+        ReviewComment("31", "stack.md: Python 3.12, not 3.11", "ann"),
+        ReviewComment("r9", "Rename the Shape section", "rev"),
     ]
     assert body_of(post) == {"body": "<!-- limo -->\ndone"}
+
+
+def test_gitlab_request_review_adds_the_commenters_as_reviewers(respx_mock):
+    """The signed-in user is skipped; reviewers already on the MR stay; ids go comma-separated."""
+    respx_mock.get(f"{GL}/user").mock(return_value=httpx.Response(200, json=fx("gitlab", "user")))
+    respx_mock.get(f"{GL_PROJECT}/merge_requests/7").mock(
+        return_value=httpx.Response(200, json={"reviewers": [{"id": 5}]})
+    )
+    respx_mock.get(f"{GL}/users?username=bob").mock(return_value=httpx.Response(200, json=[{"id": 9}]))
+    put = respx_mock.put(f"{GL_PROJECT}/merge_requests/7").mock(return_value=httpx.Response(200, json={}))
+
+    asked = make_host("gitlab").request_review(project_for("gitlab"), 7, ["bob", "limo-bot", "bob"])
+
+    assert asked == ["bob"]
+    assert body_of(put) == {"reviewer_ids": "5,9"}
+
+
+def test_github_request_review_re_requests_the_commenters(respx_mock):
+    respx_mock.get(f"{GH}/user").mock(return_value=httpx.Response(200, json=fx("github", "user")))
+    post = respx_mock.post(f"{GH_REPO}/pulls/7/requested_reviewers").mock(
+        return_value=httpx.Response(201, json={})
+    )
+
+    asked = make_host("github").request_review(project_for("github"), 7, ["limo-bot", "ann", "rev"])
+
+    assert asked == ["ann", "rev"]
+    assert body_of(post) == {"reviewers": ["ann", "rev"]}

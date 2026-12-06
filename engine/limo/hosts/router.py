@@ -49,6 +49,9 @@ class RoutedHost:
     def comment_merge_request(self, project: HostProject, number: int, body: str) -> None:
         self._pick(project).comment_merge_request(project, number, body)
 
+    def request_review(self, project: HostProject, number: int, users: list[str]) -> list[str]:
+        return self._pick(project).request_review(project, number, users)
+
     def create_issue(self, project: HostProject, title: str) -> IssueRef:
         return self._pick(project).create_issue(project, title)
 

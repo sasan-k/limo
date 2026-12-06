@@ -224,12 +224,15 @@ def test_review_feedback_round_trip_until_merged(
     client: TestClient, llm: FakeLlm, host: FakeHost, tmp_path: Path
 ) -> None:
     """MR comments show on the page; Apply feedback runs revise with them (plus typed feedback), pushes the
-    fixes to the same branch and answers on the MR; handled comments stop showing; new ones show again."""
+    fixes to the same branch and answers on the MR, asking the comments' authors (not the signed-in user)
+    to review again and approve; handled comments stop showing; new ones show again."""
     _open_reviewed_branch(client, llm, tmp_path)
     host.comment(1, "code-rules.md: max 60 lines per function")
+    host.comment(1, "and keep it short", author="dev")
     overview = client.get(BASE).json()
     assert [(n["id"], n["body"]) for n in overview["feedback"]] == [
-        ("n1", "code-rules.md: max 60 lines per function")
+        ("n1", "code-rules.md: max 60 lines per function"),
+        ("n2", "and keep it short"),
     ]
     llm.script = [
         _write("context/code-rules.md", "# Code rules\n- max 60 lines per function\n", "tu_1"),
@@ -243,15 +246,18 @@ def test_review_feedback_round_trip_until_merged(
     assert task.startswith(
         "mode=revise\nreview feedback to apply:\n"
         "- [MR comment n1] code-rules.md: max 60 lines per function\n"
+        "- [MR comment n2] and keep it short\n"
         "- [from the Architecture page] Keep INDEX.md short"
     )
     assert _origin_log(tmp_path, branch=BRANCH)[0] == "architecture: review fixes"
     reply = host.mrs[1].notes[-1].body
     assert reply.startswith("<!-- limo -->\nPushed review fixes to `limo/architecture-1`.")
     assert "code-rules.md gets the 60-line rule" in reply
+    assert reply.endswith("@rev please review again and approve.")
+    assert host.mrs[1].reviewers == ["rev"]
     assert client.get(BASE).json()["feedback"] == []
     host.comment(1, "stack.md: say Python 3.12")
-    assert [n["id"] for n in client.get(BASE).json()["feedback"]] == ["n3"]
+    assert [n["id"] for n in client.get(BASE).json()["feedback"]] == ["n4"]
     host.merge(1)
     assert client.get(BASE).json()["feedback"] == []
 
@@ -332,3 +338,17 @@ def test_invalid_architecture_requests_are_rejected(client: TestClient, tmp_path
     r = client.get(f"{BASE}/file", params={"path": "context/missing.md"})
     assert r.status_code == 404
     assert client.get("/api/projects/nope/architecture").status_code == 404
+
+
+def test_typed_feedback_alone_still_asks_for_review_and_approval(
+    client: TestClient, llm: FakeLlm, host: FakeHost, tmp_path: Path
+) -> None:
+    """With no MR comments to credit, the answer still asks for review and approval, naming no one."""
+    _open_reviewed_branch(client, llm, tmp_path)
+    llm.script = [final("- page: nothing to change")]
+    assert _run_revise(client, "Is INDEX.md complete?")["status"] == "succeeded"
+    reply = host.mrs[1].notes[-1].body
+    assert reply.endswith(
+        "No context/ change was pushed.\n\n- page: nothing to change\n\nPlease review again and approve."
+    )
+    assert ("request_review", "") not in host.calls
