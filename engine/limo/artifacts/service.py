@@ -1,6 +1,7 @@
 """Merge requests for generated artifacts: opened from the UI, their state read back from the host."""
 
 import logging
+from dataclasses import dataclass
 
 from limo.artifacts.repo import ArtifactBranch, ArtifactBranchRepo
 from limo.artifacts.todos import ReviewTodo, ReviewTodoRepo, TodoSubject
@@ -8,6 +9,7 @@ from limo.common.errors import Conflict, ExternalError, NotFound
 from limo.hosts.ports import LIMO_MARK, HostError, HostProject, MrChanges, RepoHost, ReviewComment, new_since
 from limo.inbox.models import InboxItem
 from limo.projects.models import Project, Repo
+from limo.projects.reviewers import ReviewerRepo
 from limo.projects.ticket_repos import ProjectRepos
 
 log = logging.getLogger(__name__)
@@ -21,14 +23,20 @@ def _host_project(repo: Repo) -> HostProject:
     return HostProject(repo.name, repo.git_url, repo.host)
 
 
+@dataclass(frozen=True)
+class ReviewStores:
+    branches: ArtifactBranchRepo
+    todos: ReviewTodoRepo
+    reviewers: ReviewerRepo  # set per repo in Settings
+
+
 class ArtifactReviews:
-    def __init__(
-        self, branches: ArtifactBranchRepo, host: RepoHost, repos: ProjectRepos, todos: ReviewTodoRepo
-    ) -> None:
-        self._branches = branches
+    def __init__(self, stores: ReviewStores, host: RepoHost, repos: ProjectRepos) -> None:
+        self._branches = stores.branches
+        self._todos = stores.todos
+        self._reviewers = stores.reviewers
         self._host = host
         self._repos = repos
-        self._todos = todos
 
     def refresh(self, repo: Repo, record: ArtifactBranch) -> ArtifactBranch:
         """The record with its MR's state as the host has it now (merged or closed end the review)."""
@@ -84,7 +92,9 @@ class ArtifactReviews:
         return list(dict.fromkeys(c.author for c in taken if c.author))
 
     def ask_review(self, repo: Repo, record: ArtifactBranch, users: list[str]) -> list[str]:
-        """Ask `users` to review the MR again (the signed-in user is skipped); the logins asked."""
+        """Ask the repo's reviewers from Settings and `users` (the commenters) to review the MR again (the
+        signed-in user is skipped); the logins asked."""
+        users = list(dict.fromkeys([*self._reviewers.get(record.project_id, record.repo), *users]))
         if record.mr_number is None or not users:
             return []
         try:

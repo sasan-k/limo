@@ -12,6 +12,8 @@ from limo.projects.models import (
     Repo,
     RepoCheckIn,
     RepoIn,
+    Reviewers,
+    ReviewersBody,
     SyncResult,
 )
 from limo.projects.service import ProjectService
@@ -48,9 +50,19 @@ def projects_router(service: ProjectService, admin: ProjectAdmin) -> APIRouter:
     return router
 
 
+def _reviewer_routes(router: APIRouter, admin: ProjectAdmin) -> None:
+    @router.get("/{repo}/reviewers", response_model=Reviewers)
+    def get_reviewers(name: str, repo: str) -> Reviewers:
+        return admin.reviewers(name, repo)
+
+    @router.put("/{repo}/reviewers", response_model=Reviewers)
+    def set_reviewers(name: str, repo: str, body: ReviewersBody) -> Reviewers:
+        return admin.set_reviewers(name, repo, body)
+
+
 def repos_router(admin: ProjectAdmin) -> APIRouter:
     """A project's repos and each repo's settings (connection check, workspace sync, default branch,
-    commit author)."""
+    commit author, reviewers)."""
     router = APIRouter(prefix="/api/projects/{name}/repos")
 
     @router.get("", response_model=list[Repo])
@@ -86,4 +98,5 @@ def repos_router(admin: ProjectAdmin) -> APIRouter:
     def set_commit_author(name: str, repo: str, body: CommitAuthorBody) -> CommitAuthor:
         return admin.set_commit_author(name, repo, body)
 
+    _reviewer_routes(router, admin)
     return router

@@ -43,5 +43,6 @@ export type EngineVersion = components["schemas"]["EngineVersion"];
 export type BudgetDefaults = components["schemas"]["Defaults"];
 export type Repo = components["schemas"]["Repo"];
 export type CommitAuthor = components["schemas"]["CommitAuthor"];
+export type Reviewers = components["schemas"]["Reviewers"];
 export type ArtifactReview = components["schemas"]["ArtifactReview"];
 export type ReviewNote = components["schemas"]["ReviewNote"];

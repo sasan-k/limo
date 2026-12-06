@@ -178,6 +178,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{name}/repos/{repo}/reviewers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Reviewers */
+        get: operations["get_reviewers_api_projects__name__repos__repo__reviewers_get"];
+        /** Set Reviewers */
+        put: operations["set_reviewers_api_projects__name__repos__repo__reviewers_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/version": {
         parameters: {
             query?: never;
@@ -1869,6 +1887,19 @@ export interface components {
             /** Body */
             body: string;
         };
+        /**
+         * Reviewers
+         * @description Host logins asked to review and approve this repo's MRs whenever Limo asks for a review.
+         */
+        Reviewers: {
+            /** Reviewers */
+            reviewers: string[];
+        };
+        /** ReviewersBody */
+        ReviewersBody: {
+            /** Reviewers */
+            reviewers: string[];
+        };
         /** RollbackIn */
         RollbackIn: {
             /** Version */
@@ -2552,6 +2583,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CommitAuthor"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_reviewers_api_projects__name__repos__repo__reviewers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                repo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Reviewers"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_reviewers_api_projects__name__repos__repo__reviewers_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                repo: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewersBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Reviewers"];
                 };
             };
             /** @description Validation Error */

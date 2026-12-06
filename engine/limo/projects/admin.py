@@ -18,9 +18,12 @@ from limo.projects.models import (
     Repo,
     RepoCheckIn,
     RepoIn,
+    Reviewers,
+    ReviewersBody,
     SyncResult,
 )
 from limo.projects.repo import ProjectRepo, RepoRepo
+from limo.projects.reviewers import ReviewerRepo
 from limo.projects.ticket_repos import ProjectRepos
 from limo.vcs.git import GitError, GitOps
 
@@ -36,6 +39,7 @@ class AdminStores:
     projects: ProjectRepo
     repos: RepoRepo
     runs: ActiveRuns
+    reviewers: ReviewerRepo | None = None
 
 
 @dataclass(frozen=True)
@@ -99,6 +103,8 @@ class ProjectAdmin:
             if self._in_use(project, repo):
                 raise Conflict("repo_in_use", f"a ticket is still working in {repo_name}")
             self._stores.repos.delete(project.id, repo_name)
+            if self._stores.reviewers is not None:
+                self._stores.reviewers.set(project.id, repo_name, [])
             shutil.rmtree(repo.workspace, ignore_errors=True)
             if self._paths.architecture_dir is not None:
                 shutil.rmtree(self._paths.architecture_dir / project.id / repo_name, ignore_errors=True)
@@ -169,6 +175,21 @@ class ProjectAdmin:
             except GitError as e:
                 raise ExternalError("git_failed", "could not save the repo's git config") from e
         return self.commit_author(name, repo_name)
+
+    def reviewers(self, name: str, repo_name: str) -> Reviewers:
+        project = self._get(name)
+        self._repos.get(project, repo_name)
+        found = [] if self._stores.reviewers is None else self._stores.reviewers.get(project.id, repo_name)
+        return Reviewers(reviewers=found)
+
+    def set_reviewers(self, name: str, repo_name: str, body: ReviewersBody) -> Reviewers:
+        """Who is asked to review and approve this repo's MRs (with whoever commented); empty: commenters."""
+        project = self._get(name)
+        self._repos.get(project, repo_name)
+        logins = list(dict.fromkeys(r.removeprefix("@") for r in body.reviewers))
+        if self._stores.reviewers is not None:
+            self._stores.reviewers.set(project.id, repo_name, logins)
+        return self.reviewers(name, repo_name)
 
     def remove(self, name: str) -> None:
         with self._lock:

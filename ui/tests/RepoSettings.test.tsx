@@ -88,3 +88,22 @@ test("FT-1.30 Save author sets the repo's commit author; Use my git config drops
     ]),
   );
 });
+
+test("Save reviewers sets the logins asked to review this repo's MRs", async () => {
+  const path = "/api/projects/shop/repos/shop/reviewers";
+  const { calls } = serve({
+    [`PUT ${path}`]: { status: 200, body: { reviewers: ["proxima", "sam"] } },
+  });
+  const panel = await repo();
+  const input = await panel.findByRole("textbox", { name: "Reviewers" });
+  fireEvent.change(input, { target: { value: "@proxima, sam" } });
+  fireEvent.click(panel.getByRole("button", { name: "Save reviewers" }));
+  await vi.waitFor(() =>
+    expect(calls.filter((c) => c.method === "PUT")).toEqual([
+      { method: "PUT", path, body: { reviewers: ["proxima", "sam"] } },
+    ]),
+  );
+  await vi.waitFor(() =>
+    expect(panel.getByRole("textbox", { name: "Reviewers" })).toHaveValue("@proxima, @sam"),
+  );
+});

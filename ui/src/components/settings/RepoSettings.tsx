@@ -6,6 +6,7 @@ import type { Repo } from "@/api/types";
 import { ErrorNote, Loading } from "@/components/Notice";
 import { AddRepoForm } from "@/components/settings/AddRepoForm";
 import { CommitAuthorForm } from "@/components/settings/CommitAuthorForm";
+import { ReviewersForm } from "@/components/settings/ReviewersForm";
 import { repoPath } from "@/components/settings/ConnectionChecks";
 import { DefaultBranchForm } from "@/components/settings/DefaultBranchForm";
 import { RemoveWithConfirm } from "@/components/settings/RemoveWithConfirm";
@@ -43,6 +44,7 @@ function RepoCard({ project, repo }: { project: string; repo: Repo }) {
         current={repo.default_branch}
       />
       <CommitAuthorForm project={project} repo={repo.name} />
+      <ReviewersForm project={project} repo={repo.name} />
       {!repo.primary && (
         <RemoveWithConfirm
           name={repo.name}

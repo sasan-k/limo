@@ -60,6 +60,7 @@ export function serve(extra: Record<string, unknown> = {}, projects: Project[] =
         email: "dev@corp.example",
         scope: "user",
       },
+      "/api/projects/shop/repos/shop/reviewers": { reviewers: [] },
       "/api/agent-cards": CARDS,
       "/api/context-audit": { enabled: false },
       "/api/budgets/defaults": { ticket: "10.000000", agent: "5.000000" },

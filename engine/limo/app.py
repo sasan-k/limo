@@ -43,7 +43,7 @@ from limo.approvals.repo import ApprovalRepo
 from limo.approvals.service import ApprovalService
 from limo.architecture.service import ArchitectureService, ArchitectureStores
 from limo.artifacts.repo import ArtifactBranchRepo
-from limo.artifacts.service import ArtifactReviews
+from limo.artifacts.service import ArtifactReviews, ReviewStores
 from limo.artifacts.todos import ReviewTodoRepo
 from limo.audit.recorder import ContextAudit
 from limo.board.service import BoardService
@@ -77,6 +77,7 @@ from limo.llm.ports import AgentCli, LlmClient
 from limo.projects.admin import AdminPaths, AdminStores, ProjectAdmin
 from limo.projects.cloning import Cloner
 from limo.projects.repo import ProjectRepo, RepoRepo
+from limo.projects.reviewers import ReviewerRepo
 from limo.projects.service import ProjectService
 from limo.projects.ticket_repos import ProjectRepos
 from limo.prompts.repo import PromptSaveRepo
@@ -206,7 +207,9 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     shipping = ShippingService(git, host, MergeRequestRepo(settings.db_path), board, worktrees)
     incident_repo = IncidentRepo(settings.db_path)
     artifact_branches = ArtifactBranchRepo(settings.db_path)
-    reviews = ArtifactReviews(artifact_branches, host, project_repos, ReviewTodoRepo(settings.db_path))
+    reviewers = ReviewerRepo(settings.db_path)
+    review_stores = ReviewStores(artifact_branches, ReviewTodoRepo(settings.db_path), reviewers)
+    reviews = ArtifactReviews(review_stores, host, project_repos)
     requirements = RequirementService(
         RequirementRepo(settings.db_path),
         ProjectRepo(settings.db_path),
@@ -275,7 +278,9 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     )
     install_error_handlers(app)
     admin = ProjectAdmin(
-        AdminStores(ProjectRepo(settings.db_path), RepoRepo(settings.db_path), RunRepo(settings.db_path)),
+        AdminStores(
+            ProjectRepo(settings.db_path), RepoRepo(settings.db_path), RunRepo(settings.db_path), reviewers
+        ),
         git,
         cloner,
         host,

@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -94,6 +94,21 @@ class ConnectionReport(BaseModel):
 class SyncResult(BaseModel):
     default_branch: str
     pulled: int
+
+
+LOGIN = r"^@?[A-Za-z0-9][A-Za-z0-9._-]{0,99}$"
+
+
+class Reviewers(BaseModel):
+    """Host logins asked to review and approve this repo's MRs whenever Limo asks for a review."""
+
+    reviewers: list[str]
+
+
+class ReviewersBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reviewers: list[Annotated[str, Field(pattern=LOGIN)]] = Field(max_length=10)
 
 
 class CommitAuthorBody(BaseModel):

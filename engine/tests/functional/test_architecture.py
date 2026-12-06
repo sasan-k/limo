@@ -416,3 +416,21 @@ def test_mr_settings_the_host_refuses_become_a_todo(
 
 def mr_url(client: TestClient) -> str:
     return str(client.get(BASE).json()["review"]["mr_url"])
+
+
+def test_repo_reviewers_from_settings_are_asked_with_the_commenters(
+    client: TestClient, llm: FakeLlm, host: FakeHost, tmp_path: Path
+) -> None:
+    """Reviewers set for the repo in Settings are asked to review and approve too (first), plus whoever
+    commented; logins are saved without `@`, once each."""
+    _open_reviewed_branch(client, llm, tmp_path)
+    path = "/api/projects/shop/repos/shop/reviewers"
+    assert client.get(path).json() == {"reviewers": []}
+    saved = client.put(path, json={"reviewers": ["@proxima", "rev", "proxima"]})
+    assert saved.json() == {"reviewers": ["proxima", "rev"]}
+    assert client.put(path, json={"reviewers": ["bad name"]}).status_code == 422
+    host.comment(1, "stack.md: Python 3.12", author="ann")
+    llm.script = [final("- MR comment n1: not changed — already 3.12")]
+    assert _run_revise(client, "")["status"] == "succeeded"
+    assert host.mrs[1].notes[-1].body.endswith("@proxima @rev @ann please review again and approve.")
+    assert host.mrs[1].reviewers == ["proxima", "rev", "ann"]
