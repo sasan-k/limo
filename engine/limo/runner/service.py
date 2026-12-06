@@ -1,3 +1,4 @@
+import json
 import re
 import threading
 from dataclasses import dataclass
@@ -8,6 +9,7 @@ from limo.agents.models import RunIn
 from limo.agents.service import RunService
 from limo.approvals.models import STAGE_INPUT
 from limo.approvals.service import ApprovalService
+from limo.artifacts.service import ArtifactReviews
 from limo.common.errors import ExternalError, NotFound, Unprocessable
 from limo.hosts.issue_repo import IssueRepo
 from limo.hosts.issues import IssueService
@@ -50,6 +52,7 @@ class RunnerDeps:
     approvals: ApprovalService
     views: PlanViews
     repos: ProjectRepos
+    reviews: ArtifactReviews
 
 
 class RunnerService:
@@ -74,6 +77,7 @@ class RunnerService:
         self._approvals = deps.approvals
         self._views = deps.views
         self._repos = deps.repos
+        self._reviews = deps.reviews
         self._max_concurrent, self._max_active = limits
         self._lock = lock or threading.RLock()  # shared with architecture runs (one workspace checkout)
 
@@ -109,6 +113,11 @@ class RunnerService:
         held |= self._incidents.open_tickets(project.id)
         states = [s for s in states if s.id not in held and s.id not in busy]
         ready = [t for t in ready if t not in held and t not in busy and t in queued]
+        waiting = self._waiting_on_review(project)
+        if ready and not [t for t in ready if t not in waiting]:
+            ready, unmerged = [], True
+        else:
+            ready, unmerged = [t for t in ready if t not in waiting], False
         rerun = self._approvals.take_rerun(project, held)
         if rerun is not None:
             status = STAGE_INPUT[rerun.stage]
@@ -118,11 +127,20 @@ class RunnerService:
             return StepResult(run=None, reason="shipped")
         target = self._target(states, ready, active)
         if isinstance(target, str):
-            return StepResult(run=None, reason=target)
+            reason = "requirement_unmerged" if target == "no_ready_ticket" and unmerged else target
+            return StepResult(run=None, reason=reason)
         agent, ticket, ticket_status = target
         note = self._incidents.consume_note(project.id, ticket) if agent == "plan" else None
         data = RunIn(agent=agent, ticket=ticket, ticket_status=ticket_status, note=note)
         return self._dispatch(project, data)
+
+    def _waiting_on_review(self, project: Project) -> set[str]:
+        """Tickets whose requirement document's files are not merged yet: they are not planned until then."""
+        unmerged = self._reviews.unmerged_requirements(project)
+        if not unmerged:
+            return set()
+        tickets = json.loads(self._board.board_json(Path(project.workspace), project.name))
+        return {str(t["id"]) for t in tickets if t.get("requirement") in unmerged}
 
     def _dispatch(self, project: Project, data: RunIn) -> StepResult:
         """Check out the ticket branch (fresh for a full rebuild) and start the stage run; a plan of a
@@ -227,6 +245,7 @@ class RunnerService:
         if project is None:
             raise NotFound("project_not_found", f"project {project_name} not found")
         result = self._shipping.poll(project)
+        self._reviews.poll(project)
         states, _ = self._board.read(Path(project.workspace), project.name)
         done = {s.id for s in states if s.status == "done"}
         self._shipping.release_auto_merge(project, {s.id for s in states if set(s.depends_on) <= done})

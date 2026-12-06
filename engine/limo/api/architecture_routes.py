@@ -33,6 +33,10 @@ def architecture_router(service: ArchitectureService) -> APIRouter:
     def push_context(name: str, repo: RepoName = None) -> ArchitectureOverview:
         return service.push(name, repo)
 
+    @router.post("/mr", response_model=ArchitectureOverview)
+    def open_context_mr(name: str, repo: RepoName = None) -> ArchitectureOverview:
+        return service.open_mr(name, repo)
+
     @router.get("/file", response_model=ContextDoc)
     def get_context_file(name: str, path: ContextPath, repo: RepoName = None) -> ContextDoc:
         return service.file(name, path, repo)

@@ -123,6 +123,11 @@ class Settings(BaseSettings):
         return self.data_dir / "transcripts"
 
     @property
+    def architecture_dir(self) -> Path:
+        """A worktree per repo on its open architecture branch: `<architecture_dir>/<project id>/<repo>`."""
+        return self.data_dir / "architecture"
+
+    @property
     def tickets_dir(self) -> Path:
         """One git worktree per active ticket: `<tickets_dir>/<project>/<ticket>`."""
         return self.data_dir / "tickets"

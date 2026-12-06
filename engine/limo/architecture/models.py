@@ -2,6 +2,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from limo.artifacts.models import ArtifactReview
 from limo.requirements.models import SpecRun
 
 ArchitectureMode = Literal["init-existing", "init-new", "refresh"]
@@ -38,10 +39,13 @@ class ContextDiff(BaseModel):
 
 
 class ArchitectureOverview(BaseModel):
-    """`context/` files on the default branch, the latest architecture runs, and whether one can start."""
+    """`context/` files on the open architecture branch (else the default branch), the latest architecture
+    runs, whether one can start, and the branch's review."""
 
-    branch: str
+    branch: str  # where the files shown come from
+    base: str  # the repo's default branch
     files: list[ContextFile]
     runs: list[SpecRun]
     blocked: str | None
     unpushed: int
+    review: ArtifactReview | None

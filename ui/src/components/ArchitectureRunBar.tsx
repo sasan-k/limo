@@ -6,6 +6,7 @@ import { useArchitectureUrl } from "@/api/architecture";
 import { postJson } from "@/api/client";
 import type { ArchitectureOverview } from "@/api/types";
 import { Notice } from "@/components/Notice";
+import { ReviewBar } from "@/components/ReviewBar";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 
@@ -22,6 +23,10 @@ function useArchitectureActions(project: string) {
     }),
     push: useMutation({
       mutationFn: () => postJson(url("push"), {}),
+      onSuccess: refresh,
+    }),
+    createMr: useMutation({
+      mutationFn: () => postJson(url("mr"), {}),
       onSuccess: refresh,
     }),
   };
@@ -74,7 +79,14 @@ function Blockers(props: { overview: ArchitectureOverview; actions: Actions }) {
   );
   return (
     <>
-      {overview.unpushed > 0 && (
+      <ReviewBar
+        review={overview.review}
+        base={overview.base}
+        push={actions.push}
+        createMr={actions.createMr}
+        waiting={`Plan and the other agents read ${overview.base}'s context/ until it is merged.`}
+      />
+      {overview.unpushed > 0 && !overview.review?.error && (
         <Notice tone="warning" icon={Upload} action={push}>
           <p>
             {overview.unpushed} context commit(s) on {overview.branch} are not pushed yet.
@@ -90,7 +102,8 @@ function Blockers(props: { overview: ArchitectureOverview; actions: Actions }) {
   );
 }
 
-/** The three architecture runs. Their context/ changes go straight to the default branch, no approval. */
+/** The three architecture runs. Their context/ changes go to the repo's open architecture branch, never
+ * straight to the default branch; Create MR sends that branch for review. */
 export function ArchitectureRunBar(props: { project: string; overview: ArchitectureOverview }) {
   const actions = useArchitectureActions(props.project);
   const [askStack, setAskStack] = useState(false);

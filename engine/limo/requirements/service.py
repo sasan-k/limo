@@ -4,13 +4,16 @@ import json
 import re
 import shutil
 import threading
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
 from limo.agents.models import Run, RunIn
 from limo.agents.service import RunService
-from limo.common.errors import Conflict, NotFound, Unprocessable
+from limo.artifacts.models import review_of
+from limo.artifacts.service import ArtifactReviews
+from limo.common.errors import Conflict, ExternalError, NotFound, Unprocessable
 from limo.events.bus import EventBus
 from limo.inbox.models import InboxItem
 from limo.projects.models import Project
@@ -24,6 +27,7 @@ from limo.requirements.models import (
     SpecRun,
 )
 from limo.requirements.paths import requirements_dir, rq_dir
+from limo.requirements.publish import RequirementPublisher
 from limo.requirements.questions import answer, open_questions
 from limo.requirements.repo import RequirementRepo, RequirementRow
 from limo.runner.tickets import TicketBoard
@@ -51,6 +55,13 @@ def _first_line(text: str) -> str:
     return line.strip().lstrip("#").strip()[:120] or "(empty)"
 
 
+@dataclass(frozen=True)
+class RequirementLinks:
+    events: EventBus
+    publisher: RequirementPublisher  # pushes the document's files to its review branch
+    reviews: ArtifactReviews  # that branch's MR
+
+
 class RequirementService:
     def __init__(
         self,
@@ -58,13 +69,15 @@ class RequirementService:
         projects: ProjectRepo,
         runs: RunService,
         board: TicketBoard,
-        events: EventBus,
+        links: "RequirementLinks",
     ) -> None:
         self._repo = repo
         self._projects = projects
         self._runs = runs
         self._board = board
-        self._events = events
+        self._events = links.events
+        self._publisher = links.publisher
+        self._reviews = links.reviews
         self._lock = threading.RLock()
 
     # ---------- intake ----------
@@ -78,6 +91,7 @@ class RequirementService:
             folder.mkdir(parents=True)
             self._write_request(folder, requirement, created_at, data.body)
             self._repo.add(project.id, requirement, created_at)
+            self._publisher.publish(project, requirement, "request")
         self._changed(project, requirement)
         return self._summary(project, self._row(project, requirement))
 
@@ -89,6 +103,7 @@ class RequirementService:
             self._write_request(
                 rq_dir(Path(project.workspace), requirement), requirement, row.created_at, data.body
             )
+            self._publisher.publish(project, requirement, "request edited")
         self._changed(project, requirement)
         return self._summary(project, row)
 
@@ -98,6 +113,7 @@ class RequirementService:
             self._editable(project, requirement)
             shutil.rmtree(rq_dir(Path(project.workspace), requirement), ignore_errors=True)
             self._repo.delete(project.id, requirement)
+            self._publisher.discard(project, requirement)
         self._changed(project, requirement)
 
     # ---------- reading ----------
@@ -121,6 +137,9 @@ class RequirementService:
             SpecRun(run=self._runs.get(run.id), calls=self._runs.tool_calls(run.id))
             for run in self._runs.runs_for_requirement(project.id, requirement)
         ]
+        record = self._publisher.record(project, requirement)
+        if record is not None:
+            self._reviews.refresh(project.repo(), record)
         summary = self._summary(project, row)
         body = _body(request.read_text()) if request.is_file() else ""
         return RequirementDetail(**summary.model_dump(), body=body, files=files, runs=runs)
@@ -143,6 +162,31 @@ class RequirementService:
         run = self._runs.start(project.name, RunIn(agent="spec", requirement=requirement))
         self._changed(project, requirement)
         return run
+
+    # ---------- review of its files ----------
+    def push(self, project_name: str, requirement: str) -> Requirement:
+        """Push again: the document's files to its branch after a failed push."""
+        project = self._project(project_name)
+        with self._lock:
+            row = self._row(project, requirement)
+            record = self._publisher.publish(project, requirement, "files")
+            if record is not None and record.error is not None:
+                raise ExternalError("git_failed", f"push failed: {record.error}")
+        return self._summary(project, row)
+
+    def open_mr(self, project_name: str, requirement: str) -> Requirement:
+        """The Create MR button: the document's branch into the default branch."""
+        project = self._project(project_name)
+        with self._lock:
+            row = self._row(project, requirement)
+            record = self._publisher.record(project, requirement)
+            if record is None or record.state == "merged":
+                raise Conflict("nothing_to_review", f"{requirement} has no files waiting for review")
+            if record.error is not None:
+                raise Conflict("branch_not_pushed", f"{record.branch} is not pushed; push again first")
+            summary = self._summary(project, row)
+            self._reviews.open_mr(project.repo(), record, f"{requirement}: {summary.title}")
+        return self._summary(project, row)
 
     # ---------- questions in the inbox ----------
     def inbox_questions(self) -> list[InboxItem]:
@@ -182,6 +226,7 @@ class RequirementService:
             path = rq_dir(Path(project.workspace), requirement) / "questions.md"
             if row.status != "questions" or not answer(path, question, " ".join(text.split()), "inbox"):
                 raise Conflict("hold_cleared", f"{question} of {requirement} is not open")
+            self._publisher.publish(project, requirement, f"answer {question}")
             self._changed(project, requirement)
             if open_questions(path):
                 return None
@@ -216,6 +261,7 @@ class RequirementService:
         workspace = Path(project.workspace)
         folder = rq_dir(workspace, row.id)
         self._take_title(project, row.id, folder)
+        self._publisher.publish(project, row.id, "spec")
         if open_questions(folder / "questions.md"):
             self._set(project, row.id, "questions")
         elif not (folder / "map.yaml").is_file():
@@ -275,6 +321,7 @@ class RequirementService:
             status=cast(RequirementStatus, row.status),
             error=row.error,
             created_at=row.created_at,
+            review=review_of(self._publisher.record(project, row.id)),
         )
 
     def _changed(self, project: Project, requirement: str) -> None:

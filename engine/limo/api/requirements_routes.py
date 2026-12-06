@@ -39,4 +39,12 @@ def requirements_router(service: RequirementService) -> APIRouter:
     def create_tickets(name: str, rq: Annotated[str, Path(pattern=RQ)]) -> Run:
         return service.create_tickets(name, rq)
 
+    @router.post("/{rq}/push", response_model=Requirement)
+    def push_requirement(name: str, rq: Annotated[str, Path(pattern=RQ)]) -> Requirement:
+        return service.push(name, rq)
+
+    @router.post("/{rq}/mr", response_model=Requirement)
+    def open_requirement_mr(name: str, rq: Annotated[str, Path(pattern=RQ)]) -> Requirement:
+        return service.open_mr(name, rq)
+
     return router

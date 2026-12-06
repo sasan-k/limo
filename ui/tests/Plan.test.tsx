@@ -177,3 +177,39 @@ test("A spec question in the inbox takes a typed answer", async () => {
   fireEvent.click(entry.getByRole("button", { name: "Continue" }));
   await vi.waitFor(() => expect(calls.find((c) => c.method === "POST")?.body).toEqual({ response: "EUR" }));
 });
+
+test("A ticketed requirement on its branch offers Create MR and says its tickets wait for the merge", async () => {
+  const review = {
+    branch: "limo/RQ-2",
+    pushed: true,
+    error: null,
+    state: "open",
+    mr_number: null,
+    mr_url: null,
+  };
+  const routes = {
+    current: {
+      "/api/projects": [{ name: "shop" }],
+      [BASE]: [requirement({ review })],
+      [`${BASE}/RQ-2`]: detail({ review }),
+      [`POST ${BASE}/RQ-2/mr`]: { status: 200, body: requirement({ review }) },
+    } as Record<string, unknown>,
+  };
+  const calls = serveApi(routes);
+  await openPlan();
+  fireEvent.click(
+    within(await screen.findByRole("list", { name: "requirements" })).getByText("Tax on the cart"),
+  );
+  const view = within(await screen.findByRole("article", { name: "requirement RQ-2" }));
+  expect(view.getByText(/On branch/)).toHaveTextContent("On branch limo/RQ-2, not on the default branch yet");
+  expect(view.getByText("Its tickets are planned once this MR is merged.")).toBeInTheDocument();
+  routes.current[`${BASE}/RQ-2`] = detail({
+    review: { ...review, mr_number: 3, mr_url: "https://host.example/mr/3" },
+  });
+  fireEvent.click(view.getByRole("button", { name: "Create MR" }));
+  expect(await view.findByRole("link", { name: /MR #3/ })).toHaveAttribute(
+    "href",
+    "https://host.example/mr/3",
+  );
+  expect(calls.some((c) => c.method === "POST" && c.path === `${BASE}/RQ-2/mr`)).toBe(true);
+});

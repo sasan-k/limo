@@ -1,4 +1,5 @@
-"""Architecture page: three run buttons, context/ pushed straight to the default branch, docs and history."""
+"""Architecture page: three run buttons; context/ goes to the repo's open architecture branch (never straight
+to the default branch), Create MR opens its review; docs and history come from that branch."""
 
 import subprocess
 from pathlib import Path
@@ -8,9 +9,11 @@ from fastapi.testclient import TestClient
 
 from limo.config import Settings
 from tests.builders import add_cart_project, wait_run, write_workspace_file
+from tests.fakes.host import FakeHost
 from tests.fakes.llm import FakeLlm, final, tool_use
 
 BASE = "/api/projects/shop/architecture"
+BRANCH = "limo/architecture-1"
 
 
 def _write(path: str, content: str, tool_id: str) -> Any:
@@ -35,9 +38,9 @@ def _run(client: TestClient, mode: str = "init-existing", stack: str | None = No
     return wait_run(client, r.json()["id"])
 
 
-def _origin_log(tmp_path: Path, path: str = "context") -> list[str]:
+def _origin_log(tmp_path: Path, path: str = "context", branch: str = "main") -> list[str]:
     out = subprocess.run(
-        ["git", "--git-dir", str(tmp_path / "shop.git"), "log", "main", "--format=%s", "--", path],
+        ["git", "--git-dir", str(tmp_path / "shop.git"), "log", branch, "--format=%s", "--", path],
         check=True,
         capture_output=True,
         text=True,
@@ -45,21 +48,40 @@ def _origin_log(tmp_path: Path, path: str = "context") -> list[str]:
     return out.splitlines()
 
 
-def test_architecture_run_pushes_context_to_the_default_branch(
+def _origin_branches(tmp_path: Path) -> list[str]:
+    out = subprocess.run(
+        ["git", "--git-dir", str(tmp_path / "shop.git"), "branch", "--format=%(refname:short)"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    return out.split()
+
+
+def test_architecture_run_pushes_context_to_its_branch_never_the_default_one(
     client: TestClient, llm: FakeLlm, tmp_path: Path
 ) -> None:
-    """A run's context/ changes are committed and pushed to main with no approval; nothing else ships."""
+    """A run's context/ changes are committed and pushed to limo/architecture-1; main and code stay as is."""
     add_cart_project(client, tmp_path)
     llm.script = _snapshot_script()
     run = _run(client)
     assert run["status"] == "succeeded", run["error"]
     assert run["agent"] == "architecture"
     assert llm.requests[0].messages[0]["content"] == "mode=init-existing"
-    assert _origin_log(tmp_path) == ["architecture: init-existing"]
-    assert _origin_log(tmp_path, "src") == ["init"]
+    assert _origin_log(tmp_path) == []
+    assert _origin_log(tmp_path, branch=BRANCH) == ["architecture: init-existing"]
+    assert _origin_log(tmp_path, "src", BRANCH) == ["init"]
     overview = client.get(BASE).json()
+    assert (overview["branch"], overview["base"]) == (BRANCH, "main")
     assert overview["blocked"] is None
     assert overview["unpushed"] == 0
+    review = overview["review"]
+    assert (review["branch"], review["pushed"], review["state"], review["mr_url"]) == (
+        BRANCH,
+        True,
+        "open",
+        None,
+    )
     files = [(f["path"], f["group"], f["status"]) for f in overview["files"]]
     assert files == [
         ("context/INDEX.md", "snapshot", None),
@@ -70,6 +92,35 @@ def test_architecture_run_pushes_context_to_the_default_branch(
     calls = overview["runs"][0]["calls"]
     rejected = [c["target"] for c in calls if c["status"] == "rejected"]
     assert rejected == ["src/cart.py", "context/adr/ADR-1.md"]  # writes ADR records, never reads them
+
+
+def test_create_mr_opens_the_review_and_a_merge_starts_the_next_branch(
+    client: TestClient, llm: FakeLlm, host: FakeHost, tmp_path: Path
+) -> None:
+    """Runs add to the open branch; Create MR opens one MR; once merged, main has the snapshot and the next
+    run starts limo/architecture-2."""
+    add_cart_project(client, tmp_path)
+    r = client.post(f"{BASE}/mr")
+    assert r.status_code == 409
+    assert r.json()["error"]["code"] == "nothing_to_review"
+    llm.script = _snapshot_script()
+    _run(client)
+    llm.script = [_write("context/code-rules.md", "# Code rules\n- max 60 lines\n", "tu_1"), final()]
+    assert _run(client, "refresh")["status"] == "succeeded"
+    assert _origin_log(tmp_path, branch=BRANCH) == ["architecture: refresh", "architecture: init-existing"]
+    r = client.post(f"{BASE}/mr")
+    assert r.status_code == 200, r.text
+    assert r.json()["review"]["mr_url"] == "https://host.example/mr/1"
+    assert client.post(f"{BASE}/mr").status_code == 200  # the open MR again, not a second one
+    assert [(mr.branch, mr.base) for mr in host.mrs.values()] == [(BRANCH, "main")]
+    host.merge(1)
+    overview = client.get(BASE).json()
+    assert (overview["branch"], overview["review"]) == ("main", None)
+    assert [f["path"] for f in overview["files"]][:2] == ["context/INDEX.md", "context/code-rules.md"]
+    llm.script = [_write("context/INDEX.md", "# Shop — Context Index v2\n", "tu_1"), final()]
+    assert _run(client, "refresh")["status"] == "succeeded"
+    assert _origin_log(tmp_path, branch="limo/architecture-2")[0] == "architecture: refresh"
+    assert client.get(BASE).json()["review"]["branch"] == "limo/architecture-2"
 
 
 def test_context_file_history_and_diff_come_from_git(
@@ -117,20 +168,49 @@ def test_init_new_passes_the_chosen_stack(client: TestClient, llm: FakeLlm, tmp_
     run = _run(client, "init-new", "  Go + Postgres  ")
     assert run["status"] == "succeeded", run["error"]
     assert llm.requests[0].messages[0]["content"] == "mode=init-new\nchosen stack: Go + Postgres"
-    assert _origin_log(tmp_path) == []  # nothing written, nothing committed
+    assert BRANCH not in _origin_branches(tmp_path)  # nothing written, nothing pushed
+    assert client.get(BASE).json()["review"]["pushed"] is False
+    assert client.post(f"{BASE}/mr").json()["error"]["code"] == "branch_not_pushed"
 
 
-def test_run_is_refused_while_ticket_work_is_uncommitted(
+def test_uncommitted_workspace_changes_neither_block_nor_ship(
     client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
 ) -> None:
+    """The run works in its own worktree: changes left in the repo's workspace stay out of it."""
     add_cart_project(client, tmp_path)
     write_workspace_file(settings, "shop", "src/cart.py", "def total() -> int:\n    return 1\n")
-    blocked = client.get(BASE).json()["blocked"]
-    assert blocked.startswith("ticket work in progress")
-    r = client.post(f"{BASE}/runs", json={"mode": "refresh"})
-    assert r.status_code == 409
-    assert r.json()["error"]["code"] == "architecture_blocked"
-    assert llm.requests == []
+    assert client.get(BASE).json()["blocked"] is None
+    llm.script = _snapshot_script()
+    assert _run(client)["status"] == "succeeded"
+    assert _origin_log(tmp_path, "src", BRANCH) == ["init"]
+
+
+def test_unpushed_context_commits_on_the_default_branch_move_to_the_branch(
+    client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
+) -> None:
+    """An older Limo committed context/ on the default branch and its push was refused (wrong author): the
+    next run takes those commits to the architecture branch with the configured author; main goes back."""
+    add_cart_project(client, tmp_path)
+    workspace = settings.workspaces_dir / "shop"
+    write_workspace_file(settings, "shop", "context/INDEX.md", "# Old snapshot\n")
+    git = ["git", "-C", str(workspace)]
+    subprocess.run([*git, "config", "--local", "user.name", "Dev"], check=True)
+    subprocess.run([*git, "config", "--local", "user.email", "dev@example.com"], check=True)
+    subprocess.run([*git, "add", "context"], check=True)
+    old = ["-c", "user.name=Limo", "-c", "user.email=limo@localhost"]
+    subprocess.run([*git, *old, "commit", "-qm", "architecture: init-existing"], check=True)
+    llm.script = [final()]
+    assert _run(client, "refresh")["status"] == "succeeded"
+    ahead = subprocess.run([*git, "rev-list", "--count", "origin/main..main"], capture_output=True, text=True)
+    assert ahead.stdout.strip() == "0"
+    assert _origin_log(tmp_path) == []
+    assert _origin_log(tmp_path, branch=BRANCH) == ["architecture: init-existing"]
+    author = subprocess.run(
+        ["git", "--git-dir", str(tmp_path / "shop.git"), "log", "-1", "--format=%ae", BRANCH],
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    assert author == "dev@example.com"
 
 
 def test_failed_push_keeps_the_commit_and_push_again_sends_it(
@@ -147,13 +227,17 @@ def test_failed_push_keeps_the_commit_and_push_again_sends_it(
     overview = client.get(BASE).json()
     assert overview["unpushed"] == 1
     assert overview["blocked"] == "context changes are not pushed yet; push them first"
+    assert "protected branch" in overview["review"]["error"]
+    assert client.post(f"{BASE}/mr").json()["error"]["code"] == "branch_not_pushed"
     assert client.post(f"{BASE}/push").status_code == 502
     hook.unlink()
     r = client.post(f"{BASE}/push")
     assert r.status_code == 200
     assert r.json()["unpushed"] == 0
     assert r.json()["blocked"] is None
-    assert _origin_log(tmp_path) == ["architecture: init-existing"]
+    assert r.json()["review"]["error"] is None
+    assert _origin_log(tmp_path, branch=BRANCH) == ["architecture: init-existing"]
+    assert _origin_log(tmp_path) == []
 
 
 def test_invalid_architecture_requests_are_rejected(client: TestClient, tmp_path: Path) -> None:

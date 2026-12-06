@@ -5,6 +5,7 @@ import { useState } from "react";
 import { deleteResource, getJson, postJson, putJson } from "@/api/client";
 import type { RequirementDetail } from "@/api/types";
 import { ErrorNote, Loading, Notice } from "@/components/Notice";
+import { ReviewBar } from "@/components/ReviewBar";
 import { RichText } from "@/components/RichText";
 import { SpecRunLog } from "@/components/SpecRunLog";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -19,6 +20,8 @@ function useRequirementActions(base: string, onDeleted: () => void) {
   };
   return {
     spec: useMutation({ mutationFn: () => postJson(`${base}/spec`, {}), onSuccess: refresh }),
+    push: useMutation({ mutationFn: () => postJson(`${base}/push`, {}), onSuccess: refresh }),
+    createMr: useMutation({ mutationFn: () => postJson(`${base}/mr`, {}), onSuccess: refresh }),
     save: useMutation({ mutationFn: (body: string) => putJson(base, { body }), onSuccess: refresh }),
     remove: useMutation({
       mutationFn: () => deleteResource(base),
@@ -86,6 +89,21 @@ function ActionBar(props: { detail: RequirementDetail; actions: Actions; onEdit:
   );
 }
 
+function RequirementReview(props: { detail: RequirementDetail; actions: Actions }) {
+  const { detail, actions } = props;
+  const waiting =
+    detail.status === "ticketed" ? "Its tickets are planned once this MR is merged." : undefined;
+  return (
+    <ReviewBar
+      review={detail.review ?? null}
+      base="the default branch"
+      push={actions.push}
+      createMr={actions.createMr}
+      waiting={waiting}
+    />
+  );
+}
+
 function RequestBody(props: { detail: RequirementDetail; base: string; onDeleted: () => void }) {
   const [draft, setDraft] = useState<string | null>(null);
   const actions = useRequirementActions(props.base, props.onDeleted);
@@ -98,6 +116,7 @@ function RequestBody(props: { detail: RequirementDetail; base: string; onDeleted
   }
   return (
     <div className="flex flex-col gap-3">
+      <RequirementReview detail={props.detail} actions={actions} />
       <RichText
         text={props.detail.body}
         className="bg-muted max-h-96 overflow-auto rounded-md p-4 font-sans text-sm leading-relaxed"

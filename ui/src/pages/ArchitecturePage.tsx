@@ -93,7 +93,7 @@ export function ArchitecturePage() {
       <PageHeader
         icon={PAGE_ICON.Architecture}
         title="Architecture"
-        description="Each repo's context snapshot and decisions, as on its default branch. Runs push straight there."
+        description="Each repo's context snapshot and decisions. Runs push to the repo's architecture branch, never to its default branch; Create MR sends that branch for review."
       />
       <ProjectGate>{(project) => <ArchitectureBody project={project} />}</ProjectGate>
     </>

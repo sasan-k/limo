@@ -42,6 +42,7 @@ class AdminStores:
 class AdminPaths:
     tickets_dir: Path  # ticket worktrees: <tickets_dir>/<project>/<ticket>
     repos_dir: Path  # more repos: <repos_dir>/<project>/<repo>
+    architecture_dir: Path | None = None  # architecture worktrees: <architecture_dir>/<project id>/<repo>
 
 
 class ProjectAdmin:
@@ -99,6 +100,8 @@ class ProjectAdmin:
                 raise Conflict("repo_in_use", f"a ticket is still working in {repo_name}")
             self._stores.repos.delete(project.id, repo_name)
             shutil.rmtree(repo.workspace, ignore_errors=True)
+            if self._paths.architecture_dir is not None:
+                shutil.rmtree(self._paths.architecture_dir / project.id / repo_name, ignore_errors=True)
 
     def check(self, body: RepoCheckIn) -> ConnectionReport:
         """Test a repo before adding it: git reaches it, the host API sees it, the token may push."""
@@ -173,6 +176,8 @@ class ProjectAdmin:
             self._stores.projects.delete(project.id)
             shutil.rmtree(self._paths.tickets_dir / project.name, ignore_errors=True)
             shutil.rmtree(self._paths.repos_dir / project.name, ignore_errors=True)
+            if self._paths.architecture_dir is not None:
+                shutil.rmtree(self._paths.architecture_dir / project.id, ignore_errors=True)
             shutil.rmtree(project.workspace, ignore_errors=True)
 
     def _get(self, name: str) -> Project:

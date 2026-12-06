@@ -3,6 +3,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from limo.agents.models import Run, ToolCall
+from limo.artifacts.models import ArtifactReview
 
 RequirementStatus = Literal["new", "specifying", "questions", "ticketed", "done", "failed"]
 
@@ -19,6 +20,7 @@ class Requirement(BaseModel):
     status: RequirementStatus
     error: str | None
     created_at: str
+    review: ArtifactReview | None = None  # the branch its files wait on for review (limo/RQ-n)
 
 
 class RequirementFile(BaseModel):

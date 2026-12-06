@@ -750,6 +750,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{name}/requirements/{rq}/push": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Push Requirement */
+        post: operations["push_requirement_api_projects__name__requirements__rq__push_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{name}/requirements/{rq}/mr": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Open Requirement Mr */
+        post: operations["open_requirement_mr_api_projects__name__requirements__rq__mr_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{name}/architecture": {
         parameters: {
             query?: never;
@@ -795,6 +829,23 @@ export interface paths {
         put?: never;
         /** Push Context */
         post: operations["push_context_api_projects__name__architecture_push_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{name}/architecture/mr": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Open Context Mr */
+        post: operations["open_context_mr_api_projects__name__architecture_mr_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1109,11 +1160,14 @@ export interface components {
         };
         /**
          * ArchitectureOverview
-         * @description `context/` files on the default branch, the latest architecture runs, and whether one can start.
+         * @description `context/` files on the open architecture branch (else the default branch), the latest architecture
+         *     runs, whether one can start, and the branch's review.
          */
         ArchitectureOverview: {
             /** Branch */
             branch: string;
+            /** Base */
+            base: string;
             /** Files */
             files: components["schemas"]["ContextFile"][];
             /** Runs */
@@ -1122,6 +1176,7 @@ export interface components {
             blocked: string | null;
             /** Unpushed */
             unpushed: number;
+            review: components["schemas"]["ArtifactReview"] | null;
         };
         /** ArchitectureRunIn */
         ArchitectureRunIn: {
@@ -1132,6 +1187,24 @@ export interface components {
             mode: "init-existing" | "init-new" | "refresh";
             /** Stack */
             stack?: string | null;
+        };
+        /**
+         * ArtifactReview
+         * @description Where generated artifacts wait for review: their branch, whether it is pushed, and its MR/PR.
+         */
+        ArtifactReview: {
+            /** Branch */
+            branch: string;
+            /** Pushed */
+            pushed: boolean;
+            /** Error */
+            error: string | null;
+            /** State */
+            state: string;
+            /** Mr Number */
+            mr_number: number | null;
+            /** Mr Url */
+            mr_url: string | null;
         };
         /** AuditSwitch */
         AuditSwitch: {
@@ -1716,6 +1789,7 @@ export interface components {
             error: string | null;
             /** Created At */
             created_at: string;
+            review?: components["schemas"]["ArtifactReview"] | null;
         };
         /**
          * RequirementCost
@@ -1748,6 +1822,7 @@ export interface components {
             error: string | null;
             /** Created At */
             created_at: string;
+            review?: components["schemas"]["ArtifactReview"] | null;
             /** Body */
             body: string;
             /** Files */
@@ -1886,7 +1961,7 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "started" | "run_active" | "no_ready_ticket" | "ticket_limit" | "shipped" | "resolving" | "resolved" | "needs_human" | "answered";
+            reason: "started" | "run_active" | "no_ready_ticket" | "requirement_unmerged" | "ticket_limit" | "shipped" | "resolving" | "resolved" | "needs_human" | "answered";
         };
         /** SyncResult */
         SyncResult: {
@@ -3682,6 +3757,70 @@ export interface operations {
             };
         };
     };
+    push_requirement_api_projects__name__requirements__rq__push_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                rq: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Requirement"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    open_requirement_mr_api_projects__name__requirements__rq__mr_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                rq: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Requirement"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_architecture_api_projects__name__architecture_get: {
         parameters: {
             query?: {
@@ -3753,6 +3892,39 @@ export interface operations {
         };
     };
     push_context_api_projects__name__architecture_push_post: {
+        parameters: {
+            query?: {
+                repo?: string | null;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchitectureOverview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    open_context_mr_api_projects__name__architecture_mr_post: {
         parameters: {
             query?: {
                 repo?: string | null;

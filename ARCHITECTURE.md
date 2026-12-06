@@ -49,11 +49,13 @@ flowchart TB
     end
     CODE[(Target code + tests)]
 
-    Arch[Architecture] -->|writes, commits + pushes<br/>to default branch| CTX
+    Arch[Architecture] -->|writes, commits + pushes to limo/architecture-n<br/>MR into the default branch| CTX
     Arch -->|writes accepted ADR records| ADR
     Spec[Spec] -->|prompt: request.md,<br/>INDEX.md, glossary| RQD
     Spec -->|writes| REQ & MAP
     Spec -->|writes glossary| IDX
+    RQD & REQ & MAP -.->|pushed to limo/RQ-n after each step<br/>MR · its tickets wait for the merge| RQMR[(RQ-n MR)]
+    PLAN & REP -.->|ship in the ticket's MR| TMR[(TKT-n MR)]
     Plan[Plan] -->|reads on demand| CTX
     Plan -->|writes| PLAN
     Plan -->|writes proposed ADR record<br/>+ rule as doc update| ADR
@@ -111,11 +113,11 @@ stateDiagram-v2
 flowchart LR
     subgraph APP["factory repo = the app (clone and run)"]
         AG[agents/&lt;name&gt;/prompt.md<br/>+ refs/ templates]
-        UI[ui/ — style guide context/ui.md · Radix Colors<br/>home dashboard (banner: every repo with its default branch) · sidebar shell + total cost + engine commit (Restart engine when stale) · project picker · runner switch<br/>agent cards in agent hues: working now · model picker · runs list (agent, ticket, result, cost) · one ticket board + ticket details (per run: Context report) · drag to queue for planning<br/>Plan: intake · RQ list · Create tickets · spec log<br/>Architecture: 3 run buttons · context/ docs · git history · run log<br/>prompt editor<br/>inbox: escalations · budgets · spec questions · approvals (approve / reject with note)<br/>top bar: runner switch + Approval mode (Auto / Manual)<br/>cost: per requirement · filters<br/>settings: projects · add project / add repo with Test first · per repo: test connection · sync · default branch · remove · agent models · context audit · budgets · engine (read-only)<br/>Architecture: repo picker (each repo its own context/) · board: repo chip · part of TKT-n<br/>pipelines: per-ticket stage strip · node drawer]
+        UI[ui/ — style guide context/ui.md · Radix Colors<br/>home dashboard (banner: every repo with its default branch) · sidebar shell + total cost + engine commit (Restart engine when stale) · project picker · runner switch<br/>agent cards in agent hues: working now · model picker · runs list (agent, ticket, result, cost) · one ticket board + ticket details (per run: Context report) · drag to queue for planning<br/>Plan: intake · RQ list · Create tickets · spec log · RQ branch: Create MR / Push again<br/>Architecture: 3 run buttons · context/ docs (open branch, else default) · git history · run log · Create MR / Push again<br/>prompt editor<br/>inbox: escalations · budgets · spec questions · approvals (approve / reject with note)<br/>top bar: runner switch + Approval mode (Auto / Manual)<br/>cost: per requirement · filters<br/>settings: projects · add project / add repo with Test first · per repo: test connection · sync · default branch · remove · agent models · context audit · budgets · engine (read-only)<br/>Architecture: repo picker (each repo its own context/) · board: repo chip · part of TKT-n<br/>pipelines: per-ticket stage strip · node drawer]
         subgraph ENG["engine/ (Python)"]
-            RUN[Runner<br/>one stage per active ticket without a run, up to max_concurrent (default 2)<br/>a ticket and its parts = one active ticket<br/>dispatch by ticket status · plans only queued tickets · active-ticket cap · stuck guard<br/>manual mode: approval after each stage<br/>writes ticket_events<br/>never starts spec/architecture]
-            RQS[Requirements<br/>RQ-n status · Create tickets]
-            ARS[Architecture<br/>3 run buttons · push context/<br/>docs · git history]
+            RUN[Runner<br/>ships each ticket's plan + reports in its MR<br/>one stage per active ticket without a run, up to max_concurrent (default 2)<br/>a ticket and its parts = one active ticket<br/>dispatch by ticket status · plans only queued tickets · active-ticket cap · stuck guard<br/>manual mode: approval after each stage<br/>writes ticket_events<br/>never starts spec/architecture]
+            RQS[Requirements<br/>RQ-n status · Create tickets<br/>files → limo/RQ-n after each step · Create MR]
+            ARS[Architecture<br/>3 run buttons · push context/ to limo/architecture-n<br/>Create MR · docs · git history]
             RT[Agent runtime<br/>claude -p per run · or Messages API loop<br/>build of > 10 steps: one session per step window<br/>plan starts with its standard docs preloaded · command output ≤ 4k chars]
             APR[Approvals<br/>ApprovalGate holds a stage result as awaiting_approval · approvals table<br/>approve → result status · reject → rerun stage with note · limit → escalate]
             AUD[Context audit — off by default<br/>switch: /api/context-audit · mise run audit:on/off<br/>transcript per run · report: context per turn, reads × turns re-sent, repeats]
@@ -132,7 +134,10 @@ flowchart LR
     RQS -->|spec run: preloads + scope| RT
     UI -->|run · push · docs · history| ARS
     ARS -->|architecture run: preloads snapshot, no ADRs · write context/ only| RT
-    ARS -->|commit + push context/ to default branch| WS
+    ARS -->|run + commit context/ in| AW[(Architecture worktree:<br/>.factory/architecture/project-id/repo<br/>branch limo/architecture-n)]
+    AW -->|push branch · MR via RepoHost| RH
+    RQS -->|scratch-index commit + push limo/RQ-n · MR| RH
+    RUN -->|plans no ticket of an unmerged RQ| RQS
     UI -->|edit, versioned| AG
     RUN -->|stage run| RT
     RT -->|run succeeded: Manual mode gate| APR

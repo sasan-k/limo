@@ -1,3 +1,5 @@
+import tempfile
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -21,6 +23,18 @@ class CommitAuthor:
 
 
 @dataclass(frozen=True)
+class Publication:
+    """Files to put on a review branch: `files` (repo path → file with its new content); files under
+    `folder` that `files` lacks are deleted from the branch."""
+
+    branch: str
+    base: str
+    files: Mapping[str, Path]
+    folder: str
+    message: str
+
+
+@dataclass(frozen=True)
 class FileVersion:
     version: str
     saved_at: str
@@ -32,9 +46,9 @@ class GitOps:
         self._executor = executor
         self._timeout_s = timeout_s
 
-    def _git(self, workspace: Path, *args: str) -> CommandResult:
+    def _git(self, workspace: Path, *args: str, env: Mapping[str, str] | None = None) -> CommandResult:
         try:
-            return self._executor.run(["git", *args], workspace, self._timeout_s)
+            return self._executor.run(["git", *args], workspace, self._timeout_s, env=env)
         except ExecutorError as e:
             raise GitError(str(e)) from e
 
@@ -113,13 +127,21 @@ class GitOps:
                 raise GitError(result.stderr)
 
     def commit_and_push(
-        self, workspace: Path, branch: str, message: str, keep_out: tuple[str, ...] = ("work",)
+        self,
+        workspace: Path,
+        branch: str,
+        message: str,
+        keep_out: tuple[str, ...] = ("work",),
+        include: Mapping[str, Path] | None = None,
     ) -> None:
-        """Commit everything but `keep_out` paths (shared links) and push."""
+        """Commit everything but `keep_out` paths (shared links) and push. `include` (repo path → file) adds
+        files from behind those links, e.g. a ticket's plan and reports from the shared work/ dir."""
         added = self._git(workspace, "add", "-A")
         if added.code != 0:
             raise GitError(added.stderr)
         self._git(workspace, "reset", "-q", "--", *keep_out)
+        for rel, source in (include or {}).items():
+            self._stage(workspace, rel, source)
         if self._git(workspace, "diff", "--cached", "--quiet").code != 0:
             committed = self._git(workspace, *self._identity(workspace), "commit", "-m", message)
             if committed.code != 0:
@@ -127,6 +149,99 @@ class GitOps:
         pushed = self._git(workspace, "push", "-u", "origin", branch)
         if pushed.code != 0:
             raise GitError(pushed.stderr)
+
+    def _stage(self, workspace: Path, rel: str, source: Path, env: Mapping[str, str] | None = None) -> None:
+        """Put `source`'s content into the index at `rel`, whatever the checkout has there."""
+        blob = self._git(workspace, "hash-object", "-w", "--", str(source))
+        if blob.code != 0:
+            raise GitError(blob.stderr)
+        info = f"100644,{blob.stdout.strip()},{rel}"
+        staged = self._git(workspace, "update-index", "--add", "--cacheinfo", info, env=env)
+        if staged.code != 0:
+            raise GitError(staged.stderr)
+
+    def publish(self, workspace: Path, publication: "Publication") -> bool:
+        """Commit the publication's files onto origin's branch, else onto a new branch from origin's base, and
+        push it. Built in a scratch index, so the checkout, its branch and its uncommitted files stay as they
+        are. False when the branch already had exactly these files (nothing pushed)."""
+        branch, base, files, folder = (
+            publication.branch,
+            publication.base,
+            publication.files,
+            publication.folder,
+        )
+        self.fetch(workspace)
+        exists = self._has_ref(workspace, f"refs/remotes/origin/{branch}")
+        parent = self._rev(workspace, f"origin/{branch if exists else base}^{{commit}}")
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {"GIT_INDEX_FILE": str(Path(tmp) / "index")}
+            self._check(self._git(workspace, "read-tree", parent, env=env))
+            listed = self._git(workspace, "ls-files", "--", folder, env=env)
+            self._check(listed)
+            for rel in set(listed.stdout.splitlines()) - set(files):
+                self._check(self._git(workspace, "update-index", "--force-remove", "--", rel, env=env))
+            for rel, source in files.items():
+                self._stage(workspace, rel, source, env)
+            tree = self._git(workspace, "write-tree", env=env)
+            self._check(tree)
+        if tree.stdout.strip() == self._rev(workspace, f"{parent}^{{tree}}"):
+            return False
+        made = self._git(
+            workspace,
+            *self._identity(workspace),
+            "commit-tree",
+            tree.stdout.strip(),
+            "-p",
+            parent,
+            "-m",
+            publication.message,
+        )
+        self._check(made)
+        self._check(self._git(workspace, "push", "origin", f"{made.stdout.strip()}:refs/heads/{branch}"))
+        self.fetch(workspace)
+        return True
+
+    def _rev(self, workspace: Path, ref: str) -> str:
+        result = self._git(workspace, "rev-parse", "--verify", "--quiet", ref)
+        self._check(result)
+        return result.stdout.strip()
+
+    @staticmethod
+    def _check(result: CommandResult) -> None:
+        if result.code != 0:
+            raise GitError(result.stderr or result.stdout)
+
+    def has_origin_branch(self, workspace: Path, branch: str) -> bool:
+        """origin's `branch` as last fetched."""
+        return self._has_ref(workspace, f"refs/remotes/origin/{branch}")
+
+    def delete_remote_branch(self, workspace: Path, branch: str) -> None:
+        if self.has_origin_branch(workspace, branch):
+            self._check(self._git(workspace, "push", "origin", "--delete", branch))
+
+    def unpushed(self, workspace: Path, branch: str, base: str) -> int:
+        """Local commits on `branch` not on origin's `branch` (else, before its first push, not on `base`)."""
+        upstream = branch if self.has_origin_branch(workspace, branch) else base
+        result = self._git(workspace, "rev-list", "--count", f"origin/{upstream}..{branch}")
+        return int(result.stdout.strip()) if result.code == 0 and result.stdout.strip().isdigit() else 0
+
+    def move_unpushed(self, workspace: Path, branch: str, target: Path) -> int:
+        """Commits the checked-out `branch` has that origin lacks move to the branch checked out at `target`
+        (replayed there with the configured author), and `branch` goes back to origin's tip. Their count."""
+        count = self.ahead(workspace, branch)
+        if count == 0:
+            return 0
+        picked = self._git(target, *self._identity(target), "cherry-pick", f"origin/{branch}..{branch}")
+        if picked.code != 0:
+            self._git(target, "cherry-pick", "--abort")
+            raise GitError(picked.stderr or picked.stdout)
+        amend = "git commit --amend --no-edit --reset-author"
+        reauthored = self._git(target, *self._identity(target), "rebase", f"HEAD~{count}", "--exec", amend)
+        if reauthored.code != 0:
+            self._git(target, "rebase", "--abort")
+            raise GitError(reauthored.stderr or reauthored.stdout)
+        self._check(self._git(workspace, "reset", "-q", "--keep", f"origin/{branch}"))
+        return count
 
     def file_versions(self, cwd: Path, path: str, limit: int, ref: str = "HEAD") -> list[FileVersion]:
         result = self._git(cwd, "log", f"-n{limit}", "--format=%H%x09%cI%x09%s", ref, "--", path)

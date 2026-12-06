@@ -11,6 +11,8 @@ const ADR = "context/adr/ADR-1.md";
 function overview(overrides: Partial<ArchitectureOverview> = {}): ArchitectureOverview {
   return {
     branch: "main",
+    base: "main",
+    review: null,
     files: [
       { path: "context/INDEX.md", group: "snapshot", status: null },
       { path: "context/code-rules.md", group: "rules", status: null },
@@ -117,6 +119,52 @@ test("Unpushed context commits offer Push again", async () => {
   const calls = serveApi(routes(overview({ blocked, unpushed: 1 })));
   await openArchitecture();
   expect(screen.getByText(/1 context commit\(s\) on main are not pushed yet/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Push again" }));
+  await waitFor(() => expect(calls.some((c) => c.path === `${BASE}/push`)).toBe(true));
+});
+
+const REVIEW = {
+  branch: "limo/architecture-1",
+  pushed: true,
+  error: null,
+  state: "open",
+  mr_number: null,
+  mr_url: null,
+};
+
+test("Context on the architecture branch offers Create MR; an open MR shows its link", async () => {
+  const r = routes(overview({ branch: REVIEW.branch, review: REVIEW }));
+  r.current[`POST ${BASE}/mr`] = { status: 200, body: overview() };
+  const calls = serveApi(r);
+  await openArchitecture();
+  expect(screen.getByText(/not on main yet: create its MR/)).toBeInTheDocument();
+  expect(screen.getByText(/Plan and the other agents read main's context/)).toBeInTheDocument();
+  r.current[BASE] = overview({
+    branch: REVIEW.branch,
+    review: { ...REVIEW, mr_number: 7, mr_url: "https://host.example/mr/7" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Create MR" }));
+  await waitFor(() => expect(calls.some((c) => c.path === `${BASE}/mr` && c.method === "POST")).toBe(true));
+  r.current[BASE] = overview({
+    branch: REVIEW.branch,
+    review: { ...REVIEW, mr_number: 7, mr_url: "https://host.example/mr/7" },
+  });
+  r.current[`POST ${BASE}/mr`] = { status: 200, body: r.current[BASE] };
+  await waitFor(() =>
+    expect(screen.getByRole("link", { name: /MR #7/ })).toHaveAttribute("href", "https://host.example/mr/7"),
+  );
+  expect(screen.queryByRole("button", { name: "Create MR" })).not.toBeInTheDocument();
+  expect(calls.some((c) => c.path === `${BASE}/mr` && c.method === "POST")).toBe(true);
+});
+
+test("A failed push of the architecture branch offers Push again", async () => {
+  const review = { ...REVIEW, pushed: false, error: "protected branch" };
+  const calls = serveApi(routes(overview({ unpushed: 1, review })));
+  await openArchitecture();
+  expect(screen.getByText(/failed: protected branch/)).toHaveTextContent(
+    "Push to limo/architecture-1 failed: protected branch",
+  );
+  expect(screen.queryByText(/context commit\(s\)/)).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Push again" }));
   await waitFor(() => expect(calls.some((c) => c.path === `${BASE}/push`)).toBe(true));
 });

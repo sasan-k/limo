@@ -51,12 +51,19 @@ def test_ft_7_1_ship_pushes_ticket_branch_without_work(client, llm, settings, ho
     drive_to_review(client, llm, settings)
     write_ticket_file(settings, "shop", "TKT-1", "src/cart.py", "def total() -> int:\n    return 1\n")
     write_workspace_file(settings, "shop", "work/reports/x.md", "local")
+    write_workspace_file(settings, "shop", "work/reports/TKT-1-close.md", "closed\n")
+    write_workspace_file(settings, "shop", "work/reports/TKT-10-close.md", "other ticket\n")
+    write_workspace_file(settings, "shop", "work/plans/TKT-1.md", "the plan as built\n")
     r = client.post(S)
     assert r.status_code == 200
     assert r.json()["reason"] == "shipped"
     bare = tmp_path / "shop.git"
     assert "return 1" in _git(bare, "show", "limo/TKT-1:src/cart.py")
-    assert "work/reports/x.md" not in _git(bare, "ls-tree", "-r", "--name-only", "limo/TKT-1")
+    shipped = _git(bare, "ls-tree", "-r", "--name-only", "limo/TKT-1").split()
+    assert "work/reports/x.md" not in shipped
+    assert "work/reports/TKT-10-close.md" not in shipped
+    assert _git(bare, "show", "limo/TKT-1:work/reports/TKT-1-close.md") == "closed\n"  # its plan and reports
+    assert _git(bare, "show", "limo/TKT-1:work/plans/TKT-1.md") == "the plan as built\n"
     mr = host.mrs[1]
     assert (mr.branch, mr.base, mr.state) == ("limo/TKT-1", "main", "open")
     assert get_status(settings, "shop", "TKT-1") == "review"

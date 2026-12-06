@@ -41,7 +41,9 @@ from limo.api.switch_routes import switch_router
 from limo.approvals.gate import ApprovalGate
 from limo.approvals.repo import ApprovalRepo
 from limo.approvals.service import ApprovalService
-from limo.architecture.service import ArchitectureService
+from limo.architecture.service import ArchitectureService, ArchitectureStores
+from limo.artifacts.repo import ArtifactBranchRepo
+from limo.artifacts.service import ArtifactReviews
 from limo.audit.recorder import ContextAudit
 from limo.board.service import BoardService
 from limo.budget.repo import BudgetRepo
@@ -79,8 +81,9 @@ from limo.projects.ticket_repos import ProjectRepos
 from limo.prompts.repo import PromptSaveRepo
 from limo.prompts.service import PromptService
 from limo.requirements.index import BoardRequirementIndex
+from limo.requirements.publish import RequirementPublisher
 from limo.requirements.repo import RequirementRepo
-from limo.requirements.service import RequirementService
+from limo.requirements.service import RequirementLinks, RequirementService
 from limo.runner.loop import LoopConfig, RunnerLoop
 from limo.runner.recovery import RecoveryService
 from limo.runner.repo import QueueRepo
@@ -191,6 +194,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             build_window=settings.build_window_steps,
             views_root=settings.views_dir,
             workers=settings.max_concurrent_tickets,
+            architecture_root=settings.architecture_dir,
         ),
         events,
     )
@@ -200,8 +204,14 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     views = PlanViews(settings.views_dir, settings.tickets_dir, project_repos)
     shipping = ShippingService(git, host, MergeRequestRepo(settings.db_path), board, worktrees)
     incident_repo = IncidentRepo(settings.db_path)
+    artifact_branches = ArtifactBranchRepo(settings.db_path)
+    reviews = ArtifactReviews(artifact_branches, host, project_repos)
     requirements = RequirementService(
-        RequirementRepo(settings.db_path), ProjectRepo(settings.db_path), runs, board, events
+        RequirementRepo(settings.db_path),
+        ProjectRepo(settings.db_path),
+        runs,
+        board,
+        RequirementLinks(events, RequirementPublisher(git, artifact_branches), reviews),
     )
     applier = ActionApplier(board, host, IssueRepo(settings.db_path), incident_repo)
     approvals = ApprovalService(
@@ -236,12 +246,17 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             approvals=approvals,
             views=views,
             repos=project_repos,
+            reviews=reviews,
         ),
         (settings.max_concurrent_tickets, settings.max_active_tickets),
         workspace_lock,
     )
     architecture = ArchitectureService(
-        ProjectRepo(settings.db_path), runs, git, workspace_lock, project_repos
+        ProjectRepo(settings.db_path),
+        runs,
+        git,
+        workspace_lock,
+        ArchitectureStores(project_repos, artifact_branches, reviews, settings.architecture_dir),
     )
     loop = RunnerLoop(
         runner, ProjectRepo(settings.db_path), LoopConfig(settings.runner_tick_s, settings.host_poll_s)
@@ -264,7 +279,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
         cloner,
         host,
         workspace_lock,
-        AdminPaths(settings.tickets_dir, settings.repos_dir),
+        AdminPaths(settings.tickets_dir, settings.repos_dir, settings.architecture_dir),
     )
     app.include_router(projects_router(projects, admin))
     app.include_router(repos_router(admin))

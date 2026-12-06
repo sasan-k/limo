@@ -38,7 +38,7 @@ from limo.projects.repo import ProjectRepo
 from limo.projects.ticket_repos import ProjectRepos
 from limo.requirements.paths import plan_rel
 from limo.vcs.views import VIEW_MARKER
-from limo.vcs.worktrees import stage_workspace
+from limo.vcs.worktrees import architecture_workspace, stage_workspace
 
 # Runs after a run of that agent succeeded; returns an error that fails the run, or None.
 AfterRun = Callable[[Run], str | None]
@@ -114,6 +114,7 @@ class RunConfig:
     build_window: int = 0  # plan steps per build session; 0: the whole build in one session
     views_root: Path | None = None  # multi-repo plan views (limo.vcs.views); None: never
     workers: int = 1  # runs at the same time (max_concurrent_tickets)
+    architecture_root: Path | None = None  # architecture worktrees; None: the repo's workspace
 
 
 @dataclass(frozen=True)
@@ -299,7 +300,13 @@ class RunService:
             self._stores.runs.finish(run.id, "failed", outcome.text, outcome.error)
 
     def _architecture_workspace(self, project: Project, run: Run, default: Path) -> Path:
+        """The repo's architecture worktree (on its open architecture branch), else the repo's workspace."""
         name = run_repo(run.args)
+        root = self._config.architecture_root
+        if root is not None:
+            path = architecture_workspace(root, project.id, name or project.name)
+            if path.is_dir():
+                return path
         if name is None or self._stores.repos is None:
             return default
         return Path(self._stores.repos.get(project, name).workspace)

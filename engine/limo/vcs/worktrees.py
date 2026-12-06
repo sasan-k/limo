@@ -40,6 +40,11 @@ def stage_workspace(
     return Path(project.workspace)
 
 
+def architecture_workspace(root: Path, project_id: str, repo: str) -> Path:
+    """Where a repo's architecture runs work: a worktree on its open architecture branch."""
+    return root / project_id / repo
+
+
 def ticket_branch(ticket: str) -> str:
     return f"limo/{ticket}"
 
@@ -82,7 +87,7 @@ class TicketWorkspaces:
             self.remove(project, ticket)
         if not path.is_dir():
             self._create(project, repo, path, ticket)
-        _link_dependencies(Path(repo.workspace), path)
+        link_dependencies(Path(repo.workspace), path)
         return path
 
     def _create(self, project: Project, repo: Repo, path: Path, ticket: str) -> None:
@@ -141,7 +146,7 @@ class TicketWorkspaces:
         path = self.path(project, ticket)
         if path.is_dir():
             self._git.reset_workspace(path, KEEP_ON_RESET)
-            _link_dependencies(Path(self.repo(project, ticket).workspace), path)
+            link_dependencies(Path(self.repo(project, ticket).workspace), path)
 
     def remove(self, project: Project, ticket: str) -> None:
         path = self.path(project, ticket)
@@ -159,7 +164,7 @@ class TicketWorkspaces:
         return sorted(p.name for p in base.iterdir() if p.is_dir()) if base.is_dir() else []
 
 
-def _link_dependencies(repo: Path, path: Path) -> None:
+def link_dependencies(repo: Path, path: Path) -> None:
     for name in DEPENDENCY_DIRS:
         source, link = repo / name, path / name
         if source.is_dir() and not link.exists() and not link.is_symlink() and link.parent.is_dir():
