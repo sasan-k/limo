@@ -22,6 +22,7 @@ class FakeIssue:
     title: str
     labels: list[str]
     comments: list[IssueComment] = field(default_factory=list)
+    body: str = ""
 
 
 @dataclass
@@ -114,12 +115,17 @@ class FakeHost:
         self.calls.append(("request_review", ",".join(asked)))
         return asked
 
-    def create_issue(self, project: HostProject, title: str) -> IssueRef:
+    def create_issue(self, project: HostProject, title: str, body: str = "") -> IssueRef:
         self._check("create_issue")
         number = len(self.issues) + 1
-        self.issues[number] = FakeIssue(title=title, labels=[])
+        self.issues[number] = FakeIssue(title=title, labels=[], body=body)
         self.calls.append(("create_issue", title))
         return IssueRef(number=number, url=f"https://host.example/issues/{number}")
+
+    def set_issue_body(self, project: HostProject, number: int, body: str) -> None:
+        self._check("set_issue_body")
+        self.issues[number].body = body
+        self.calls.append(("set_issue_body", number))
 
     def set_issue_status(self, project: HostProject, number: int, status: str) -> None:
         self._check("set_issue_status")

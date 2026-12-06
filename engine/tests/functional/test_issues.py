@@ -156,3 +156,59 @@ def test_the_board_shows_each_tickets_issue(client: TestClient, host: FakeHost, 
     number, issue = _issue_by_title(host, "TKT-1: Cart shows a total")
     assert tickets["TKT-1"]["issue"]["number"] == number
     assert tickets["TKT-1"]["issue"]["url"].endswith(f"/{number}")
+
+
+def test_issue_body_carries_the_tickets_spec(client: TestClient, host: FakeHost, tmp_path: Any) -> None:
+    """The issue description holds the requirement, scope, dependency link, REQs, scenarios and plan."""
+    add_cart_project(client, tmp_path)
+    _run_step(client)
+    one, first = _issue_by_title(host, "TKT-1: Cart shows a total")
+    _, second = _issue_by_title(host, "TKT-2: Cart total includes tax")
+    assert "**Requirement:** RQ-1 — Cart" in first.body
+    assert "**Scope:** api" in first.body
+    assert "- **REQ-1** [F] total" in first.body
+    assert "Scenario: Cart shows a total" in first.body
+    assert "## Plan" in first.body and "`src/cart.py` — cart logic" in first.body
+    assert f"**Depends on:** TKT-1 (#{one})" in second.body
+    assert "**REQ-1**" not in second.body
+    assert "## Plan" not in second.body
+
+
+def test_issue_body_is_rewritten_only_when_the_spec_changes(
+    client: TestClient, host: FakeHost, settings: Settings, tmp_path: Any
+) -> None:
+    """A new plan rewrites the issue description once; an unchanged spec makes no host call."""
+    add_cart_project(client, tmp_path)
+    _run_step(client)
+    number, _ = _issue_by_title(host, "TKT-2: Cart total includes tax")
+    _run_step(client)
+    assert ("set_issue_body", number) not in host.calls
+    write_workspace_file(settings, "shop", "work/plans/TKT-2.md", "# TKT-2\n\n## Steps\n- add tax\n")
+    _run_step(client)
+    _run_step(client)
+    assert host.calls.count(("set_issue_body", number)) == 1
+    assert "- add tax" in host.issues[number].body
+
+
+def test_ticket_details_show_the_spec(client: TestClient, settings: Settings, tmp_path: Any) -> None:
+    """Ticket details carry the spec: requirement, REQs, NFRs and the answered questions that touch it."""
+    add_cart_project(client, tmp_path)
+    write_workspace_file(
+        settings,
+        "shop",
+        "work/requirements/RQ-1/nfr.md",
+        "| ID | From | Category | Statement | Target | ADR |\n|---|---|---|---|---|---|\n"
+        "| NFR-1 | REQ-2 | performance | Tax is quick | p95 < 50ms | pending |\n",
+    )
+    write_workspace_file(
+        settings,
+        "shop",
+        "work/requirements/RQ-1/questions.md",
+        "## Q-1 [answered] Which tax rate?\n- from: REQ-2\n- blocks: SC-2\n- answer: 20%\n\n"
+        "## Q-2 [answered] Empty on logout?\n- from: REQ-3\n- blocks: SC-3\n- answer: yes\n",
+    )
+    spec = client.get("/api/projects/shop/board/TKT-2").json()["spec"]
+    assert "- **REQ-2** [F] tax" in spec
+    assert "- **NFR-1** (performance) Tax is quick — target: p95 < 50ms" in spec
+    assert "- **Q-1** Which tax rate? → 20%" in spec
+    assert "**Q-2**" not in spec

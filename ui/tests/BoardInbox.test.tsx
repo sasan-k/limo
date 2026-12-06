@@ -105,6 +105,7 @@ test("FT-13.12 clicking a ticket opens its scenarios, plan and runs; Close dismi
   const scenarios = panel.getByRole("region", { name: "scenarios" });
   expect(scenarios).toHaveTextContent("Scenario: Cart shows a total");
   expect(within(scenarios).getByText("Scenario:")).toHaveAttribute("data-kind", "keyword");
+  expect(panel.getByRole("region", { name: "spec" })).toHaveTextContent("REQ-1 [F] total");
   expect(panel.getByRole("region", { name: "plan" })).toHaveTextContent("1. add total()");
   expect(within(panel.getByRole("region", { name: "runs" })).getByText("plan")).toBeInTheDocument();
   expect(within(panel.getByRole("region", { name: "runs" })).getByText("$0.40")).toBeInTheDocument();

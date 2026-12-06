@@ -30,7 +30,7 @@
 - `usage` — one row per Messages API call: run_id, project_id, agent, feature, ticket, seq, model, 4 token kinds, cost_micros, priced — `004_cost.sql`; cost fixed when recorded (Q-7)
 - `tool_calls` — run_id, seq, name, target, status (ok|error|rejected), summary, created_at — `002_runs.sql`
 - `budget_defaults` (singleton), `ticket_budgets` (project_id, feature, ticket, agent '' = ticket), `holds` (open = `cleared_at` NULL) — `006_budgets_holds.sql`; budget reached = spent ≥ budget
-- `issues` — project_id, feature, ticket (PK), number, url, last mirrored status — `009_issues.sql`
+- `issues` — project_id, feature, ticket (PK), number, url, last mirrored status, `body_hash` (sha256 of the description last written) — `009_issues.sql`, `032_issue_body.sql`
 - `features` — project_id, name (unique per project), phase (architecture|spec|nfr|tickets) — `008_features.sql`; `runs.args` added there
 - `merge_requests` — project_id, feature, ticket, number, url, branch, state (open|merged|closed), last_review_id, needs_push — `007_merge_requests.sql`
 - `incidents` — project_id, feature, ticket, k, trigger, status (open|resolved|needs_human), run_id, resolver_run_id, action — `010_incidents.sql`; `incidents.note_pending`, `ask`, `reply`, `human_input`, `last_comment_id` (`012_escalations.sql`); `runs.ticket_status` (status at dispatch), `runs.note` (replan fix or reject note in the task); `runs` finish only while queued/running; `013_runs_interrupted.sql` rebuilt `runs` (status `interrupted`, `attempt`); index `runs_agent_created` (agent, created_at) — `014_runs_agent_index.sql`

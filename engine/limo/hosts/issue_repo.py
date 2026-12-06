@@ -10,6 +10,7 @@ class IssueRow:
     number: int
     url: str
     status: str
+    body_hash: str = ""
 
 
 class IssueRepo:
@@ -20,7 +21,7 @@ class IssueRepo:
         conn = connect(self._db_path)
         try:
             rows = conn.execute(
-                "SELECT ticket, number, url, status FROM issues WHERE project_id = ?",
+                "SELECT ticket, number, url, status, body_hash FROM issues WHERE project_id = ?",
                 (project_id,),
             ).fetchall()
         finally:
@@ -31,8 +32,9 @@ class IssueRepo:
         conn = connect(self._db_path)
         try:
             conn.execute(
-                "INSERT INTO issues (project_id, ticket, number, url, status) VALUES (?, ?, ?, ?, ?)",
-                (project_id, row.ticket, row.number, row.url, row.status),
+                "INSERT INTO issues (project_id, ticket, number, url, status, body_hash)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (project_id, row.ticket, row.number, row.url, row.status, row.body_hash),
             )
             conn.commit()
         finally:
@@ -44,6 +46,17 @@ class IssueRepo:
             conn.execute(
                 "UPDATE issues SET status = ? WHERE project_id = ? AND ticket = ?",
                 (status, project_id, ticket),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def set_body_hash(self, project_id: str, ticket: str, body_hash: str) -> None:
+        conn = connect(self._db_path)
+        try:
+            conn.execute(
+                "UPDATE issues SET body_hash = ? WHERE project_id = ? AND ticket = ?",
+                (body_hash, project_id, ticket),
             )
             conn.commit()
         finally:

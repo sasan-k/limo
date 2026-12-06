@@ -1,12 +1,19 @@
+import hashlib
+import json
 from pathlib import Path
 
 from limo.common.errors import ExternalError
 from limo.hosts.issue_repo import IssueRepo, IssueRow
 from limo.hosts.ports import HostError, HostProject, RepoHost
 from limo.projects.models import Project
+from limo.requirements.ticket_doc import TicketMeta, ticket_body
 from limo.runner.tickets import TicketBoard, TicketState
 
 FINISHED = ("done", "abandoned")
+
+
+def _hash(body: str) -> str:
+    return hashlib.sha256(body.encode()).hexdigest()
 
 
 class IssueService:
@@ -15,25 +22,51 @@ class IssueService:
         self._repo = repo
         self._board = board
 
+    def _metas(self, workspace: Path, project: str) -> dict[str, TicketMeta]:
+        rows = json.loads(self._board.board_json(workspace, project))
+        return {
+            r["id"]: TicketMeta(
+                id=r["id"],
+                title=r["title"],
+                requirement=r["requirement"],
+                scope=tuple(r.get("scope") or ()),
+                scenarios=tuple(r.get("scenarios") or ()),
+                depends_on=tuple(r.get("depends_on") or ()),
+            )
+            for r in rows
+        }
+
     def sync(self, project: Project, states: list[TicketState]) -> None:
+        """Each open ticket gets an issue: title, a description built from its spec files (rewritten when they
+        change, e.g. once it is planned) and a status label."""
         rows = self._repo.for_project(project.id)
-        titles: dict[str, str] = {}
-        if any(state.id not in rows for state in states):
-            titles = self._board.titles(Path(project.workspace), project.name)
+        live = [s for s in states if s.id in rows or s.status not in FINISHED]
+        if not live:
+            return
+        workspace = Path(project.workspace)
+        metas = self._metas(workspace, project.name)
+        numbers = {ticket: row.number for ticket, row in rows.items()}
         hp = HostProject(name=project.name, git_url=project.git_url, kind=project.host)
         try:
-            for state in states:
+            for state in live:
                 row = rows.get(state.id)
-                if row is None and state.status in FINISHED:
-                    continue  # finished before Limo tracked it (e.g. an adopted repo): no issue
+                meta = metas.get(state.id)
+                if meta is None:
+                    continue
+                body = ticket_body(workspace, meta, numbers)
                 if row is None:
-                    ref = self._host.create_issue(hp, f"{state.id}: {titles[state.id]}")
+                    ref = self._host.create_issue(hp, f"{state.id}: {meta.title}", body)
                     self._host.set_issue_status(hp, ref.number, state.status)
+                    numbers[state.id] = ref.number
                     self._repo.add(
                         project.id,
-                        IssueRow(ticket=state.id, number=ref.number, url=ref.url, status=state.status),
+                        IssueRow(state.id, ref.number, ref.url, state.status, _hash(body)),
                     )
-                elif row.status != state.status:
+                    continue
+                if row.body_hash != _hash(body):
+                    self._host.set_issue_body(hp, row.number, body)
+                    self._repo.set_body_hash(project.id, state.id, _hash(body))
+                if row.status != state.status:
                     self._host.set_issue_status(hp, row.number, state.status)
                     self._repo.set_status(project.id, state.id, state.status)
         except HostError as e:

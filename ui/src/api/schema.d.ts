@@ -2264,6 +2264,11 @@ export interface components {
          */
         TicketDetail: {
             ticket: components["schemas"]["BoardTicket"];
+            /**
+             * Spec
+             * @default
+             */
+            spec: string;
             /** Scenarios */
             scenarios: components["schemas"]["ScenarioText"][];
             /** Plan */

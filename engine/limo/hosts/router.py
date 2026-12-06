@@ -56,8 +56,11 @@ class RoutedHost:
     def request_review(self, project: HostProject, number: int, users: list[str]) -> list[str]:
         return self._pick(project).request_review(project, number, users)
 
-    def create_issue(self, project: HostProject, title: str) -> IssueRef:
-        return self._pick(project).create_issue(project, title)
+    def create_issue(self, project: HostProject, title: str, body: str = "") -> IssueRef:
+        return self._pick(project).create_issue(project, title, body)
+
+    def set_issue_body(self, project: HostProject, number: int, body: str) -> None:
+        self._pick(project).set_issue_body(project, number, body)
 
     def set_issue_status(self, project: HostProject, number: int, status: str) -> None:
         self._pick(project).set_issue_status(project, number, status)

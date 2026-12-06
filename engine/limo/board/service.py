@@ -1,6 +1,4 @@
 import json
-import re
-import textwrap
 from pathlib import Path
 
 from limo.agents.plan_context import BATCH
@@ -14,35 +12,10 @@ from limo.hosts.repo import MergeRequestRepo, MrRecord
 from limo.projects.models import Project
 from limo.projects.repo import ProjectRepo
 from limo.projects.ticket_repos import planned_repo
-from limo.requirements.paths import plan_rel, requirements_dir, rq_dir
+from limo.requirements.paths import plan_rel, requirements_dir
+from limo.requirements.ticket_doc import TicketMeta, rq_blocks, ticket_spec
 from limo.runner.repo import QueueRepo
 from limo.runner.tickets import TicketBoard
-
-SC_TAG = re.compile(r"@(SC-\d+)\b")
-SCENARIO_LINE = re.compile(r"Scenario( Outline)?:")
-
-
-def scenario_blocks(feature: str) -> dict[str, str]:
-    """Each @SC-n scenario of a .feature file (tags, title and steps), keyed by its SC id."""
-    chunks: list[list[str]] = []
-    prev_tag = False
-    for line in feature.splitlines():
-        s = line.strip()
-        if not s:
-            if chunks:
-                chunks[-1].append(line)
-            continue
-        is_tag = s.startswith("@")
-        if (is_tag and not prev_tag) or (SCENARIO_LINE.match(s) and not prev_tag) or not chunks:
-            chunks.append([])
-        chunks[-1].append(line)
-        prev_tag = is_tag
-    blocks: dict[str, str] = {}
-    for chunk in chunks:
-        tags = [m.group(1) for line in chunk if line.strip().startswith("@") for m in SC_TAG.finditer(line)]
-        if len(tags) == 1:
-            blocks[tags[0]] = textwrap.dedent("\n".join(chunk)).strip()
-    return blocks
 
 
 class BoardService:
@@ -112,10 +85,20 @@ class BoardService:
         if ticket is None:
             raise NotFound("ticket_not_found", f"ticket {ticket_id} not found")
         workspace = Path(project.workspace)
-        blocks = _rq_blocks(workspace, ticket.requirement)
+        blocks = rq_blocks(workspace, ticket.requirement)
         plan = workspace / plan_rel(ticket.id)
+        meta = TicketMeta(
+            ticket.id,
+            ticket.title,
+            ticket.requirement,
+            tuple(ticket.scope),
+            tuple(ticket.scenarios),
+            tuple(ticket.depends_on),
+        )
+        issues = {t: row.number for t, row in self._issues.for_project(project.id).items()}
         return TicketDetail(
             ticket=ticket,
+            spec=ticket_spec(workspace, meta, issues),
             scenarios=[ScenarioText(id=sc, text=blocks[sc]) for sc in ticket.scenarios if sc in blocks],
             plan=plan.read_text() if plan.is_file() else None,
             runs=self._runs.runs_for_ticket(project.id, ticket.id),
@@ -157,17 +140,10 @@ def _requirements(workspace: Path) -> list[str]:
     return sorted((p.parent.name for p in requirements_dir(workspace).glob("*/map.yaml")), key=_rq_number)
 
 
-def _rq_blocks(workspace: Path, requirement: str) -> dict[str, str]:
-    blocks: dict[str, str] = {}
-    for feature in sorted((rq_dir(workspace, requirement) / "scenarios").glob("*.feature")):
-        blocks.update(scenario_blocks(feature.read_text(errors="ignore")))
-    return blocks
-
-
 def _haystack(workspace: Path, ticket: BoardTicket, cache: dict[str, dict[str, str]]) -> str:
     """Casefolded title + the ticket's scenario blocks + its plan."""
     if ticket.requirement not in cache:
-        cache[ticket.requirement] = _rq_blocks(workspace, ticket.requirement)
+        cache[ticket.requirement] = rq_blocks(workspace, ticket.requirement)
     blocks = cache[ticket.requirement]
     plan = workspace / plan_rel(ticket.id)
     parts = [ticket.title, *(blocks.get(sc, "") for sc in ticket.scenarios)]

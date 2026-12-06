@@ -40,6 +40,7 @@ export function board(tkt1Status: string): Board {
 export function detail(): TicketDetail {
   return {
     ticket: board("planned").tickets[0]!,
+    spec: "**Requirement:** RQ-1 — Cart\n\n## Requirements\n- **REQ-1** [F] total",
     scenarios: [{ id: "SC-1", text: "@SC-1 @REQ-1\nScenario: Cart shows a total\n  Given a cart" }],
     plan: "# TKT-1\n\n## Steps\n1. add total()",
     moves: [],

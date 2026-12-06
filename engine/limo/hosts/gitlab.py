@@ -129,9 +129,13 @@ class GitLabHost(HttpHost):
     def comment_merge_request(self, project: HostProject, number: int, body: str) -> None:
         self._request("POST", f"{self._project(project)}/merge_requests/{number}/notes", {"body": body})
 
-    def create_issue(self, project: HostProject, title: str) -> IssueRef:
-        data = self._request("POST", f"{self._project(project)}/issues", {"title": title})
+    def create_issue(self, project: HostProject, title: str, body: str = "") -> IssueRef:
+        fields = {"title": title, "description": body}
+        data = self._request("POST", f"{self._project(project)}/issues", fields)
         return IssueRef(number=data["iid"], url=data["web_url"])
+
+    def set_issue_body(self, project: HostProject, number: int, body: str) -> None:
+        self._request("PUT", f"{self._project(project)}/issues/{number}", {"description": body})
 
     def set_issue_status(self, project: HostProject, number: int, status: str) -> None:
         path = f"{self._project(project)}/issues/{number}"

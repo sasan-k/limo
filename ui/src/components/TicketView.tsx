@@ -176,6 +176,12 @@ function Body({ project, detail }: { project: string; detail: TicketDetail }) {
       <Facts ticket={detail.ticket} />
       <TicketSpend runs={detail.runs} />
       <TicketHistory moves={detail.moves} />
+      {detail.spec && (
+        <section aria-label="spec" className="flex flex-col gap-2">
+          <h3 className="text-hue-4-fg text-sm font-semibold">Spec</h3>
+          <RichText text={detail.spec} className="bg-muted overflow-auto rounded-md p-3 text-xs" />
+        </section>
+      )}
       <section aria-label="scenarios" className="flex flex-col gap-2">
         <h3 className="text-hue-4-fg text-sm font-semibold">Scenarios</h3>
         {detail.scenarios.length === 0 && <p className="text-muted-foreground text-sm">None found.</p>}

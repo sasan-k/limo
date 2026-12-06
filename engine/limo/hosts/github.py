@@ -110,8 +110,8 @@ class GitHubHost(HttpHost):
     def comment_merge_request(self, project: HostProject, number: int, body: str) -> None:
         self.comment_issue(project, number, body)  # a PR's conversation is its issue's comments
 
-    def create_issue(self, project: HostProject, title: str) -> IssueRef:
-        data = self._request("POST", f"/repos/{self._repo(project)}/issues", {"title": title})
+    def create_issue(self, project: HostProject, title: str, body: str = "") -> IssueRef:
+        data = self._request("POST", f"/repos/{self._repo(project)}/issues", {"title": title, "body": body})
         return IssueRef(number=data["number"], url=data["html_url"])
 
     def set_issue_status(self, project: HostProject, number: int, status: str) -> None:
@@ -122,6 +122,9 @@ class GitHubHost(HttpHost):
             if name.startswith((_LIMO_PREFIX, _OLD_PREFIX)) and name != new_label:
                 self._request("DELETE", f"{base}/labels/{quote(name, safe=':')}")
         self._request("POST", f"{base}/labels", {"labels": [new_label]})
+
+    def set_issue_body(self, project: HostProject, number: int, body: str) -> None:
+        self._request("PATCH", f"/repos/{self._repo(project)}/issues/{number}", {"body": body})
 
     def set_issue_title(self, project: HostProject, number: int, title: str) -> None:
         self._request("PATCH", f"/repos/{self._repo(project)}/issues/{number}", {"title": title})
