@@ -71,7 +71,7 @@ read: [<every file read while planning, e.g. context/api.md, src/orders/OrderSer
 - <things the builder must not change or add>
 
 ## Doc updates
-<!-- Applied by Close before review. "none" is a valid value per line. -->
+<!-- Applied by Build after its last step (Close when the Verify stage is on). "none" is a valid value per line. -->
 - context/<file>.md: <exact change>
 - context/glossary.md: <terms or none>
 - context/code-rules.md: <new convention or none>

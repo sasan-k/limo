@@ -75,13 +75,14 @@ def test_ft_5_3_ticket_in_review_is_not_started(
 def test_ft_5_4_one_run_at_a_time_and_stages_in_order(
     client: TestClient, settings: Settings, llm: FakeLlm, tmp_path: Path
 ) -> None:
-    """FT-5.4 a step while a run is active starts nothing; runs go plan, build, verify, close per ticket."""
+    """FT-5.4 a step while a run is active starts nothing; runs go plan, build, verify, close; TKT-1 in review
+    (its MR open) keeps TKT-3 from starting: one ticket at a time until its MR merges."""
     add_cart_project(client, tmp_path)
     llm.responder = stage_responder(settings.skills_dir)
     started: list[tuple[str, str]] = []
     for _ in range(16):
         first = post_step(client).json()
-        if first["reason"] == "no_ready_ticket":
+        if first["reason"] in ("no_ready_ticket", "ticket_limit"):
             break
         if first["reason"] == "shipped":
             continue
@@ -97,12 +98,9 @@ def test_ft_5_4_one_run_at_a_time_and_stages_in_order(
         ("build", "TKT-1"),
         ("verify", "TKT-1"),
         ("close", "TKT-1"),
-        ("plan", "TKT-3"),
-        ("build", "TKT-3"),
-        ("verify", "TKT-3"),
-        ("close", "TKT-3"),
     ]
     assert get_status(settings, "shop", "TKT-1") == "review"
+    assert post_step(client).json()["reason"] == "ticket_limit"
 
 
 def test_ft_5_5_build_run_starts_with_only_the_task_message(

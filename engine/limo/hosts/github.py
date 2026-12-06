@@ -69,7 +69,7 @@ class GitHubHost(HttpHost):
             state = "closed"
         approved = any(review["state"] == "APPROVED" for review in reviews)
         changes = [
-            ReviewComment(str(review["id"]), review["body"])
+            ReviewComment(str(review["id"]), review["body"], _login(review))
             for review in reviews
             if review["state"] == "CHANGES_REQUESTED"
         ]

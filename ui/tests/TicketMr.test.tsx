@@ -19,17 +19,30 @@ beforeEach(() => {
   window.matchMedia = vi.fn().mockReturnValue({ matches: false });
 });
 
-async function openBoard(): Promise<void> {
-  serveApi({
+async function openBoard(extra: Record<string, unknown> = {}) {
+  const calls = serveApi({
     current: {
       "/api/projects": [{ name: "shop" }],
       "/api/projects/shop/board": withMr(),
       "/api/projects/shop/board/TKT-1": { ...detail(), ticket: withMr().tickets[0]! },
+      ...extra,
     },
   });
   renderApp();
   fireEvent.click(screen.getByRole("button", { name: "Board" }));
+  return calls;
 }
+
+test("Check MR on an open MR reads it now and says what it found", async () => {
+  const calls = await openBoard({
+    "POST /api/projects/shop/poll": { status: 200, body: { merged: [], changes_requested: ["TKT-1"] } },
+  });
+  fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
+  const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
+  fireEvent.click(await panel.findByRole("button", { name: "Check MR" }));
+  expect(await panel.findByText("New review comments: Build will fix them.")).toBeInTheDocument();
+  expect(calls.some((c) => c.method === "POST" && c.path === "/api/projects/shop/poll")).toBe(true);
+});
 
 test("a ticket with a PR shows a PR chip that opens the PR in a new tab, not the ticket details", async () => {
   const open = vi.fn();

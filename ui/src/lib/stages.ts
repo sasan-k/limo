@@ -27,9 +27,11 @@ export const STAGES: Stage[] = [
 
 const KNOWN = new Set(["todo", ...Object.keys(NEXT_STAGE), ...STAGES.map((s) => s.id)]);
 
-/** The stage column a ticket shows in; any other status (e.g. awaiting_approval) is its own column. */
-export function stageOf(ticket: BoardTicket, planning: boolean): string {
+/** The stage column a ticket shows in; any other status (e.g. awaiting_approval) is its own column. A planned
+ * ticket whose build has not started (`working` false, no build tried) stays in planning, waiting its turn. */
+export function stageOf(ticket: BoardTicket, planning: boolean, working = false): string {
   if (ticket.status === "todo") return planning ? "planning" : "todo";
+  if (ticket.status === "planned" && ticket.build_tries === 0 && !working) return "planning";
   return NEXT_STAGE[ticket.status] ?? ticket.status;
 }
 

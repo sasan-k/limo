@@ -97,7 +97,8 @@ function Column(props: {
 
 /** The stage column a ticket shows in: a todo ticket is planning once queued or while its plan runs. */
 function shownIn(ticket: BoardTicket, queued: ReadonlySet<string>, activity: ReadonlyMap<string, Activity>) {
-  return stageOf(ticket, queued.has(ticket.id) || activity.get(ticket.id)?.kind === "working");
+  const working = activity.get(ticket.id)?.kind === "working";
+  return stageOf(ticket, queued.has(ticket.id) || working, working);
 }
 
 /** Drop handlers per column: Planning queues a ticket for planning, todo takes it off the queue. */
@@ -154,13 +155,33 @@ function withBatch(activity: ReadonlyMap<string, Activity>, batch: Board["batch"
   ]);
 }
 
+/** Planned tickets whose build has not started: waiting for a dependency, or for their turn (one ticket at a
+ * time, from build to merged MR). */
+function withWaiting(activity: ReadonlyMap<string, Activity>, tickets: BoardTicket[]) {
+  const done = new Set(tickets.filter((t) => t.status === "done").map((t) => t.id));
+  const waiting = tickets.filter((t) => t.status === "planned" && t.build_tries === 0);
+  return new Map<string, Activity>([
+    ...waiting.map((t): [string, Activity] => {
+      const deps = t.depends_on.filter((d) => !done.has(d) && d !== t.part_of);
+      const label = deps.length ? `planned · waiting for ${deps.join(", ")}` : "planned · waiting its turn";
+      return [t.id, { kind: "next", label }];
+    }),
+    ...activity,
+  ]);
+}
+
+/** Every ticket's activity line: agents, holds, the batch plan, and planned tickets waiting to build. */
+function useBoardActivity(project: string, board: Board) {
+  return withWaiting(withBatch(useTicketActivity(project), board.batch), board.tickets);
+}
+
 function Columns(props: {
   project: string;
   board: Board;
   selected: string | null;
   onOpen: (id: string) => void;
 }) {
-  const activity = withBatch(useTicketActivity(props.project), props.board.batch);
+  const activity = useBoardActivity(props.project, props.board);
   const queue = useQueue(props.project);
   const costs = useQuery({
     queryKey: ["costs", props.project],

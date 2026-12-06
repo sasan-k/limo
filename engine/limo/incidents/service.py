@@ -123,14 +123,18 @@ class IncidentService:
     def exists(self, incident_id: str) -> bool:
         return self._repo.get(incident_id) is not None
 
-    def handle(self, project: Project, states: list[TicketState]) -> StepResult | None:
+    def handle(
+        self, project: Project, states: list[TicketState], exempt: frozenset[str] = frozenset()
+    ) -> StepResult | None:
+        """Apply finished resolver runs, follow up human replies, else open the next incident; `exempt`
+        tickets are not stuck however their last run ended (a review moved them on: a fix pass is due)."""
         outcome = self.apply_finished(project)
         if outcome is not None:
             return outcome
         replied = self._repo.replied(project.id)
         if replied:
             return self._follow_up(project, states, replied[0])
-        return self._open_next(project, states)
+        return self._open_next(project, [s for s in states if s.id not in exempt])
 
     def apply_finished(self, project: Project) -> StepResult | None:
         """Apply the action of a finished resolver run, if any (escalate puts the ticket in the inbox)."""

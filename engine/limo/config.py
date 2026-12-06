@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     max_active_tickets: int = Field(default=1, ge=1)  # tickets planned, built or verified at the same time
     # Tickets wait until their requirement document's MR is merged before plan (off: planned once queued).
     wait_for_requirement_merge: bool = False
+    # Verify + Close stages after Build (off: Build applies the doc updates, then the MR opens and review
+    # comments go back to Build)
+    verify_stage: bool = False
     approval_attempt_limit: int = 3  # Manual mode: a reject at this stage attempt escalates (ADR-20)
     anthropic_api_key: SecretStr | None = Field(
         default=None, validation_alias=AliasChoices("ANTHROPIC_API_KEY", "anthropic_api_key")

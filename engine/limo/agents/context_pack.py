@@ -37,3 +37,21 @@ def parse_context_pack(plan_text: str) -> dict[str, tuple[int, int] | None]:
 def step_files(plan_text: str) -> set[str]:
     """Paths a step creates or edits (`- file:` lines): always readable whole, whatever the pack's range."""
     return {m.group(1) for line in plan_text.splitlines() if (m := _STEP_FILE.match(line))}
+
+
+_DOC_LINE = re.compile(r"^- `?(context/[\w./-]+\.md)`?:\s*(.*)$")
+
+
+def doc_files(plan_text: str) -> set[str]:
+    """The `context/` files the plan's `## Doc updates` change (a `none` line changes nothing): Build
+    applies them after its last step."""
+    files: set[str] = set()
+    in_section = False
+    for line in plan_text.splitlines():
+        if line.startswith("## "):
+            in_section = line == "## Doc updates"
+            continue
+        match = _DOC_LINE.match(line) if in_section else None
+        if match is not None and match.group(2).strip().lower() not in ("", "none"):
+            files.add(match.group(1))
+    return files

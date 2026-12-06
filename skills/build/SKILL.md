@@ -1,6 +1,6 @@
 ---
 name: factory-build
-description: Factory stage 3. Implement one ticket by following its plan step by step, reading only the plan's context pack. Stops and reports instead of improvising.
+description: Factory stage 3. Implement one ticket by following its plan step by step, reading only the plan's context pack, then apply its doc updates. Also fixes MR review comments. Stops and reports instead of improvising.
 argument-hint: TKT-n
 ---
 # Build (stage 3)
@@ -45,6 +45,20 @@ After the last step:
 1. Run lint/format.
 2. Run the ticket's functional tests (test-one command per FT file).
 3. A failure here → stop with the last step = `final check`.
+4. **Doc updates** (the plan's `## Doc updates`; skip `none` lines): apply each to its `context/` file as a
+   minimal edit (touch only the lines it concerns; never rewrite a file). Then for each ADR the plan added:
+   `fx adr context ADR-n accepted` (superseded ones: `fx adr context ADR-m "superseded by ADR-n"`). Never
+   read ADRs. These ship in the ticket's MR with the code.
+
+## Review fix (task has `review=<k>`)
+The MR is open; the `note:` lists the reviewers' new comments (`- @login: comment`). The engine pushes your
+fix to the same MR and asks them to review again.
+1. Read the plan's Design, the latest build report's Files changed, and the files the comments point to.
+2. Change only what a comment asks for (code, tests, or `context/` docs); nothing else. A comment you
+   cannot meet without a design change, or that is unclear: do not guess, list it under `Not done` in the report.
+3. Run lint/format, the ticket's functional tests, and the tests of every file you changed.
+4. Report `work/reports/TKT-n-build-review-<k>.md`: one line per comment (done: what changed / not done: why).
+5. Finish as Done (also when some comments are `Not done`: the reviewer sees the report's answers on the MR).
 
 ## Windows (long builds)
 The engine runs a long build as several fresh sessions. A task with `window=STEP-a..STEP-b`:
@@ -65,7 +79,8 @@ The engine runs a long build as several fresh sessions. A task with `window=STEP
 On stop, leave the code as it is (no rollback). The report names the last step that passed.
 
 ## Rules
-- Never read files outside the context pack. Never search the codebase.
+- Never read files outside the context pack (and the Doc updates files). Never search the codebase. (Review
+  fix: you may read and search the worktree.)
 - Never change files not named in a step. Never add steps, refactors, comments or extras.
 - Respect the plan's **Do not** list.
 - Report facts only; error excerpts ≤ 10 lines.

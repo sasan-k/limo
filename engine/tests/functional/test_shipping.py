@@ -119,8 +119,8 @@ def test_ft_7_5_next_ticket_branches_from_merged_base(client, llm, settings, hos
     assert check.returncode == 0
 
 
-def test_ft_7_6_requested_changes_return_ticket_to_todo(client, llm, settings, host, tmp_path):
-    """FT-7.6 SC-29 OP-3:idempotency"""
+def test_ft_7_6_requested_changes_go_to_a_build_fix_pass(client, llm, settings, host, tmp_path):
+    """FT-7.6 SC-29 OP-3:idempotency: review comments go to Build on the same branch, not to Plan."""
     add_cart_project(client, tmp_path)
     _ship(client, llm, settings)
     host.request_changes(1, "rename total() to cart_total()")
@@ -128,10 +128,11 @@ def test_ft_7_6_requested_changes_return_ticket_to_todo(client, llm, settings, h
     assert r.json()["changes_requested"] == ["TKT-1"]
     report = _workspace(settings) / "work/reports/TKT-1-review-1.md"
     assert "rename total() to cart_total()" in report.read_text()
-    assert get_status(settings, "shop", "TKT-1") == "todo"
+    assert get_status(settings, "shop", "TKT-1") == "planned"
     r = client.post(S)
     run = r.json()["run"]
-    assert (run["agent"], run["ticket"]) == ("plan", "TKT-1")
+    assert (run["agent"], run["ticket"], run["args"]) == ("build", "TKT-1", "review=1")
+    assert "rename total() to cart_total()" in run["note"]
     _wait_run(client, run)
     assert (
         _git(ticket_dir(settings, "shop", "TKT-1"), "rev-parse", "--abbrev-ref", "HEAD").strip()

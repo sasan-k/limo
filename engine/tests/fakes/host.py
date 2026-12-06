@@ -158,9 +158,9 @@ class FakeHost:
     def approve(self, number: int) -> None:
         self.mrs[number].approved = True
 
-    def request_changes(self, number: int, body: str) -> None:
+    def request_changes(self, number: int, body: str, author: str = "") -> None:
         mr = self.mrs[number]
-        mr.comments.append(ReviewComment(id=f"c{len(mr.comments) + 1}", body=body))
+        mr.comments.append(ReviewComment(id=f"c{len(mr.comments) + 1}", body=body, author=author))
 
     def comment(self, number: int, body: str, author: str = "rev") -> None:
         """A human comments on the MR's discussion."""

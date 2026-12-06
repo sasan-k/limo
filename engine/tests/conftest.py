@@ -30,7 +30,8 @@ def llm() -> FakeLlm:
 @pytest.fixture
 def settings(tmp_path: Path, request: pytest.FixtureRequest) -> Settings:
     """Test settings; parametrize `settings` indirectly with a dict to override fields."""
-    overrides: dict[str, Any] = getattr(request, "param", {})
+    overrides: dict[str, Any] = {"verify_stage": True, **getattr(request, "param", {})}  # most tests drive
+    # the Verify + Close flow; test_review_loop turns it off
     return Settings(
         data_dir=tmp_path / "data", anthropic_api_key="sk-canary-123", _env_file=None, **overrides
     )

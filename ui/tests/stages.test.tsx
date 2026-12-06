@@ -9,7 +9,9 @@ const ticket = (status: string) => ({ ...board(status).tickets[0]! });
 test("a ticket shows in the stage it is in now: each finished stage moves it to the next one", () => {
   expect(stageOf(ticket("todo"), false)).toBe("todo");
   expect(stageOf(ticket("todo"), true)).toBe("planning");
-  expect(stageOf(ticket("planned"), false)).toBe("building");
+  expect(stageOf(ticket("planned"), false)).toBe("planning"); // planned, build not started: waits its turn
+  expect(stageOf(ticket("planned"), false, true)).toBe("building");
+  expect(stageOf({ ...ticket("planned"), build_tries: 1 }, false)).toBe("building");
   expect(stageOf(ticket("built"), false)).toBe("verifying");
   expect(stageOf(ticket("verified"), false)).toBe("closing");
   expect(stageOf(ticket("review"), false)).toBe("review");

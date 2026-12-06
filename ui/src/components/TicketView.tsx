@@ -4,6 +4,7 @@ import { useEffect } from "react";
 
 import { getJson } from "@/api/client";
 import type { Run, TicketDetail } from "@/api/types";
+import { CheckMrButton } from "@/components/CheckMrButton";
 import { ErrorNote, Loading } from "@/components/Notice";
 import { QueueButton } from "@/components/QueueButton";
 import { RichText } from "@/components/RichText";
@@ -50,6 +51,15 @@ function Facts({ ticket }: { ticket: TicketDetail["ticket"] }) {
       </dd>
     </dl>
   );
+}
+
+/** Queue to plan a todo ticket; Check MR while its MR is open. */
+function TicketActions(props: { project: string; id: string; queued: boolean; detail: TicketDetail }) {
+  const { ticket } = props.detail;
+  if (ticket.status === "todo")
+    return <QueueButton project={props.project} id={props.id} queued={props.queued} />;
+  if (ticket.mr?.state === "open") return <CheckMrButton project={props.project} id={props.id} />;
+  return null;
 }
 
 /** The ticket's PR/MR on the repo host, opened in a new tab. */
@@ -191,7 +201,7 @@ export function TicketView(props: { project: string; id: string; queued: boolean
       </header>
       {detail.isPending && <Loading label={`Loading ${id}`} />}
       {detail.isError && <ErrorNote message={detail.error.message} />}
-      {d?.ticket.status === "todo" && <QueueButton project={project} id={id} queued={props.queued} />}
+      {d && <TicketActions project={project} id={id} queued={props.queued} detail={d} />}
       {d && <Body project={project} detail={d} />}
     </aside>
   );

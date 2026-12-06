@@ -77,9 +77,11 @@ class GitLabHost(HttpHost):
         else:
             state = "closed"
         changes = [
-            ReviewComment(str(note["id"]), note["body"])
+            ReviewComment(str(note["id"]), note["body"], note["author"]["username"])
             for note in notes
-            if not note["system"] and note["author"]["username"] != me
+            if not note["system"]
+            and note["author"]["username"] != me
+            and not note["body"].startswith(LIMO_MARK)
         ]
         return MrStatus(state=state, approved=bool(approvals["approved"]), change_requests=changes)
 

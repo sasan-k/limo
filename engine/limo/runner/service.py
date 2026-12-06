@@ -1,11 +1,11 @@
 import json
 import re
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
-from limo.agents.models import Run, RunIn
+from limo.agents.models import NOTE_LIMIT, Run, RunIn
 from limo.agents.plan_context import BATCH
 from limo.agents.service import RunService
 from limo.approvals.models import STAGE_INPUT
@@ -26,21 +26,26 @@ from limo.requirements.service import RequirementService
 from limo.runner.models import PollResult, StepResult
 from limo.runner.repo import QueueRepo
 from limo.runner.shipping import ShippingService
-from limo.runner.tickets import TicketBoard, TicketState
+from limo.runner.tickets import TicketBoard, TicketRef, TicketState
 from limo.vcs.git import GitError
 from limo.vcs.views import PlanViews
 from limo.vcs.worktrees import TicketWorkspaces
 
 AgentName = Literal["plan", "build", "verify", "close"]
 NEXT_AGENT: dict[str, AgentName] = {"verified": "close", "built": "verify", "planned": "build"}
+# Without the Verify stage a built ticket ships (its MR opens); review comments come back to Build
+NO_VERIFY: dict[str, AgentName] = {"verified": "close", "planned": "build"}
 FINISHED = frozenset({"done", "abandoned"})
 Target = tuple[AgentName, str, str]
 
 
 def _active(state: TicketState) -> bool:
-    """Under way: built or verified, or planned with a build already tried (a planned ticket not yet built
-    waits for its dependencies and the active limit)."""
-    return state.status in ("built", "verified") or (state.status == "planned" and state.build_tries > 0)
+    """Under way: built, verified or in review (its MR open), or planned with a build already tried (a
+    planned ticket not yet built waits for its dependencies and the active limit). One ticket at a time
+    (max_active_tickets 1) therefore runs from build to its merged MR before the next starts."""
+    return state.status in ("built", "verified", "review") or (
+        state.status == "planned" and state.build_tries > 0
+    )
 
 
 def _deps_done(state: TicketState, done: set[str]) -> bool:
@@ -66,6 +71,7 @@ class RunnerDeps:
     repos: ProjectRepos
     reviews: ArtifactReviews
     wait_for_requirement_merge: bool = False  # tickets wait for their RQ MR to merge
+    verify_stage: bool = False  # Verify + Close after Build; off: Build → MR
 
 
 class RunnerService:
@@ -92,6 +98,8 @@ class RunnerService:
         self._repos = deps.repos
         self._reviews = deps.reviews
         self._wait_for_merge = deps.wait_for_requirement_merge
+        self._verify = deps.verify_stage
+        self._next = NEXT_AGENT if deps.verify_stage else NO_VERIFY
         self._max_concurrent, self._max_active = limits
         self._lock = lock or threading.RLock()  # shared with architecture runs (one workspace checkout)
 
@@ -117,7 +125,7 @@ class RunnerService:
             return StepResult(run=None, reason="run_active")
         states, ready = self._board.read(Path(project.workspace), project.name)
         self._issues.sync(project, states)
-        outcome = self._incidents.handle(project, states)
+        outcome = self._incidents.handle(project, states, self._fix_not_tried(project))
         if outcome is not None:
             return outcome
         queued = self._current_queue(project, states)
@@ -147,7 +155,19 @@ class RunnerService:
         agent, ticket, ticket_status = target
         note = self._incidents.consume_note(project.id, ticket) if agent == "plan" else None
         data = RunIn(agent=agent, ticket=ticket, ticket_status=ticket_status, note=note)
+        fix = self._shipping.review_fix(project, ticket) if agent == "build" else None
+        if fix is not None:  # MR review comments: a fix pass on the same branch, no reset
+            data = data.model_copy(update={"args": f"review={fix[0]}", "note": fix[1][:NOTE_LIMIT]})
         return self._dispatch(project, data)
+
+    def _fix_not_tried(self, project: Project) -> frozenset[str]:
+        """Tickets a review sent back to Build whose fix pass has not run yet: their last (build) run is not
+        a stuck sign. Once a fix pass ran and left the ticket planned, it is stuck as any build."""
+        due = self._shipping.fix_due(project.id)
+        latest = {t: self._runs.latest_for_ticket(project.id, t) for t in due}
+        return frozenset(
+            t for t, run in latest.items() if run is None or not (run.args or "").startswith("review=")
+        )
 
     def _waiting_on_review(self, project: Project) -> set[str]:
         """Tickets whose requirement document's files are not merged yet: they are not planned until then
@@ -167,7 +187,8 @@ class RunnerService:
         if data.agent == "plan" and self._repos.multi(project):
             self._prepare_view(project, ticket)
         else:
-            self._start_branch(project, ticket, fresh=data.agent == "build" and full_rebuild(project, ticket))
+            fresh = data.agent == "build" and data.args is None and full_rebuild(project, ticket)
+            self._start_branch(project, ticket, fresh=fresh)
         return StepResult(run=self._runs.start(project.name, data), reason="started")
 
     def plan_batch(self, project_name: str) -> Run:
@@ -313,8 +334,13 @@ class RunnerService:
         return self._incidents.list(project)
 
     def _ship_pending(self, project: Project, states: list[TicketState]) -> bool:
+        """Push and open (or update) the MR of a ticket in review; without Verify a built ticket goes to
+        review first."""
         done = {s.id for s in states if s.status == "done"}
         for state in states:
+            if state.status == "built" and not self._verify:
+                self._board.set_status(TicketRef(Path(project.workspace), project.name, state.id), "review")
+                state = replace(state, status="review")
             if state.status == "review" and self._shipping.needs_ship(project.id, state.id):
                 waiting = bool(set(state.depends_on) - done)
                 self._shipping.ship(project, state.id, waiting=waiting)
@@ -329,7 +355,8 @@ class RunnerService:
         (`revisions`), while under the active limit. First plans never start here: Plan on the Board plans
         the planning column in one run."""
         target: Target | None = next(
-            ((NEXT_AGENT[s.status], s.id, s.status) for s in states if _active(s)), None
+            ((self._next[s.status], s.id, s.status) for s in states if _active(s) and s.status in self._next),
+            None,
         )
         if target is not None:
             return target

@@ -1,5 +1,6 @@
 import {
   CircleAlert,
+  Clock,
   Coins,
   FolderGit2,
   GitPullRequest,
@@ -143,12 +144,13 @@ function MrChip({ mr }: { mr: Mr }) {
 }
 
 /** What is happening to a ticket right now. */
-export type Activity = { kind: "working" | "stuck" | "waiting"; label: string };
+export type Activity = { kind: "working" | "stuck" | "waiting" | "next"; label: string };
 
 const ACTIVITY_LOOK = {
   working: { icon: LoaderCircle, text: "text-tone-progress-fg", spin: true },
   stuck: { icon: CircleAlert, text: "text-tone-danger-fg", spin: false },
   waiting: { icon: Hand, text: "text-tone-warning-fg", spin: false },
+  next: { icon: Clock, text: "text-muted-foreground", spin: false },
 } as const;
 
 function ActivityLine({ activity }: { activity: Activity }) {

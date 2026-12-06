@@ -16,7 +16,7 @@ from limo.agents.architecture_context import (
 )
 from limo.agents.build_windows import Window, progress_rel, window_passed, windows
 from limo.agents.cli_runner import CliRunner
-from limo.agents.context_pack import parse_context_pack, step_files
+from limo.agents.context_pack import doc_files, parse_context_pack, step_files
 from limo.agents.models import Run, RunIn, ToolCall
 from limo.agents.plan_context import BATCH, batch_preloads, batch_task, plan_preloads, view_task
 from limo.agents.ports import StageGate
@@ -287,6 +287,8 @@ class RunService:
         )
         setup = _Setup(workspace, _task(run))
         if run.agent == "build" and run.ticket is not None:
+            if (run.args or "").startswith("review="):
+                return setup  # a review fix pass: one session over the worktree, led by the MR comments
             return self._build_setup(run.ticket, setup)
         if run.agent == "plan":
             return self._plan_setup(run, project, setup)
@@ -311,7 +313,7 @@ class RunService:
             return f"plan not found: {plan}"
         plan_text = (setup.workspace / plan).read_text()
         pack = parse_context_pack(plan_text)
-        edited = dict.fromkeys(step_files(plan_text))
+        edited = dict.fromkeys(step_files(plan_text) | doc_files(plan_text))
         progress = {progress_rel(ticket): None}
         readable: dict[str, tuple[int, int] | None] = {
             **pack,

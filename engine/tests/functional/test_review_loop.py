@@ -1,0 +1,120 @@
+"""Without the Verify stage (the default): Build applies the doc updates, the MR opens straight after, review
+comments go back to Build as a fix pass on the same branch, the reviewers are asked again, and one ticket runs
+at a time until its MR merges."""
+
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from limo.agents.context_pack import doc_files
+from limo.config import Settings
+from limo.hosts.ports import LIMO_MARK
+from tests.builders import add_cart_project, get_status, set_status, wait_run
+from tests.fakes.host import FakeHost
+from tests.fakes.llm import FakeLlm, final, tool_use
+
+STEP = "/api/projects/shop/step"
+POLL = "/api/projects/shop/poll"
+NO_VERIFY = pytest.mark.parametrize("settings", [{"verify_stage": False}], indirect=True)
+
+
+def _built(status: str = "built") -> list[object]:
+    return [tool_use("run_command", {"argv": ["fx", "set", "work", "TKT-1", f"status={status}"]}), final()]
+
+
+def _build_and_ship(client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path) -> None:
+    add_cart_project(client, tmp_path)
+    set_status(settings, "shop", "TKT-1", "planned")
+    llm.script = _built()
+    run = client.post(STEP).json()["run"]
+    assert (run["agent"], run["ticket"], run["args"]) == ("build", "TKT-1", None)
+    wait_run(client, run["id"])
+    assert client.post(STEP).json()["reason"] == "shipped"
+
+
+@NO_VERIFY
+def test_a_built_ticket_opens_its_mr_with_no_verify_or_close_run(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    _build_and_ship(client, llm, settings, tmp_path)
+    assert get_status(settings, "shop", "TKT-1") == "review"
+    assert host.mrs[1].branch == "limo/TKT-1"
+    agents = [r["agent"] for r in client.get("/api/agent-runs").json()]
+    assert "verify" not in agents and "close" not in agents
+
+
+@NO_VERIFY
+def test_one_ticket_at_a_time_until_its_mr_merges(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    _build_and_ship(client, llm, settings, tmp_path)
+    set_status(settings, "shop", "TKT-3", "planned")
+    assert client.post(STEP).json()["reason"] == "ticket_limit"  # TKT-1's MR is still open
+    host.approve(1)
+    host.merge(1)
+    assert client.post(POLL).json()["merged"] == ["TKT-1"]
+    llm.script = [final()]
+    run = client.post(STEP).json()["run"]
+    assert (run["agent"], run["ticket"]) == ("build", "TKT-3")
+
+
+@NO_VERIFY
+def test_review_comments_go_to_a_build_fix_pass_and_the_reviewers_are_asked_again(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    _build_and_ship(client, llm, settings, tmp_path)
+    assert client.put("/api/projects/shop/repos/shop/reviewers", json={"reviewers": ["proxima"]}).is_success
+    host.request_changes(1, "rename total() to cart_total()", author="ann")
+    assert client.post(POLL).json()["changes_requested"] == ["TKT-1"]
+    assert get_status(settings, "shop", "TKT-1") == "planned"
+    report = "work/reports/TKT-1-build-review-1.md"
+    llm.script = [
+        tool_use("write_file", {"path": report, "content": "- rename: done, total() is cart_total()\n"}),
+        *_built(),
+    ]
+    run = client.post(STEP).json()["run"]
+    assert (run["agent"], run["args"]) == ("build", "review=1")
+    assert "- @ann: rename total() to cart_total()" in run["note"]
+    wait_run(client, run["id"])
+    assert client.post(STEP).json()["reason"] == "shipped"
+    assert get_status(settings, "shop", "TKT-1") == "review"
+    assert host.mrs[1].reviewers == ["proxima", "ann"]
+    reply = host.mrs[1].notes[-1].body
+    assert reply.startswith(LIMO_MARK)
+    assert "total() is cart_total()" in reply
+    assert "@proxima @ann please review and approve." in reply
+    assert client.post(POLL).json()["changes_requested"] == []  # Limo's own reply is not a review
+
+
+@NO_VERIFY
+def test_comments_during_a_fix_pass_wait_for_the_next_check(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    _build_and_ship(client, llm, settings, tmp_path)
+    host.request_changes(1, "first", author="ann")
+    client.post(POLL)
+    host.request_changes(1, "second", author="ann")
+    assert client.post(POLL).json()["changes_requested"] == []  # TKT-1 is planned: its fix is under way
+
+
+def test_doc_updates_name_the_context_files_build_edits() -> None:
+    plan = (
+        "## Steps\n- file: `src/a.py`\n## Doc updates\n- context/api.md: add GET /x\n"
+        "- context/glossary.md: none\n- `context/data.md`: new table\n- adr: none\n## Fix 1\n"
+    )
+    assert doc_files(plan) == {"context/api.md", "context/data.md"}
+
+
+@NO_VERIFY
+def test_a_fix_pass_that_stops_is_stuck_like_any_build(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    _build_and_ship(client, llm, settings, tmp_path)
+    host.request_changes(1, "rename total()", author="ann")
+    client.post(POLL)
+    llm.script = [final()]  # the fix pass ends without moving the ticket on
+    run = client.post(STEP).json()["run"]
+    assert run["args"] == "review=1"
+    wait_run(client, run["id"])
+    assert client.post(STEP).json()["reason"] == "resolving"  # not a second fix pass

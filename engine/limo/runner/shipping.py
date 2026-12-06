@@ -1,10 +1,13 @@
 import logging
+import re
+from dataclasses import dataclass
 from pathlib import Path
 
 from limo.common.errors import ExternalError
-from limo.hosts.ports import HostError, HostProject, RepoHost, ReviewComment, new_since
-from limo.hosts.repo import MergeRequestRepo, NewMr
+from limo.hosts.ports import LIMO_MARK, HostError, HostProject, RepoHost, ReviewComment, new_since
+from limo.hosts.repo import MergeRequestRepo, MrRecord, NewMr
 from limo.projects.models import Project
+from limo.projects.reviewers import ReviewerRepo
 from limo.requirements.paths import reports_dir
 from limo.runner.models import PollResult
 from limo.runner.tickets import TicketBoard, TicketRef
@@ -14,11 +17,41 @@ from limo.vcs.worktrees import LINKED, TicketWorkspaces, ticket_branch
 log = logging.getLogger(__name__)
 
 
+ANSWER_SHOWN = 4000  # the fix pass's answers quoted on the MR
+REVIEW_AUTHOR = re.compile(r"^- @([\w.-]+): ", re.M)
+
+
 def _write_review(workspace: Path, ticket: str, comments: list[ReviewComment]) -> None:
+    """`work/reports/TKT-n-review-<k>.md`: one `- @author: body` line per new MR comment."""
     reports = reports_dir(workspace)
     reports.mkdir(parents=True, exist_ok=True)
     k = len(list(reports.glob(f"{ticket}-review-*.md"))) + 1
-    (reports / f"{ticket}-review-{k}.md").write_text("".join(f"- {c.body}\n" for c in comments))
+    lines = "".join(f"- @{c.author}: {c.body}\n" if c.author else f"- {c.body}\n" for c in comments)
+    (reports / f"{ticket}-review-{k}.md").write_text(lines)
+
+
+def latest_review(workspace: Path, ticket: str) -> tuple[int, str] | None:
+    """The newest review report of the ticket: (k, its text)."""
+    reports = reports_dir(workspace)
+    found = (
+        sorted(
+            (int(p.stem.rsplit("-", 1)[1]), p)
+            for p in reports.glob(f"{ticket}-review-*.md")
+            if p.stem[-1].isdigit()
+        )
+        if reports.is_dir()
+        else []
+    )
+    if not found:
+        return None
+    k, path = found[-1]
+    return k, path.read_text()
+
+
+@dataclass(frozen=True)
+class ShipStores:
+    mrs: MergeRequestRepo
+    reviewers: ReviewerRepo
 
 
 class ShippingService:
@@ -26,19 +59,34 @@ class ShippingService:
         self,
         git: GitOps,
         host: RepoHost,
-        mrs: MergeRequestRepo,
+        stores: ShipStores,
         board: TicketBoard,
         worktrees: TicketWorkspaces,
     ) -> None:
         self._git = git
         self._worktrees = worktrees
         self._host = host
-        self._mrs = mrs
+        self._mrs = stores.mrs
+        self._reviewers = stores.reviewers
         self._board = board
 
     def needs_ship(self, project_id: str, ticket: str) -> bool:
         mr = self._mrs.open_for_ticket(project_id, ticket)
         return mr is None or mr.needs_push
+
+    def fix_due(self, project_id: str) -> frozenset[str]:
+        """Tickets whose open MR got review comments a Build fix pass has not pushed yet."""
+        return frozenset(
+            m.ticket for m in self._mrs.open_for(project_id) if m.needs_push and m.last_review_id
+        )
+
+    def review_fix(self, project: Project, ticket: str) -> tuple[int, str] | None:
+        """The review comments a Build fix pass must answer: the newest review report, while the ticket's
+        open MR waits for that fix to be pushed."""
+        mr = self._mrs.open_for_ticket(project.id, ticket)
+        if mr is None or not mr.needs_push or not mr.last_review_id:
+            return None
+        return latest_review(Path(project.workspace), ticket)
 
     def _host_project(self, project: Project, ticket: str) -> tuple[HostProject, str]:
         """The ticket's repo on its host, and that repo's default branch (the MR/PR base)."""
@@ -60,6 +108,7 @@ class ShippingService:
         mr = self._mrs.open_for_ticket(project.id, ticket)
         if mr is not None:
             self._mrs.set_needs_push(mr.id, False)
+            self._ask_again(project, mr)
             return
         host_project, base = self._host_project(project, ticket)
         try:
@@ -81,6 +130,29 @@ class ShippingService:
             return
         self._auto_merge(host_project, ticket, ref.number)
 
+    def _ask_again(self, project: Project, mr: MrRecord) -> None:
+        """After a fix pass is pushed: say so on the MR and ask the repo's reviewers (Settings) and the
+        commenters to review and approve again. A host error only logs: the fix is pushed either way."""
+        workspace = Path(project.workspace)
+        review = latest_review(workspace, mr.ticket)
+        authors = REVIEW_AUTHOR.findall(review[1]) if review else []
+        answer = reports_dir(workspace) / f"{mr.ticket}-build-review-{review[0]}.md" if review else None
+        answers = answer.read_text().strip()[:ANSWER_SHOWN] + "\n\n" if answer and answer.is_file() else ""
+        repo = self._worktrees.repo(project, mr.ticket)
+        users = list(dict.fromkeys([*self._reviewers.get(project.id, repo.name), *authors]))
+        host_project, _ = self._host_project(project, mr.ticket)
+        try:
+            asked = self._host.request_review(host_project, mr.number, users) if users else []
+            names = " ".join(f"@{u}" for u in asked)
+            ask = f"{names} please review and approve." if names else "Please review and approve."
+            self._host.comment_merge_request(
+                host_project,
+                mr.number,
+                f"{LIMO_MARK}\nPushed fixes for the review comments.\n\n{answers}{ask}",
+            )
+        except HostError as e:
+            log.warning("MR %s of %s: review not requested again: %s", mr.number, mr.ticket, e)
+
     def _auto_merge(self, host_project: HostProject, ticket: str, number: int) -> None:
         try:
             self._host.enable_auto_merge(host_project, number)
@@ -96,7 +168,10 @@ class ShippingService:
                 self._mrs.set_auto_merge_pending(mr.id, False)
 
     def poll(self, project: Project) -> PollResult:
+        """Merged MRs → done; new review comments → a Build fix pass (status planned) with them."""
         workspace = Path(project.workspace)
+        states, _ = self._board.read(workspace, project.name)
+        statuses = {s.id: s.status for s in states}
         merged: list[str] = []
         changes_requested: list[str] = []
         for mr in self._mrs.open_for(project.id):
@@ -106,6 +181,8 @@ class ShippingService:
             except HostError as e:
                 raise ExternalError("host_error", "repo host call failed") from e
             ref = TicketRef(workspace, project.name, mr.ticket)
+            if status.state != "merged" and statuses.get(mr.ticket) != "review":
+                continue  # a fix pass is under way: its comments wait for the next check
             if status.state == "merged":
                 self._mrs.set_state(mr.id, "merged")
                 self._board.set_status(ref, "done")
@@ -115,7 +192,7 @@ class ShippingService:
             if not new:
                 continue
             _write_review(workspace, mr.ticket, new)
-            self._board.set_status(ref, "todo")
+            self._board.set_status(ref, "planned")
             self._mrs.set_review(mr.id, new[-1].id, True)
             changes_requested.append(mr.ticket)
         return PollResult(merged=merged, changes_requested=changes_requested)

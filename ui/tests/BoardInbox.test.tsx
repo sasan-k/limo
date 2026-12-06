@@ -194,9 +194,9 @@ test("FT-13.9 run.finished event refetches the board without reload", async () =
   await open("Board");
   await screen.findByRole("region", { name: "todo" });
   await vi.waitFor(() => expect(column("todo").getByText("TKT-1")).toBeInTheDocument());
-  routes.current["/api/projects/shop/board"] = board("planned");
+  routes.current["/api/projects/shop/board"] = board("built");
   act(() => FakeEventSource.last?.emit("run.finished"));
-  await vi.waitFor(() => expect(column("building").getByText("TKT-1")).toBeInTheDocument());
+  await vi.waitFor(() => expect(column("verifying").getByText("TKT-1")).toBeInTheDocument());
 });
 
 test("FT-13.10 board without projects says so", async () => {

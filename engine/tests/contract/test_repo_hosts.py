@@ -41,7 +41,7 @@ NOTES = {"merged": "notes_none", "approved": "notes_none", "changes": "notes_cha
 EXPECTED = {
     "merged": ("merged", False, []),
     "approved": ("open", True, []),
-    "changes": ("open", False, [ReviewComment("11", "rename")]),
+    "changes": ("open", False, [ReviewComment("11", "rename", "alice")]),
 }
 
 
@@ -130,7 +130,7 @@ def test_ft_18_2_gitlab_opens_mr_and_merges_when_pipeline_succeeds(respx_mock):
 @pytest.mark.parametrize("host_kind", HOSTS)
 @pytest.mark.parametrize("scenario", list(EXPECTED))
 def test_ft_18_3_mr_status_merged_approved_and_change_requests(respx_mock, host_kind, scenario):
-    """FT-18.3 MR status: merged, approved, and change-request cases."""
+    """FT-18.3 MR status: merged, approved, and change-request cases (each with its author)."""
     _register_status(respx_mock, host_kind, scenario)
     state, approved, change_requests = EXPECTED[scenario]
 

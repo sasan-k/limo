@@ -81,3 +81,22 @@ test("Plan is off when nothing waits in the planning column", async () => {
   const planning = screen.getByRole("region", { name: "planning" });
   expect(within(planning).getByRole("button", { name: "Plan 0" })).toBeDisabled();
 });
+
+test("Planned tickets wait in planning, saying what they wait for", async () => {
+  const waiting = { ...ticket("TKT-2", "planned"), depends_on: ["TKT-1"] };
+  serveApi({
+    current: {
+      "/api/projects": [{ name: "shop" }],
+      "/api/projects/shop/board": {
+        ...BOARD,
+        tickets: [ticket("TKT-1", "review"), waiting, ticket("TKT-3", "planned")],
+        queued: [],
+      },
+    },
+  });
+  renderApp("Board");
+  await screen.findByTestId("ticket-TKT-1");
+  const planning = screen.getByRole("region", { name: "planning" });
+  expect(within(planning).getByText("planned · waiting for TKT-1")).toBeInTheDocument();
+  expect(within(planning).getByText("planned · waiting its turn")).toBeInTheDocument();
+});

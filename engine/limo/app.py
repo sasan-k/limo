@@ -90,7 +90,7 @@ from limo.runner.loop import LoopConfig, RunnerLoop
 from limo.runner.recovery import RecoveryService
 from limo.runner.repo import QueueRepo
 from limo.runner.service import RunnerDeps, RunnerService
-from limo.runner.shipping import ShippingService
+from limo.runner.shipping import ShippingService, ShipStores
 from limo.runner.tickets import TicketBoard
 from limo.store.db import migrate
 from limo.vcs.git import GitOps
@@ -204,10 +204,12 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     workspace_lock = threading.RLock()  # one git checkout per project: runner steps and architecture
     worktrees = TicketWorkspaces(git, settings.tickets_dir, project_repos)
     views = PlanViews(settings.views_dir, settings.tickets_dir, project_repos)
-    shipping = ShippingService(git, host, MergeRequestRepo(settings.db_path), board, worktrees)
+    reviewers = ReviewerRepo(settings.db_path)
+    shipping = ShippingService(
+        git, host, ShipStores(MergeRequestRepo(settings.db_path), reviewers), board, worktrees
+    )
     incident_repo = IncidentRepo(settings.db_path)
     artifact_branches = ArtifactBranchRepo(settings.db_path)
-    reviewers = ReviewerRepo(settings.db_path)
     review_stores = ReviewStores(artifact_branches, ReviewTodoRepo(settings.db_path), reviewers)
     reviews = ArtifactReviews(review_stores, host, project_repos)
     requirements = RequirementService(
@@ -252,6 +254,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             repos=project_repos,
             reviews=reviews,
             wait_for_requirement_merge=settings.wait_for_requirement_merge,
+            verify_stage=settings.verify_stage,
         ),
         (settings.max_concurrent_tickets, settings.max_active_tickets),
         workspace_lock,
