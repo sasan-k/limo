@@ -1,0 +1,89 @@
+import { fireEvent, screen, within } from "@testing-library/react";
+import { beforeEach, expect, test, vi } from "vitest";
+
+import type { ResolverAudit } from "@/api/types";
+
+import { board, detail } from "./boardFixtures";
+import { renderApp, serveApi } from "./harness";
+
+const ENTRY: ResolverAudit = {
+  id: "i1",
+  ticket: "TKT-1",
+  k: 2,
+  opened_at: "2026-12-06T15:00:00+00:00",
+  trigger: "no-transition",
+  why: "The build run finished but did not move the ticket on (it stayed planned)",
+  sent_by: "runner",
+  sent_by_text: "Limo's runner: it saw the ticket stuck while stepping the board",
+  reply: null,
+  ticket_status: "planned",
+  stage_run: { id: "b1", agent: "build", status: "succeeded", model: "m", args: "review=1" },
+  resolver_run: { id: "r1", agent: "resolver", status: "succeeded", model: "m", cost: "0.42" },
+  diagnosis: "plan-detail",
+  confidence: "high",
+  reasoning: "The fix pass stopped: the plan names no route for /cart.",
+  action: '{"fix": "add the route", "type": "replan"}',
+  outcome: "suggested",
+  outcome_text: "Suggested to re-plan: add the route; waiting for you (Re-plan or Retry build)",
+  ask: "Re-plan TKT-1 as suggested, or retry its build?",
+  detail: null,
+  moves: [],
+  bundle: "work/incidents/TKT-1-2.md",
+  report: "work/reports/TKT-1-resolve-2.md",
+};
+
+const APPLIED: ResolverAudit = {
+  ...ENTRY,
+  id: "i0",
+  ticket: "TKT-3",
+  k: 1,
+  outcome: "applied",
+  outcome_text: "Applied: retry build",
+  moves: [
+    {
+      at: "2026-12-06T14:00:00+00:00",
+      from_status: "blocked",
+      to_status: "planned",
+      reason: "Resolver: retry build",
+    },
+  ],
+};
+
+beforeEach(() => {
+  window.matchMedia = vi.fn().mockReturnValue({ matches: false });
+});
+
+test("the Resolver page shows why, who sent it, what the resolver did and the result", async () => {
+  serveApi({
+    current: { "/api/projects": [{ name: "shop" }], "/api/projects/shop/resolver-audit": [ENTRY, APPLIED] },
+  });
+  renderApp("Resolver");
+  const entry = within(await screen.findByRole("article", { name: "TKT-1 incident 2" }));
+  expect(entry.getByText(ENTRY.why)).toBeInTheDocument();
+  expect(entry.getByText(/build run · \(review=1\)/)).toBeInTheDocument();
+  expect(entry.getByText(ENTRY.sent_by_text)).toBeInTheDocument();
+  expect(entry.getByText(ENTRY.reasoning!)).toBeInTheDocument();
+  expect(entry.getByText("plan-detail")).toBeInTheDocument();
+  expect(entry.getByText(ENTRY.outcome_text)).toBeInTheDocument();
+  expect(entry.getByText("suggested, waiting for you")).toBeInTheDocument();
+  const applied = within(screen.getByRole("article", { name: "TKT-3 incident 1" }));
+  expect(applied.getByText("blocked → planned")).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Filter by ticket"), { target: { value: "tkt-3" } });
+  expect(screen.queryByRole("article", { name: "TKT-1 incident 2" })).toBeNull();
+});
+
+test("ticket details show that ticket's resolver audit", async () => {
+  serveApi({
+    current: {
+      "/api/projects": [{ name: "shop" }],
+      "/api/projects/shop/board": board("planned"),
+      "/api/projects/shop/board/TKT-1": detail(),
+      "/api/projects/shop/resolver-audit?ticket=TKT-1": [ENTRY],
+    },
+  });
+  renderApp("Board");
+  fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
+  const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
+  const section = within(await panel.findByRole("region", { name: "resolver" }));
+  expect(section.getByText(ENTRY.outcome_text)).toBeInTheDocument();
+});

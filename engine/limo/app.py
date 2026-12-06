@@ -70,6 +70,7 @@ from limo.hosts.router import Host, RoutedHost
 from limo.inbox.repo import HoldRepo
 from limo.inbox.service import InboxService
 from limo.incidents.apply import ActionApplier
+from limo.incidents.audit import ResolverAuditor
 from limo.incidents.repo import IncidentRepo
 from limo.incidents.service import IncidentDeps, IncidentService
 from limo.llm.anthropic_client import AnthropicLlm
@@ -328,7 +329,10 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     app.include_router(runner_router(runner))
     app.include_router(switch_router(loop))
     app.include_router(mcp_router(gateway))
-    app.include_router(incidents_router(runner))
+    auditor = ResolverAuditor(
+        ProjectRepo(settings.db_path), IncidentRepo(settings.db_path), runs, MoveRepo(settings.db_path)
+    )
+    app.include_router(incidents_router(runner, auditor))
     app.include_router(budget_router(budget))
     app.include_router(inbox_router(runner))
     app.include_router(requirements_router(requirements))

@@ -28,6 +28,7 @@ export const PAGE_ICON = {
   Inbox: Inbox,
   Prompts: ScrollText,
   Cost: Coins,
+  Resolver: LifeBuoy,
   Settings: Settings,
 } satisfies Record<string, LucideIcon>;
 

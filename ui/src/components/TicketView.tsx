@@ -10,6 +10,7 @@ import { TicketFeedback } from "@/components/TicketFeedback";
 import { QueueButton } from "@/components/QueueButton";
 import { RichText } from "@/components/RichText";
 import { RunContext } from "@/components/RunContext";
+import { TicketResolver } from "@/components/ResolverAuditEntry";
 import { RunMeta } from "@/components/RunMeta";
 import { TicketHistory } from "@/components/TicketMoves";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -141,6 +142,19 @@ function RunRow({ run }: { run: Run }) {
   );
 }
 
+function PlanSection({ plan }: { plan: string | null }) {
+  return (
+    <section aria-label="plan" className="flex flex-col gap-2">
+      <h3 className="text-hue-4-fg text-sm font-semibold">Plan</h3>
+      {plan === null ? (
+        <p className="text-muted-foreground text-sm">Not planned yet.</p>
+      ) : (
+        <RichText text={plan} className="bg-muted max-h-[32rem] overflow-auto rounded-md p-3 text-xs" />
+      )}
+    </section>
+  );
+}
+
 /** What the ticket waits on: a hold or escalation, or a stage result awaiting approval. */
 function Waits({ project, detail }: { project: string; detail: TicketDetail }) {
   return (
@@ -167,17 +181,8 @@ function Body({ project, detail }: { project: string; detail: TicketDetail }) {
           <RichText key={sc.id} text={sc.text} className="bg-muted overflow-auto rounded-md p-3 text-xs" />
         ))}
       </section>
-      <section aria-label="plan" className="flex flex-col gap-2">
-        <h3 className="text-hue-4-fg text-sm font-semibold">Plan</h3>
-        {detail.plan === null ? (
-          <p className="text-muted-foreground text-sm">Not planned yet.</p>
-        ) : (
-          <RichText
-            text={detail.plan}
-            className="bg-muted max-h-[32rem] overflow-auto rounded-md p-3 text-xs"
-          />
-        )}
-      </section>
+      <PlanSection plan={detail.plan} />
+      <TicketResolver project={project} ticket={detail.ticket.id} />
       <section aria-label="runs" className="flex flex-col gap-2">
         <h3 className="text-hue-4-fg text-sm font-semibold">Runs</h3>
         {detail.runs.length === 0 ? (

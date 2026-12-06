@@ -16,10 +16,11 @@ export const INVALIDATES: Record<string, QueryKey[]> = {
     ["requirement"],
     ["architecture"],
     ["approval"],
+    ["resolver-audit"],
   ],
-  "incident.opened": [["agent-cards"], ["board"], ["inbox"]],
+  "incident.opened": [["agent-cards"], ["board"], ["inbox"], ["resolver-audit"]],
   "cost.updated": [["agent-cards"], ["agent-runs"], ["costs"], ["costs-total"]],
-  "ticket.changed": [["board"], ["inbox"], ["approval"]],
+  "ticket.changed": [["board"], ["inbox"], ["approval"], ["resolver-audit"]],
   "prompt.saved": [["prompt"], ["prompt-history"]],
   "requirement.changed": [["requirements"], ["requirement"], ["inbox"]],
 };

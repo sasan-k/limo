@@ -65,6 +65,17 @@ class IncidentRepo:
             conn.close()
         return [_row(row) for row in rows]
 
+    def opened_at(self, project_id: str) -> dict[str, str]:
+        """When each incident of the project was opened, by incident id."""
+        conn = connect(self._db_path)
+        try:
+            rows = conn.execute(
+                "SELECT id, created_at FROM incidents WHERE project_id = ?", (project_id,)
+            ).fetchall()
+        finally:
+            conn.close()
+        return {str(row["id"]): str(row["created_at"]) for row in rows}
+
     def get(self, incident_id: str) -> IncidentRow | None:
         conn = connect(self._db_path)
         try:

@@ -93,5 +93,6 @@ export const PAGE_HUE: Record<string, Hue> = {
   Inbox: 7,
   Prompts: 2,
   Cost: 8,
+  Resolver: 6,
   Settings: 6,
 };

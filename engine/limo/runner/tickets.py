@@ -102,9 +102,10 @@ class TicketBoard:
     def _fx(self, ref: TicketRef, args: list[str]) -> None:
         self._output(ref.workspace, ref.project, args)
 
-    def set_status(self, ref: TicketRef, status: str, reason: str) -> None:
-        """Move the ticket; `reason` is kept in its history (why it moved, shown on the board)."""
-        extra = {"FX_MOVE_BY": "limo", "FX_MOVE_REASON": reason}
+    def set_status(self, ref: TicketRef, status: str, reason: str, run_id: str | None = None) -> None:
+        """Move the ticket; `reason` is kept in its history (why it moved, shown on the board); `run_id`:
+        the run that decided it (a resolver run, also when a human picks its suggestion)."""
+        extra = {"FX_MOVE_BY": "limo", "FX_MOVE_REASON": reason, "FX_MOVE_RUN": run_id or ""}
         self._output(ref.workspace, ref.project, ["set", WORK, ref.ticket, f"status={status}"], extra)
 
     def retitle(self, ref: TicketRef, title: str) -> None:

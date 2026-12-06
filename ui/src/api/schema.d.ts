@@ -684,6 +684,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{name}/resolver-audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Resolver Audit
+         * @description Every incident newest first (or one ticket's): why, who sent it, what the resolver did, result.
+         */
+        get: operations["resolver_audit_api_projects__name__resolver_audit_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/budgets/defaults": {
         parameters: {
             query?: never;
@@ -1292,6 +1312,37 @@ export interface components {
             mr_number: number | null;
             /** Mr Url */
             mr_url: string | null;
+        };
+        /** AuditMove */
+        AuditMove: {
+            /** At */
+            at: string;
+            /** From Status */
+            from_status: string;
+            /** To Status */
+            to_status: string;
+            /** Reason */
+            reason: string;
+        };
+        /**
+         * AuditRun
+         * @description A run in a resolver audit entry: the stage run that went wrong, or the resolver run.
+         */
+        AuditRun: {
+            /** Id */
+            id: string;
+            /** Agent */
+            agent: string;
+            /** Status */
+            status: string;
+            /** Model */
+            model: string;
+            /** Error */
+            error?: string | null;
+            /** Args */
+            args?: string | null;
+            /** Cost */
+            cost?: string | null;
         };
         /** AuditSwitch */
         AuditSwitch: {
@@ -1956,6 +2007,66 @@ export interface components {
         RequirementIn: {
             /** Body */
             body: string;
+        };
+        /**
+         * ResolverAudit
+         * @description One incident, end to end: why the ticket went to the resolver, who sent it, what the resolver found
+         *     and chose, and what came of it (its action, a human's pick, the ticket moves it caused).
+         */
+        ResolverAudit: {
+            /** Id */
+            id: string;
+            /** Ticket */
+            ticket: string;
+            /** K */
+            k: number;
+            /** Opened At */
+            opened_at: string;
+            /** Trigger */
+            trigger: string;
+            /** Why */
+            why: string;
+            /**
+             * Sent By
+             * @enum {string}
+             */
+            sent_by: "runner" | "human" | "verify";
+            /** Sent By Text */
+            sent_by_text: string;
+            /** Reply */
+            reply?: string | null;
+            /** Ticket Status */
+            ticket_status?: string | null;
+            stage_run?: components["schemas"]["AuditRun"] | null;
+            resolver_run?: components["schemas"]["AuditRun"] | null;
+            /** Diagnosis */
+            diagnosis?: string | null;
+            /** Confidence */
+            confidence?: string | null;
+            /** Reasoning */
+            reasoning?: string | null;
+            /** Action */
+            action?: string | null;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "running" | "applied" | "suggested" | "escalated" | "sent_to_you" | "failed" | "replied";
+            /** Outcome Text */
+            outcome_text: string;
+            /** Ask */
+            ask?: string | null;
+            /** Detail */
+            detail?: string | null;
+            /**
+             * Moves
+             * @default []
+             */
+            moves: components["schemas"]["AuditMove"][];
+            /** Bundle */
+            bundle?: string | null;
+            /** Report */
+            report?: string | null;
         };
         /** RetryIn */
         RetryIn: {
@@ -3688,6 +3799,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Incident"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolver_audit_api_projects__name__resolver_audit_get: {
+        parameters: {
+            query?: {
+                ticket?: string | null;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResolverAudit"][];
                 };
             };
             /** @description Validation Error */

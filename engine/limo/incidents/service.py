@@ -235,7 +235,8 @@ class IncidentService:
             done: dict[str, Any] = {**(suggested or {}), "by": "human"}  # a replan's fix stays for Plan
         else:
             ref = TicketRef(Path(project.workspace), project.name, row.ticket)
-            self._board.set_status(ref, RETRY_STATUS[stage], f"You chose {_CHOICE[stage]} in the Inbox")
+            reason = f"You chose {_CHOICE[stage]} in the Inbox"
+            self._board.set_status(ref, RETRY_STATUS[stage], reason, row.resolver_run_id)
             done = {"type": "retry", "stage": stage, "by": "human"}
         self._repo.close(row.id, "resolved", json.dumps(done))
         return name

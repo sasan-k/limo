@@ -144,7 +144,7 @@ class ActionApplier:
             return False
         why = _why(action)
         reason = f"{self._who(ctx)}: retry {stage}" + (f" ({why})" if why else "")
-        self._board.set_status(self._ref(ctx), RETRY_STATUS[stage], reason)
+        self._board.set_status(self._ref(ctx), RETRY_STATUS[stage], reason, ctx.incident.resolver_run_id)
         return True
 
     def _answer(self, ctx: ApplyContext, action: dict[str, Any]) -> bool:
@@ -160,7 +160,7 @@ class ActionApplier:
         states, _ = self._board.read(workspace, ctx.project.name)
         if any(s.id == ctx.incident.ticket and s.status == "blocked" for s in states):
             reason = f"{self._who(ctx)}: answered {question} ({answer}); Plan runs again with it"
-            self._board.set_status(self._ref(ctx), "todo", reason)
+            self._board.set_status(self._ref(ctx), "todo", reason, ctx.incident.resolver_run_id)
         return True
 
     def _edit_ticket(self, ctx: ApplyContext, action: dict[str, Any]) -> bool:
@@ -177,7 +177,8 @@ class ActionApplier:
             self._host.set_issue_title(
                 self._host_project(ctx), issue.number, f"{ctx.incident.ticket}: {title}"
             )
-        self._board.set_status(ref, "todo", f'{self._who(ctx)}: retitled to "{title}"; Plan runs again')
+        reason = f'{self._who(ctx)}: retitled to "{title}"; Plan runs again'
+        self._board.set_status(ref, "todo", reason, ctx.incident.resolver_run_id)
         return True
 
     def _replan(self, ctx: ApplyContext, action: dict[str, Any]) -> bool:
@@ -193,7 +194,8 @@ class ActionApplier:
         report.write_text(f"{fix}\n")
         self._repo.set_note_pending(ctx.incident.id, True)
         first = str(fix).strip().splitlines()[0]
-        self._board.set_status(self._ref(ctx), "todo", f"{self._who(ctx)}: re-plan ({first})")
+        reason = f"{self._who(ctx)}: re-plan ({first})"
+        self._board.set_status(self._ref(ctx), "todo", reason, ctx.incident.resolver_run_id)
         return True
 
     def _has_replan(self, ctx: ApplyContext) -> bool:
