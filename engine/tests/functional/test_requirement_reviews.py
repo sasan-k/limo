@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 from limo.config import Settings
@@ -71,6 +72,7 @@ def test_intake_and_edits_push_the_request_to_its_branch(client: TestClient, tmp
     assert BRANCH not in _origin(tmp_path, "branch", "--format=%(refname:short)").split()
 
 
+@pytest.mark.parametrize("settings", [{"wait_for_requirement_merge": True}], indirect=True)
 def test_spec_pushes_its_files_and_tickets_wait_for_the_merged_mr(
     client: TestClient, llm: FakeLlm, host: FakeHost, settings: Settings, tmp_path: Path
 ) -> None:
@@ -145,3 +147,19 @@ def test_spec_starts_on_the_latest_default_branch(client: TestClient, llm: FakeL
     assert r.status_code == 202
     wait_run(client, r.json()["id"])
     assert "# Shop index" in str(llm.requests[1].messages)
+
+
+def test_by_default_tickets_are_planned_before_their_requirement_mr_merges(
+    client: TestClient, llm: FakeLlm, tmp_path: Path
+) -> None:
+    """LIMO_WAIT_FOR_REQUIREMENT_MERGE is off by default: queued tickets plan while the RQ MR is open."""
+    add_cart_project(client, tmp_path, queue=False)
+    _create(client)
+    llm.script = _spec_outputs()
+    wait_run(client, client.post(f"{REQS}/RQ-2/spec").json()["id"])
+    assert client.get(f"{REQS}/RQ-2").json()["review"]["state"] == "open"
+    assert client.put("/api/projects/shop/board/queue/TKT-4").status_code == 200
+    llm.script = [final()]
+    step = client.post("/api/projects/shop/step").json()
+    assert (step["reason"], step["run"]["agent"], step["run"]["ticket"]) == ("started", "plan", "TKT-4")
+    wait_run(client, step["run"]["id"])

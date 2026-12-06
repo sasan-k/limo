@@ -251,6 +251,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             views=views,
             repos=project_repos,
             reviews=reviews,
+            wait_for_requirement_merge=settings.wait_for_requirement_merge,
         ),
         (settings.max_concurrent_tickets, settings.max_active_tickets),
         workspace_lock,

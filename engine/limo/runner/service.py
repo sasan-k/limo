@@ -53,6 +53,7 @@ class RunnerDeps:
     views: PlanViews
     repos: ProjectRepos
     reviews: ArtifactReviews
+    wait_for_requirement_merge: bool = False  # tickets wait for their RQ MR to merge
 
 
 class RunnerService:
@@ -78,6 +79,7 @@ class RunnerService:
         self._views = deps.views
         self._repos = deps.repos
         self._reviews = deps.reviews
+        self._wait_for_merge = deps.wait_for_requirement_merge
         self._max_concurrent, self._max_active = limits
         self._lock = lock or threading.RLock()  # shared with architecture runs (one workspace checkout)
 
@@ -135,7 +137,10 @@ class RunnerService:
         return self._dispatch(project, data)
 
     def _waiting_on_review(self, project: Project) -> set[str]:
-        """Tickets whose requirement document's files are not merged yet: they are not planned until then."""
+        """Tickets whose requirement document's files are not merged yet: they are not planned until then
+        (only with LIMO_WAIT_FOR_REQUIREMENT_MERGE; off by default)."""
+        if not self._wait_for_merge:
+            return set()
         unmerged = self._reviews.unmerged_requirements(project)
         if not unmerged:
             return set()
