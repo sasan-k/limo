@@ -2,6 +2,7 @@ import json
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Literal
 from uuid import uuid4
 
 from limo.agents.models import Run, RunIn
@@ -10,7 +11,7 @@ from limo.common.errors import Conflict, ExternalError, NotFound
 from limo.events.bus import EventBus
 from limo.hosts.issue_repo import IssueRepo
 from limo.hosts.ports import HostError, HostProject, RepoHost
-from limo.incidents.actions import parse_action
+from limo.incidents.actions import RETRY_STATUS, parse_action
 from limo.incidents.apply import ActionApplier, ApplyContext
 from limo.incidents.detect import trigger_for, write_bundle
 from limo.incidents.digest import forced_escalation, latest_report
@@ -21,7 +22,7 @@ from limo.projects.repo import ProjectRepo
 from limo.requirements.paths import plan_rel, reports_dir
 from limo.requirements.questions import blocking_questions
 from limo.runner.models import StepResult
-from limo.runner.tickets import TicketBoard, TicketState
+from limo.runner.tickets import TicketBoard, TicketRef, TicketState
 from limo.vcs.git import GitError
 from limo.vcs.worktrees import TicketWorkspaces
 
@@ -64,6 +65,11 @@ def _new_row(ticket: str, k: int, trigger: str, status: IncidentStatus, run_id: 
         resolver_run_id=None,
         action=None,
     )
+
+
+ERROR_SHOWN = 500  # chars of a run's error in an escalation
+Stage = Literal["plan", "build", "verify", "close"]
+STAGES: dict[str, Stage] = {"plan": "plan", "build": "build", "verify": "verify", "close": "close"}
 
 
 @dataclass(frozen=True)
@@ -143,12 +149,58 @@ class IncidentService:
         report.parent.mkdir(parents=True, exist_ok=True)
         report.write_text(output + "\n")
         action = None if failed else parse_action(run.output)
-        status = self._applier.apply(
-            ApplyContext(project, incident), action, run_failed=run.status == "failed"
-        )
+        failure = self._failure(incident, run) if failed else None
+        status = self._applier.apply(ApplyContext(project, incident), action, failure)
         text = None if action is None else json.dumps(action, sort_keys=True)
         self._repo.close(incident.id, status, text)
         return StepResult(run=None, reason=status)
+
+    def _failure(self, incident: IncidentRow, resolver: Run) -> str:
+        """The real errors behind a failed resolver: the stage run's (the ticket's problem) and its own."""
+        lines = []
+        stage = self._stage_run(incident)
+        if stage is not None and stage.status == "failed":
+            lines.append(f"- {stage.agent} run failed: {(stage.error or 'no error recorded')[:ERROR_SHOWN]}")
+        lines.append(f"- resolver run failed: {(resolver.error or 'no error recorded')[:ERROR_SHOWN]}")
+        return "\n".join(lines)
+
+    def _stage_run(self, incident: IncidentRow) -> Run | None:
+        if incident.run_id is None:
+            return None
+        try:
+            return self._runs.get(incident.run_id)
+        except NotFound:
+            return None
+
+    def retry_stage(self, incident: IncidentRow) -> Stage | None:
+        """The stage an escalated ticket can run again: the stage of the run that went wrong."""
+        stage = self._stage_run(incident)
+        return None if stage is None else STAGES.get(stage.agent)
+
+    def retry(self, incident_id: str) -> str:
+        """Retry stage from the Inbox: the ticket goes back to the failed stage's input status and the
+        escalation closes, with no resolver run (for setup errors: a wrong model, a missing tool)."""
+        match = next((e for e in self._repo.escalations() if e.row.id == incident_id), None)
+        if match is None:
+            raise NotFound("hold_not_found", f"escalation {incident_id} not found or already answered")
+        row, name = match.row, match.project
+        project = self._projects.get_by_name(name)
+        stage = self.retry_stage(row)
+        if project is None or stage is None:
+            raise Conflict("no_stage_to_retry", f"no stage of {row.ticket} to retry")
+        self._board.set_status(
+            TicketRef(Path(project.workspace), project.name, row.ticket), RETRY_STATUS[stage]
+        )
+        self._repo.close(row.id, "resolved", json.dumps({"type": "retry", "stage": stage, "by": "human"}))
+        issue = self._issues.for_project(project.id).get(row.ticket)
+        if issue is not None:
+            try:
+                self._host.comment_issue(
+                    _host_project(project), issue.number, f"Retrying {stage} (from the Inbox)."
+                )
+            except HostError:
+                pass  # the retry stands; the comment is only a note
+        return name
 
     def _record(self, project: Project, row: IncidentRow) -> None:
         self._repo.add(project.id, row)

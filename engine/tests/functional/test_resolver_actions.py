@@ -327,3 +327,36 @@ def test_action_block_in_yaml_form_is_applied(
         "Write builders.py as one span."
     )
     assert any(note in r.messages[0]["content"] for r in llm.requests)
+
+
+def test_a_failed_resolver_escalates_with_the_real_errors_and_retry_stage_skips_it(
+    client: TestClient, tmp_path: Path, settings: Settings, llm: FakeLlm, host: FakeHost
+) -> None:
+    """Build fails (an unsupported model) and the resolver fails the same way: the escalation names both
+    errors; Retry build from the Inbox sends the ticket back to planned and runs build, no resolver."""
+    add_cart_project(client, tmp_path)
+    set_status(settings, "shop", "TKT-1", "planned")
+    llm.fail_with = LlmError("model claude-x is not supported")
+    build = client.post(STEP).json()
+    assert build["run"]["agent"] == "build"
+    wait_run(client, build["run"]["id"])
+    resolving = client.post(STEP).json()
+    assert resolving["reason"] == "resolving"
+    wait_run(client, resolving["run"]["id"])
+    assert client.post(STEP).json()["reason"] == "needs_human"
+    item = next(i for i in client.get("/api/inbox").json() if i["kind"] == "escalation")
+    assert item["stage"] == "build"
+    assert "- build run failed: " in item["detail"] and "not supported" in item["detail"]
+    assert "- resolver run failed: " in item["detail"]
+    assert "build run failed" in host.issues[1].comments[-1].body
+    llm.fail_with = None
+    llm.script = []
+    retried = client.post(f"/api/inbox/{item['id']}/retry").json()
+    assert (retried["reason"], retried["run"]["agent"], retried["run"]["ticket"]) == (
+        "started",
+        "build",
+        "TKT-1",
+    )
+    assert all(i["kind"] != "escalation" for i in client.get("/api/inbox").json())
+    assert host.issues[1].comments[-1].body == "Retrying build (from the Inbox)."
+    assert client.post(f"/api/inbox/{item['id']}/retry").status_code == 404

@@ -16,4 +16,8 @@ def inbox_router(runner: RunnerService) -> APIRouter:
     def continue_item(item_id: str, body: ContinueIn | None = None) -> StepResult:
         return runner.continue_item(item_id, body.response if body else None)
 
+    @router.post("/api/inbox/{item_id}/retry", response_model=StepResult)
+    def retry_item(item_id: str) -> StepResult:
+        return runner.retry_item(item_id)
+
     return router

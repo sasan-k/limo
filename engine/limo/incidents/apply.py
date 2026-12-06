@@ -44,8 +44,9 @@ class ActionApplier:
         self._repo = repo
 
     def apply(
-        self, ctx: ApplyContext, action: dict[str, Any] | None, run_failed: bool = False
+        self, ctx: ApplyContext, action: dict[str, Any] | None, failure: str | None = None
     ) -> Literal["resolved", "needs_human"]:
+        """`failure`: what went wrong when the resolver run itself failed (its error and the stage run's)."""
         try:
             if self._handle(ctx, action):
                 return "resolved"
@@ -54,10 +55,12 @@ class ActionApplier:
             else:
                 reason = (
                     "resolver run failed"
-                    if run_failed
+                    if failure is not None
                     else ("invalid action" if action is None else "action could not be applied")
                 )
                 summary = f"Resolver could not act ({reason})"
+                if failure:
+                    summary += f"\n\n{failure}"
                 ask = f"What should Limo do with {ctx.incident.ticket}?"
             self.escalate(ctx, summary, ask)
             return "needs_human"

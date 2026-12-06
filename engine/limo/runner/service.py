@@ -208,6 +208,7 @@ class RunnerService:
                     detail=e.row.detail,
                     created_at=e.created_at,
                     link=None if issue is None else issue.url,
+                    stage=self._incidents.retry_stage(e.row),
                 )
             )
         return sorted(items, key=lambda item: item.created_at)
@@ -244,6 +245,10 @@ class RunnerService:
             raise Unprocessable("response_required", "an escalation needs a response")
         name = self._incidents.answer(item_id, response)
         return self.step(name)
+
+    def retry_item(self, item_id: str) -> StepResult:
+        """Retry stage on an escalation: the ticket runs its failed stage again, no resolver."""
+        return self.step(self._incidents.retry(item_id))
 
     def poll(self, project_name: str) -> PollResult:
         with self._lock:

@@ -243,3 +243,20 @@ test("a review to-do shows its repo and MR link; Done needs no response", async 
   expect(await screen.findByText("Nothing waiting for you.")).toBeInTheDocument();
   expect(calls.find((c) => c.method === "POST")?.path).toBe("/api/inbox/t1/continue");
 });
+
+test("Retry build on an escalation runs the failed stage again without the resolver", async () => {
+  const routes = {
+    current: {
+      "/api/inbox": [{ ...ESCALATION, stage: "build", detail: "- build run failed: model not supported" }],
+      "POST /api/inbox/inc-1/retry": { status: 200, body: { run: null, reason: "started" } },
+    } as Record<string, unknown>,
+  };
+  const calls = serveApi(routes);
+  await open("Inbox");
+  const entry = within(await screen.findByTestId("inbox-TKT-1"));
+  expect(entry.getByText("- build run failed: model not supported")).toBeInTheDocument();
+  routes.current["/api/inbox"] = [];
+  fireEvent.click(entry.getByRole("button", { name: "Retry build" }));
+  expect(await screen.findByText("Nothing waiting for you.")).toBeInTheDocument();
+  expect(calls.find((c) => c.method === "POST")?.path).toBe("/api/inbox/inc-1/retry");
+});

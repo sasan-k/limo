@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, ExternalLink, Play } from "lucide-react";
+import { Check, ExternalLink, Play, RotateCcw } from "lucide-react";
 import { useState } from "react";
 
 import { postJson } from "@/api/client";
@@ -58,11 +58,48 @@ function ContinueForm({ item }: { item: InboxItem }) {
   );
 }
 
+/** Retry <stage> on an escalation: the ticket runs the stage that failed again, with no resolver run (for
+ * setup errors such as an unsupported model). */
+function RetryStage({ item }: { item: InboxItem }) {
+  const queryClient = useQueryClient();
+  const retry = useMutation({
+    mutationFn: () => postJson(`/api/inbox/${encodeURIComponent(item.id)}/retry`, {}),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["inbox"] });
+      void queryClient.invalidateQueries({ queryKey: ["board"] });
+    },
+  });
+  return (
+    <div className="flex items-center gap-3">
+      <Button size="sm" variant="outline" disabled={retry.isPending} onClick={() => retry.mutate()}>
+        <RotateCcw aria-hidden />
+        Retry {item.stage}
+      </Button>
+      <span className="text-muted-foreground text-xs">Runs {item.stage} again without the resolver.</span>
+      {retry.isError && <span className="text-tone-danger-fg">{retry.error.message}</span>}
+    </div>
+  );
+}
+
 /** What an item is about: a ticket, a spec question of a requirement, or a review to-do's repo. */
 function subjectOf(item: InboxItem): string | null | undefined {
   if (item.kind === "question") return `${item.question} of ${item.requirement}`;
   if (item.kind === "todo") return `${item.subject} · ${item.repo}`;
   return item.ticket;
+}
+
+/** What the human can do: approve/reject a held stage, or continue (and, on an escalation, retry its stage). */
+function Actions({ item }: { item: InboxItem }) {
+  if (item.kind === "approval" && item.ticket && item.stage && item.run_id)
+    return (
+      <ApprovalPanel project={item.project} ticket={item.ticket} stage={item.stage} runId={item.run_id} />
+    );
+  return (
+    <>
+      <ContinueForm item={item} />
+      {item.kind === "escalation" && item.stage && <RetryStage item={item} />}
+    </>
+  );
 }
 
 /** One inbox item: what waits (ticket, or a spec question of a requirement), the ask, and Continue — or, awaiting
@@ -81,7 +118,7 @@ export function InboxEntry({ item }: { item: InboxItem }) {
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm">
         <p>{item.reason}</p>
-        {item.detail && <p className="text-muted-foreground">{item.detail}</p>}
+        {item.detail && <p className="text-muted-foreground whitespace-pre-line">{item.detail}</p>}
         {item.link && (
           <a
             className="text-accent inline-flex w-fit items-center gap-1 font-medium underline-offset-4 hover:underline"
@@ -93,11 +130,7 @@ export function InboxEntry({ item }: { item: InboxItem }) {
             {linkLabel}
           </a>
         )}
-        {item.kind === "approval" && item.ticket && item.stage && item.run_id ? (
-          <ApprovalPanel project={item.project} ticket={item.ticket} stage={item.stage} runId={item.run_id} />
-        ) : (
-          <ContinueForm item={item} />
-        )}
+        <Actions item={item} />
       </CardContent>
     </Card>
   );
