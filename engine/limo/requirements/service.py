@@ -158,6 +158,7 @@ class RequirementService:
         busy = [r.id for r in self._repo.list(project.id) if r.status == "specifying"]
         if busy:
             raise Conflict("spec_running", f"spec is already running on {busy[0]}")
+        self._publisher.catch_up(project)  # merged MRs (context/ above all) must be there for spec
         self._repo.set_status(project.id, requirement, "specifying")
         run = self._runs.start(project.name, RunIn(agent="spec", requirement=requirement))
         self._changed(project, requirement)

@@ -123,3 +123,25 @@ def test_a_failed_push_keeps_the_step_and_push_again_sends_it(client: TestClient
     assert r.status_code == 200, r.text
     assert (r.json()["review"]["pushed"], r.json()["review"]["error"]) == (True, None)
     assert _files(tmp_path, BRANCH) == ["work/requirements/RQ-2/request.md"]
+
+
+def test_spec_starts_on_the_latest_default_branch(client: TestClient, llm: FakeLlm, tmp_path: Path) -> None:
+    """A merged MR (here the architecture snapshot) is on origin's main but not yet in Limo's clone: Create
+    tickets fast-forwards the clone first, so spec reads context/."""
+    add_cart_project(client, tmp_path, queue=False)
+    _create(client)
+    other = tmp_path / "elsewhere"
+    run = ["git", "-C", str(other)]
+    subprocess.run(["git", "clone", "-q", str(tmp_path / "shop.git"), str(other)], check=True)
+    (other / "context").mkdir()
+    (other / "context" / "INDEX.md").write_text("# Shop index\n")
+    subprocess.run([*run, "add", "context"], check=True)
+    subprocess.run(
+        [*run, "-c", "user.name=t", "-c", "user.email=t@x", "commit", "-qm", "snapshot"], check=True
+    )
+    subprocess.run([*run, "push", "-q", "origin", "HEAD:main"], check=True)
+    llm.script = [tool_use("read_file", {"path": "context/INDEX.md"}, "tu_r"), *_spec_outputs()]
+    r = client.post(f"{REQS}/RQ-2/spec")
+    assert r.status_code == 202
+    wait_run(client, r.json()["id"])
+    assert "# Shop index" in str(llm.requests[1].messages)

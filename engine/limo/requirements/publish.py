@@ -62,6 +62,23 @@ class RequirementPublisher:
             return record
         return self._branches.add(project.id, project.name, requirement, requirement_branch(requirement))
 
+    def catch_up(self, project: Project) -> None:
+        """Bring the project's clone up to origin's default branch before spec reads it, so merged MRs (the
+        architecture snapshot's context/, earlier documents) are there. Fast-forward only, and only on a clean
+        default branch; otherwise (or offline) spec reads the clone as it is."""
+        workspace = Path(project.workspace)
+        try:
+            self._git.fetch(workspace)
+            if self._git.current_branch(workspace) != project.default_branch:
+                return
+            if self._git.changed_tracked(workspace):
+                log.warning("%s: clone has local changes; not updated before spec", project.name)
+                return
+            if not self._git.fast_forward(workspace, project.default_branch):
+                log.warning("%s: clone has diverged from origin; not updated before spec", project.name)
+        except GitError as e:
+            log.warning("%s: clone not updated before spec: %s", project.name, e)
+
     def discard(self, project: Project, requirement: str) -> None:
         """A deleted document: its branch goes from origin and its review records go."""
         try:
