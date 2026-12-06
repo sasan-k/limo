@@ -1,7 +1,7 @@
 import json
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -18,7 +18,7 @@ from limo.agents.build_windows import Window, progress_rel, window_passed, windo
 from limo.agents.cli_runner import CliRunner
 from limo.agents.context_pack import parse_context_pack, step_files
 from limo.agents.models import Run, RunIn, ToolCall
-from limo.agents.plan_context import plan_preloads, view_task
+from limo.agents.plan_context import BATCH, batch_preloads, batch_task, plan_preloads, view_task
 from limo.agents.ports import StageGate
 from limo.agents.preload import Preload, preload_task
 from limo.agents.repo import RunRepo
@@ -99,6 +99,18 @@ class RunStores:
     gate: StageGate
     audit: ContextAudit = field(default_factory=lambda: ContextAudit(Path(), enabled=False))
     repos: ProjectRepos | None = None  # a project's repos: an architecture run may work on any of them
+
+
+@dataclass(frozen=True)
+class _Setup:
+    """A run's start: its workspace, task, what it may read (build: its context pack) and touch, and its
+    build windows."""
+
+    workspace: Path
+    task: str
+    scope: AccessScope | None = None
+    readable: dict[str, tuple[int, int] | None] | None = None
+    wins: list[Window] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -251,53 +263,84 @@ class RunService:
         if project is None:
             self._stores.runs.finish(run.id, "failed", None, f"project not found: {run.project}")
             return
+        setup = self._setup(run, project)
+        if isinstance(setup, str):
+            self._stores.runs.finish(run.id, "failed", None, setup)
+            return
         ref = CallRef(run.id, project.id, run.agent, run.ticket)
-        workspace = stage_workspace(
-            self._config.tickets_root, project, run.agent, run.ticket, self._config.views_root
-        )
-        readable: dict[str, tuple[int, int] | None] | None = None
-        scope: AccessScope | None = None
-        task = _task(run)
-        wins: list[Window] = []
-        if run.agent == "build" and run.ticket is not None:
-            plan = plan_rel(run.ticket)
-            if not (workspace / plan).is_file():
-                self._stores.runs.finish(run.id, "failed", None, f"plan not found: {plan}")
-                return
-            plan_text = (workspace / plan).read_text()
-            pack = parse_context_pack(plan_text)
-            edited = dict.fromkeys(step_files(plan_text))
-            progress = {progress_rel(run.ticket): None}
-            readable = {**pack, **edited, **progress, plan: None, "context/INDEX.md": None}
-            wins = windows(plan_text, self._config.build_window)
-        if run.agent == "plan" and run.ticket is not None:
-            repos = view_repos(workspace)
-            preloads = plan_preloads(workspace, self._config.skills_dir / "plan", run.ticket, repos)
-            self._record_preloads(run, preloads)
-            task = preload_task(task if repos is None else view_task(task, repos), preloads)
-            scope = None if repos is None else PLAN_VIEW_SCOPE
-        if run.agent == "spec" and run.requirement is not None:
-            scope = spec_scope(run.requirement)
-            preloads = spec_preloads(workspace, run.requirement)
-            self._record_preloads(run, preloads)
-            task = spec_task(run.requirement, preloads)
-        if run.agent == "architecture":
-            workspace = self._architecture_workspace(project, run, workspace)
-            scope = architecture_scope(run_mode(run.args))
-            preloads = architecture_preloads(workspace)
-            self._record_preloads(run, preloads)
-            task = architecture_task(run_mode(run.args), run.note, preloads)
         env = {"FX_DB": str(self._config.fx_db), "FX_SCOPE": project.name}
         agent_dir = self._config.skills_dir / run.agent
-        ctx = ToolContext(run.agent, workspace, agent_dir, readable, env=env, scope=scope)
-        if wins and run.ticket is not None:
-            outcome = self._windowed(run, ctx, ref, task, wins)
+        ctx = ToolContext(run.agent, setup.workspace, agent_dir, setup.readable, env=env, scope=setup.scope)
+        if setup.wins and run.ticket is not None:
+            outcome = self._windowed(run, ctx, ref, setup.task, setup.wins)
         else:
-            outcome = self._session(run, ctx, ref, task, 1)
+            outcome = self._session(run, ctx, ref, setup.task, 1)
         if outcome.ok:
             self._finish(run, True, outcome.text, None)
         else:
             self._stores.runs.finish(run.id, "failed", outcome.text, outcome.error)
+
+    def _setup(self, run: Run, project: Project) -> "_Setup | str":
+        """Where the run works, what it may touch and its task; or why it cannot start."""
+        workspace = stage_workspace(
+            self._config.tickets_root, project, run.agent, run.ticket, self._config.views_root
+        )
+        setup = _Setup(workspace, _task(run))
+        if run.agent == "build" and run.ticket is not None:
+            return self._build_setup(run.ticket, setup)
+        if run.agent == "plan":
+            return self._plan_setup(run, project, setup)
+        if run.agent == "spec" and run.requirement is not None:
+            preloads = spec_preloads(workspace, run.requirement)
+            self._record_preloads(run, preloads)
+            return replace(
+                setup, scope=spec_scope(run.requirement), task=spec_task(run.requirement, preloads)
+            )
+        if run.agent == "architecture":
+            workspace = self._architecture_workspace(project, run, workspace)
+            preloads = architecture_preloads(workspace)
+            self._record_preloads(run, preloads)
+            task = architecture_task(run_mode(run.args), run.note, preloads)
+            return _Setup(workspace, task, scope=architecture_scope(run_mode(run.args)))
+        return setup
+
+    def _build_setup(self, ticket: str, setup: "_Setup") -> "_Setup | str":
+        """Build reads only its plan's context pack and the files its steps edit, window by window."""
+        plan = plan_rel(ticket)
+        if not (setup.workspace / plan).is_file():
+            return f"plan not found: {plan}"
+        plan_text = (setup.workspace / plan).read_text()
+        pack = parse_context_pack(plan_text)
+        edited = dict.fromkeys(step_files(plan_text))
+        progress = {progress_rel(ticket): None}
+        readable: dict[str, tuple[int, int] | None] = {
+            **pack,
+            **edited,
+            **progress,
+            plan: None,
+            "context/INDEX.md": None,
+        }
+        return replace(setup, readable=readable, wins=windows(plan_text, self._config.build_window))
+
+    def _plan_setup(self, run: Run, project: Project, setup: "_Setup") -> "_Setup":
+        """One ticket's plan (or re-plan), or the batch that plans the Board's planning column at once."""
+        skill_dir = self._config.skills_dir / "plan"
+        if run.args == BATCH and self._config.views_root is not None:
+            workspace = self._config.views_root / project.name / BATCH
+            tickets = (run.note or "").split()
+            repos = view_repos(workspace) or [project.name]
+            preloads = batch_preloads(workspace, skill_dir, tickets, repos)
+            self._record_preloads(run, preloads)
+            return _Setup(
+                workspace, preload_task(batch_task(tickets, repos), preloads), scope=PLAN_VIEW_SCOPE
+            )
+        if run.ticket is None:
+            return setup
+        view = view_repos(setup.workspace)
+        preloads = plan_preloads(setup.workspace, skill_dir, run.ticket, view)
+        self._record_preloads(run, preloads)
+        task = preload_task(setup.task if view is None else view_task(setup.task, view), preloads)
+        return replace(setup, task=task, scope=None if view is None else PLAN_VIEW_SCOPE)
 
     def _architecture_workspace(self, project: Project, run: Run, default: Path) -> Path:
         """The repo's architecture worktree (on its open architecture branch), else the repo's workspace."""

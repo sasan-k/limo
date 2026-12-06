@@ -5,7 +5,7 @@ from limo.common.errors import ExternalError
 from limo.hosts.ports import HostError, HostProject, RepoHost, ReviewComment, new_since
 from limo.hosts.repo import MergeRequestRepo, NewMr
 from limo.projects.models import Project
-from limo.requirements.paths import plan_rel, reports_dir
+from limo.requirements.paths import reports_dir
 from limo.runner.models import PollResult
 from limo.runner.tickets import TicketBoard, TicketRef
 from limo.vcs.git import GitError, GitOps
@@ -19,16 +19,6 @@ def _write_review(workspace: Path, ticket: str, comments: list[ReviewComment]) -
     reports.mkdir(parents=True, exist_ok=True)
     k = len(list(reports.glob(f"{ticket}-review-*.md"))) + 1
     (reports / f"{ticket}-review-{k}.md").write_text("".join(f"- {c.body}\n" for c in comments))
-
-
-def ticket_files(workspace: Path, ticket: str) -> dict[str, Path]:
-    """The ticket's plan and stage reports from the shared work/ dir: they ship in its MR/PR."""
-    plan = workspace / plan_rel(ticket)
-    files = {plan_rel(ticket): plan} if plan.is_file() else {}
-    reports = reports_dir(workspace)
-    for report in sorted(reports.glob(f"{ticket}-*.md")) if reports.is_dir() else []:
-        files[report.relative_to(workspace).as_posix()] = report
-    return files
 
 
 class ShippingService:
@@ -63,8 +53,8 @@ class ShippingService:
         subject = f"{ticket}: {title}" if title else ticket
         try:
             workspace = self._worktrees.ensure(project, ticket)
-            files = ticket_files(Path(project.workspace), ticket)
-            self._git.commit_and_push(workspace, branch, subject, LINKED, files)
+            # code only: the plan and stage reports stay in Limo's local work/ dir
+            self._git.commit_and_push(workspace, branch, subject, LINKED)
         except GitError as e:
             raise ExternalError("git_failed", "git command failed") from e
         mr = self._mrs.open_for_ticket(project.id, ticket)

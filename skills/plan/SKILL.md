@@ -43,6 +43,18 @@ when the ticket already has one). You may write only under `work/`.
 4. New ADR record: `work/adr/<repo>/ADR-n.md` (next n: `list_files <repo>/context/adr`); the engine moves it into
    the ticket's checkout of that repo.
 
+## Batch (only when your task starts with `mode=batch`)
+The human pressed Plan on the Board: plan every ticket in `tickets=` in this one session (the point is to read
+shared context once). You work in a view of every repo on its default branch, as in Several repos (one repo
+is still a `<repo>/` folder); write only under `work/`.
+1. Already in your task: each repo's always-read docs and each requirement's map.yaml, nfr.md, questions.md
+   and scenarios. Read routing docs and code once for all tickets; reuse what you read for the next ticket.
+2. Plan the tickets in `depends_on` order: a later ticket's Design builds on an earlier one's (as Input 4).
+3. Per ticket: `work/plans/TKT-n.md` with `repo:` in the front matter (paths relative to that repo, as Several
+   repos 2; split across repos as Several repos 3), then Finish for that ticket before starting the next.
+4. A ticket you cannot plan (a question, a conflict): its question, `fx set work TKT-n status=blocked`, and go
+   on with the others. Running out of turns: finish the ticket in hand; the rest stay `todo` for the next Plan.
+
 ## Tools (every result stays in your context for every later turn, so each extra turn re-sends it all)
 - Batch: decide what you need, then issue all independent reads, lists and searches in one turn. Aim for
   about 3 reading turns: requirement + routing, code files, the few signatures you still miss.

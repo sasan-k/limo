@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from limo.config import Settings
 from limo.llm.ports import LlmResponse
-from tests.builders import add_cart_project, wait_run
+from tests.builders import add_cart_project, wait_run, write_workspace_file
 from tests.fakes.host import FakeHost
 from tests.fakes.llm import FakeLlm, final, tool_use
 
@@ -93,6 +93,7 @@ def test_spec_pushes_its_files_and_tickets_wait_for_the_merged_mr(
     ]
     assert _origin(tmp_path, "log", "-1", "--format=%s", BRANCH).strip() == "RQ-2: spec"
     assert client.put("/api/projects/shop/board/queue/TKT-4").status_code == 200
+    write_workspace_file(settings, "shop", "work/plans/TKT-4.md", "# plan\n")
     assert client.post("/api/projects/shop/step").json()["reason"] == "requirement_unmerged"
 
     r = client.post(f"{REQS}/RQ-2/mr")
@@ -106,7 +107,7 @@ def test_spec_pushes_its_files_and_tickets_wait_for_the_merged_mr(
     llm.script = [final()]
     step = client.post("/api/projects/shop/step").json()
     assert step["reason"] == "started"
-    assert (step["run"]["agent"], step["run"]["ticket"]) == ("plan", "TKT-4")
+    assert (step["run"]["agent"], step["run"]["ticket"]) == ("plan", "TKT-4")  # a re-plan: it has one
     wait_run(client, step["run"]["id"])
 
 
@@ -160,6 +161,6 @@ def test_by_default_tickets_are_planned_before_their_requirement_mr_merges(
     assert client.get(f"{REQS}/RQ-2").json()["review"]["state"] == "open"
     assert client.put("/api/projects/shop/board/queue/TKT-4").status_code == 200
     llm.script = [final()]
-    step = client.post("/api/projects/shop/step").json()
-    assert (step["reason"], step["run"]["agent"], step["run"]["ticket"]) == ("started", "plan", "TKT-4")
-    wait_run(client, step["run"]["id"])
+    run = client.post("/api/projects/shop/plan").json()
+    assert (run["agent"], run["note"]) == ("plan", "TKT-4")
+    wait_run(client, run["id"])

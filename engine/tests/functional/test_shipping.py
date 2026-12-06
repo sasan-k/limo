@@ -62,8 +62,8 @@ def test_ft_7_1_ship_pushes_ticket_branch_without_work(client, llm, settings, ho
     shipped = _git(bare, "ls-tree", "-r", "--name-only", "limo/TKT-1").split()
     assert "work/reports/x.md" not in shipped
     assert "work/reports/TKT-10-close.md" not in shipped
-    assert _git(bare, "show", "limo/TKT-1:work/reports/TKT-1-close.md") == "closed\n"  # its plan and reports
-    assert _git(bare, "show", "limo/TKT-1:work/plans/TKT-1.md") == "the plan as built\n"
+    assert "work/reports/TKT-1-close.md" not in shipped  # code only: plans and reports stay local
+    assert "the plan as built" not in _git(bare, "show", "limo/TKT-1:work/plans/TKT-1.md")
     mr = host.mrs[1]
     assert (mr.branch, mr.base, mr.state) == ("limo/TKT-1", "main", "open")
     assert get_status(settings, "shop", "TKT-1") == "review"
@@ -108,11 +108,11 @@ def test_ft_7_5_next_ticket_branches_from_merged_base(client, llm, settings, hos
     r = client.post(S)
     assert r.status_code == 200
     run = r.json()["run"]
-    assert (run["agent"], run["ticket"]) == ("plan", "TKT-2")
+    assert (run["agent"], run["ticket"]) == ("plan", "TKT-3")  # it has a plan: a re-plan, run by the runner
     _wait_run(client, run)
     assert not ticket_dir(settings, "shop", "TKT-1").exists()
-    ws = ticket_dir(settings, "shop", "TKT-2")
-    assert _git(ws, "rev-parse", "--abbrev-ref", "HEAD").strip() == "limo/TKT-2"
+    ws = ticket_dir(settings, "shop", "TKT-3")
+    assert _git(ws, "rev-parse", "--abbrev-ref", "HEAD").strip() == "limo/TKT-3"
     assert _git(_workspace(settings), "rev-parse", "--abbrev-ref", "HEAD").strip() == "main"
     main_sha = _git(tmp_path / "shop.git", "rev-parse", "main").strip()
     check = subprocess.run(["git", "-C", str(ws), "merge-base", "--is-ancestor", main_sha, "HEAD"])

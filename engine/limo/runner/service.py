@@ -5,12 +5,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from limo.agents.models import RunIn
+from limo.agents.models import Run, RunIn
 from limo.agents.service import RunService
 from limo.approvals.models import STAGE_INPUT
 from limo.approvals.service import ApprovalService
 from limo.artifacts.service import ArtifactReviews
-from limo.common.errors import ExternalError, NotFound, Unprocessable
+from limo.common.errors import Conflict, ExternalError, NotFound, Unprocessable
 from limo.hosts.issue_repo import IssueRepo
 from limo.hosts.issues import IssueService
 from limo.inbox.models import InboxItem
@@ -34,6 +34,18 @@ AgentName = Literal["plan", "build", "verify", "close"]
 NEXT_AGENT: dict[str, AgentName] = {"verified": "close", "built": "verify", "planned": "build"}
 FINISHED = frozenset({"done", "abandoned"})
 Target = tuple[AgentName, str, str]
+BATCH = "batch"  # the args (and plan view name) of the run that plans the planning column
+
+
+def _active(state: TicketState) -> bool:
+    """Under way: built or verified, or planned with a build already tried (a planned ticket not yet built
+    waits for its dependencies and the active limit)."""
+    return state.status in ("built", "verified") or (state.status == "planned" and state.build_tries > 0)
+
+
+def _deps_done(state: TicketState, done: set[str]) -> bool:
+    """Every ticket it depends on is done; a part builds alongside the ticket it is part of."""
+    return all(dep in done or dep == state.part_of for dep in state.depends_on)
 
 
 @dataclass(frozen=True)
@@ -110,7 +122,7 @@ class RunnerService:
             return outcome
         queued = self._current_queue(project, states)
         busy = self._runs.active_tickets(project.id)
-        active = len({s.group for s in states if s.status in NEXT_AGENT or s.id in busy})
+        active = {s.group for s in states if _active(s) or s.id in busy}
         held = set(self._inbox.held_tickets(project.id))
         held |= self._incidents.open_tickets(project.id)
         states = [s for s in states if s.id not in held and s.id not in busy]
@@ -127,7 +139,8 @@ class RunnerService:
             return self._dispatch(project, data)
         if self._ship_pending(project, states):
             return StepResult(run=None, reason="shipped")
-        target = self._target(states, ready, active)
+        planned = {t for t in ready if (Path(project.workspace) / plan_rel(t)).is_file()}
+        target = self._target(states, [t for t in ready if t in planned], active)
         if isinstance(target, str):
             reason = "requirement_unmerged" if target == "no_ready_ticket" and unmerged else target
             return StepResult(run=None, reason=reason)
@@ -156,6 +169,32 @@ class RunnerService:
         else:
             self._start_branch(project, ticket, fresh=data.agent == "build" and full_rebuild(project, ticket))
         return StepResult(run=self._runs.start(project.name, data), reason="started")
+
+    def plan_batch(self, project_name: str) -> Run:
+        """Plan on the Board: one plan run writes the first plan of every queued ticket still in todo (in
+        board order). It works in a view of every repo on the default branch and writes only work/."""
+        with self._lock:
+            project = self._projects.get_by_name(project_name)
+            if project is None:
+                raise NotFound("project_not_found", f"project {project_name} not found")
+            recent = self._runs.runs_for_agent(project.id, "plan", 20)
+            if any(r.args == BATCH and r.status in ("queued", "running") for r in recent):
+                raise Conflict("plan_running", "a plan run is already planning this project's tickets")
+            states, _ = self._board.read(Path(project.workspace), project.name)
+            queued = self._current_queue(project, states)
+            workspace = Path(project.workspace)
+            tickets = [
+                s.id
+                for s in states
+                if s.id in queued and s.status == "todo" and not (workspace / plan_rel(s.id)).is_file()
+            ]
+            if not tickets:
+                raise Conflict("nothing_to_plan", "no ticket without a plan in the planning column")
+            try:
+                self._views.prepare(project, BATCH)
+            except OSError as e:
+                raise ExternalError("view_failed", f"could not prepare the plan view: {e}") from e
+            return self._runs.start(project.name, RunIn(agent="plan", args=BATCH, note=" ".join(tickets)))
 
     def _prepare_view(self, project: Project, ticket: str) -> None:
         """The plan view; a ticket that already has a worktree catches up with its repo's default branch."""
@@ -281,20 +320,29 @@ class RunnerService:
         return False
 
     def _target(
-        self, states: list[TicketState], ready: list[str], active: int
+        self, states: list[TicketState], revisions: list[str], active: set[str]
     ) -> "Target | Literal['no_ready_ticket', 'ticket_limit']":
-        """Continue an active ticket; else plan the first queued ready ticket while under the limit.
-        Unqueued todo tickets are never planned."""
+        """Continue a ticket already under way (built, verified, or planned with a build tried); else build a
+        planned ticket whose dependencies are done, or re-plan a queued ticket that already has a plan
+        (`revisions`), while under the active limit. First plans never start here: Plan on the Board plans
+        the planning column in one run."""
         target: Target | None = next(
-            ((NEXT_AGENT[s.status], s.id, s.status) for s in states if s.status in NEXT_AGENT), None
+            ((NEXT_AGENT[s.status], s.id, s.status) for s in states if _active(s)), None
         )
         if target is not None:
             return target
-        if not ready:
+        done = {s.id for s in states if s.status == "done"}
+        builds = [s for s in states if s.status == "planned" and _deps_done(s, done)]
+        joining = next((s for s in builds if s.group in active), None)  # a part of a ticket under way
+        if joining is not None:
+            return ("build", joining.id, "planned")
+        if not builds and not revisions:
             return "no_ready_ticket"
-        if active >= self._max_active:
+        if len(active) >= self._max_active:
             return "ticket_limit"
-        return ("plan", ready[0], "todo")
+        if builds:
+            return ("build", builds[0].id, "planned")
+        return ("plan", revisions[0], "todo")
 
     def _current_queue(self, project: Project, states: list[TicketState]) -> set[str]:
         """Queued tickets; a ticket stays queued until done or abandoned, so one sent back to todo

@@ -1,0 +1,64 @@
+import { screen, fireEvent, within } from "@testing-library/react";
+import { beforeEach, expect, test, vi } from "vitest";
+
+import type { Board, BoardTicket } from "@/api/types";
+
+import { renderApp, serveApi } from "./harness";
+
+function ticket(id: string, status = "todo"): BoardTicket {
+  return {
+    id,
+    title: `Ticket ${id}`,
+    requirement: "RQ-1",
+    status,
+    scope: ["api"],
+    scenarios: [],
+    depends_on: [],
+    build_tries: 0,
+    plan_tries: 0,
+    part_of: "",
+  };
+}
+
+const BOARD: Board = {
+  project: "shop",
+  statuses: ["todo", "planned"],
+  requirements: ["RQ-1"],
+  tickets: [ticket("TKT-1"), ticket("TKT-2"), ticket("TKT-3")],
+  queued: ["TKT-1", "TKT-2"],
+};
+
+beforeEach(() => {
+  vi.unstubAllGlobals();
+  localStorage.clear();
+  window.matchMedia = vi.fn().mockReturnValue({ matches: false });
+});
+
+test("Plan on the planning column plans its queued tickets in one run", async () => {
+  const calls = serveApi({
+    current: {
+      "/api/projects": [{ name: "shop" }],
+      "/api/projects/shop/board": BOARD,
+      "POST /api/projects/shop/plan": { status: 202, body: { id: "r1", agent: "plan" } },
+    },
+  });
+  renderApp("Board");
+  await screen.findByTestId("ticket-TKT-1");
+  const planning = screen.getByRole("region", { name: "planning" });
+  fireEvent.click(within(planning).getByRole("button", { name: "Plan 2" }));
+  await within(planning).findByRole("button", { name: "Planning started" });
+  expect(calls.some((c) => c.method === "POST" && c.path === "/api/projects/shop/plan")).toBe(true);
+});
+
+test("Plan is off when nothing waits in the planning column", async () => {
+  serveApi({
+    current: {
+      "/api/projects": [{ name: "shop" }],
+      "/api/projects/shop/board": { ...BOARD, queued: [] },
+    },
+  });
+  renderApp("Board");
+  await screen.findByTestId("ticket-TKT-1");
+  const planning = screen.getByRole("region", { name: "planning" });
+  expect(within(planning).getByRole("button", { name: "Plan 0" })).toBeDisabled();
+});

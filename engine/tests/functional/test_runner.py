@@ -194,15 +194,17 @@ def test_ft_5_11_unqueued_todo_tickets_are_never_planned(
 def test_ft_5_12_queued_ticket_waits_for_dependencies_and_stays_queued_until_done(
     client: TestClient, settings: Settings, tmp_path: Path
 ) -> None:
-    """FT-5.12 queued TKT-2 waits on TKT-1; once TKT-1 is done it is planned; it stays queued through
-    a return to todo and leaves the queue when done."""
+    """FT-5.12 the runner never writes a first plan: queued TKT-2 (no plan) waits, even once TKT-1 is done,
+    until Plan plans it; it stays queued through a return to todo and leaves the queue when done."""
     add_cart_project(client, tmp_path, queue=False)
     assert client.put("/api/projects/shop/board/queue/TKT-2").status_code == 200
     assert post_step(client).json()["reason"] == "no_ready_ticket"
     set_status(settings, "shop", "TKT-1", "done")
-    r = post_step(client)
-    assert r.json()["run"]["ticket"] == "TKT-2"
-    wait_for_run(client, r.json()["run"]["id"])
+    assert post_step(client).json()["reason"] == "no_ready_ticket"
+    r = client.post("/api/projects/shop/plan")
+    assert r.status_code == 202, r.text
+    assert (r.json()["agent"], r.json()["args"], r.json()["note"]) == ("plan", "batch", "TKT-2")
+    wait_for_run(client, r.json()["id"])
     set_status(settings, "shop", "TKT-2", "todo")
     assert client.get("/api/projects/shop/board").json()["queued"] == ["TKT-2"]
     set_status(settings, "shop", "TKT-2", "done")
@@ -212,9 +214,9 @@ def test_ft_5_12_queued_ticket_waits_for_dependencies_and_stays_queued_until_don
 
 
 def test_ft_5_13_active_ticket_limit(client: TestClient, settings: Settings, tmp_path: Path) -> None:
-    """FT-5.13 with max_active_tickets 1, a held planned TKT-1 keeps queued TKT-3 from being planned."""
+    """FT-5.13 with max_active_tickets 1, a held built TKT-1 keeps queued TKT-3 from being re-planned."""
     add_cart_project(client, tmp_path)
-    set_status(settings, "shop", "TKT-1", "planned")
+    set_status(settings, "shop", "TKT-1", "built")
     hold_ticket(settings, "shop", "TKT-1")
     r = post_step(client)
     assert r.json() == {"run": None, "reason": "ticket_limit"}
@@ -224,9 +226,9 @@ def test_ft_5_13_active_ticket_limit(client: TestClient, settings: Settings, tmp
 def test_ft_5_14_active_ticket_limit_is_configurable(
     client: TestClient, settings: Settings, tmp_path: Path
 ) -> None:
-    """FT-5.14 with max_active_tickets 2, queued TKT-3 is planned beside the held planned TKT-1."""
+    """FT-5.14 with max_active_tickets 2, queued TKT-3 is re-planned beside the held built TKT-1."""
     add_cart_project(client, tmp_path)
-    set_status(settings, "shop", "TKT-1", "planned")
+    set_status(settings, "shop", "TKT-1", "built")
     hold_ticket(settings, "shop", "TKT-1")
     r = post_step(client)
     assert r.json()["run"]["agent"] == "plan"

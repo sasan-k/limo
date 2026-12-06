@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useState, type DragEvent } from "react";
+import { useCallback, useState, type DragEvent, type ReactNode } from "react";
 
 import { TICKET_DRAG, useBoard, useQueue } from "@/api/board";
 import { getJson } from "@/api/client";
@@ -7,6 +7,7 @@ import type { AgentCard, Board, BoardTicket, CostTotals, InboxItem } from "@/api
 import { BoardFilterBar } from "@/components/BoardFilterBar";
 import { ErrorNote, Loading } from "@/components/Notice";
 import { PageHeader } from "@/components/PageHeader";
+import { PlanButton } from "@/components/PlanButton";
 import { ProjectGate } from "@/components/ProjectGate";
 import { TicketCard, type Activity } from "@/components/TicketCard";
 import { TicketView } from "@/components/TicketView";
@@ -64,6 +65,7 @@ function Column(props: {
   costs: Readonly<Record<string, string>>;
   onOpen: (id: string) => void;
   onDrop?: (id: string) => void;
+  action?: ReactNode;
 }) {
   const { over, handlers } = useDropTarget(props.onDrop);
   return (
@@ -77,6 +79,7 @@ function Column(props: {
       {...handlers}
     >
       <ColumnHeader stage={props.stage} count={props.tickets.length} />
+      {props.action}
       {props.tickets.map((ticket) => (
         <TicketCard
           key={ticket.id}
@@ -156,6 +159,7 @@ function Columns(props: {
   const { statuses, tickets } = props.board;
   const queued = new Set(props.board.queued);
   const shown = new Map(tickets.map((t) => [t.id, shownIn(t, queued, activity)]));
+  const toPlan = tickets.filter((t) => queued.has(t.id) && t.status === "todo").length;
   return (
     <>
       {queue.isError && <ErrorNote message={queue.error.message} />}
@@ -171,6 +175,9 @@ function Columns(props: {
             costs={costs.data?.per_ticket ?? {}}
             onOpen={props.onOpen}
             onDrop={dropFor(stage.id, queued, (id, q) => queue.mutate({ id, queued: q }))}
+            action={
+              stage.id === "planning" ? <PlanButton project={props.project} count={toPlan} /> : undefined
+            }
           />
         ))}
       </div>
@@ -219,14 +226,15 @@ function BoardBody({ project }: { project: string }) {
  * Clicking a ticket opens its details beside the board. Filtered by requirement and text, remembered per browser
  * and reset when the project changes (REQ-95, REQ-96). Columns are stages: a ticket sits in the stage it is in now (planned → building until build
  * finishes) and moves on as each stage ends. Dragging a todo ticket onto Planning (or Queue to plan in
- * its details) queues it: the runner plans only queued tickets, in dependency order. Dragging it back to todo dequeues it. */
+ * its details) queues it; Plan on that column plans every queued ticket in one run, and the runner builds each planned
+ * ticket once its dependencies are done. Dragging it back to todo dequeues it. */
 export function BoardPage() {
   return (
     <>
       <PageHeader
         icon={PAGE_ICON.Board}
         title="Board"
-        description="Every ticket of this project, by stage: each column is the stage a ticket is in now. Drag a todo ticket onto planning to queue it for the runner."
+        description="Every ticket of this project, by stage: each column is the stage a ticket is in now. Drag related todo tickets onto planning, then press Plan to plan them in one run; planned tickets build once their dependencies are done."
       />
       <ProjectGate>{(project) => <BoardBody project={project} />}</ProjectGate>
     </>
