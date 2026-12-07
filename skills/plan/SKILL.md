@@ -44,8 +44,8 @@ when the ticket already has one). You may write only under `work/`.
    - One plan per part (`work/plans/TKT-m.md`, each with its own `repo:`), all with the same
      Design › contracts lines word for word: each part is verified alone against them.
    - Finish (below) for every part; the parts build in parallel.
-4. New ADR record: `work/adr/<repo>/ADR-n.md` (next n: `list_files <repo>/context/adr`); the engine moves it into
-   the ticket's checkout of that repo.
+4. New ADR record: `work/adr/<repo>/ADR-n.md` (next n: `list_files <repo>/context/adr`), its `source:` the
+   TKT id that builds in that repo (the part, after a split); the engine moves it into that ticket's checkout.
 
 ## Batch (only when your task starts with `mode=batch`)
 The human pressed Plan on the Board: plan every ticket in `tickets=` in this one session (the point is to read

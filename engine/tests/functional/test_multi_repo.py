@@ -228,18 +228,22 @@ def test_ft_30_7_architecture_runs_per_repo(
 def test_ft_30_8_pending_adr_moves_into_the_worktree(
     client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
 ) -> None:
-    """FT-30.8 an ADR record a multi-repo plan left in work/adr/<repo>/ lands in the ticket's checkout of
-    that repo when its worktree is made."""
+    """FT-30.8 an ADR record a multi-repo plan left in work/adr/<repo>/ lands in the checkout of that repo
+    of the ticket its `source:` names, when that worktree is made; another ticket's record stays pending."""
     add_cart_project(client, tmp_path)
     _add_web(client, tmp_path)
     write_workspace_file(settings, "shop", "work/plans/TKT-1.md", _plan("web"))
-    write_workspace_file(settings, "shop", "work/adr/web/ADR-1.md", "# ADR-1\nstatus: proposed\n")
+    mine = "# ADR-1\nstatus: proposed\nsource: TKT-1\n"
+    write_workspace_file(settings, "shop", "work/adr/web/ADR-1.md", mine)
+    write_workspace_file(settings, "shop", "work/adr/web/ADR-2.md", "# ADR-2\nsource: TKT-12 (RQ-3)\n")
     set_status(settings, "shop", "TKT-1", "planned")
     llm.script = [final()]
     wait_run(client, _step(client)["run"]["id"])
-    adr = ticket_dir(settings, "shop", "TKT-1") / "context/adr/ADR-1.md"
-    assert adr.read_text() == "# ADR-1\nstatus: proposed\n"
+    adrs = ticket_dir(settings, "shop", "TKT-1") / "context/adr"
+    assert (adrs / "ADR-1.md").read_text() == mine
+    assert not (adrs / "ADR-2.md").exists()
     assert not (settings.workspaces_dir / "shop/work/adr/web/ADR-1.md").exists()
+    assert (settings.workspaces_dir / "shop/work/adr/web/ADR-2.md").is_file()
 
 
 def test_ft_30_12_a_repo_with_its_own_mise_config_clones(client: TestClient, tmp_path: Path) -> None:

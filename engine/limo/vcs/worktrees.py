@@ -1,4 +1,5 @@
 import logging
+import re
 import shutil
 from pathlib import Path
 
@@ -103,7 +104,7 @@ class TicketWorkspaces:
         if not link.is_symlink():
             shared.mkdir(exist_ok=True)
             link.symlink_to(shared, target_is_directory=True)
-        _take_pending_adrs(shared / PENDING_ADRS / repo.name, path / "context" / "adr")
+        _take_pending_adrs(shared / PENDING_ADRS / repo.name, path / "context" / "adr", ticket)
 
     def catch_up(self, project: Project, ticket: str, keep_conflicts: bool = False) -> list[str]:
         """Merge the latest default branch (fetched now; offline raises GitError) into the ticket's
@@ -213,11 +214,15 @@ def link_dependencies(repo: Path, path: Path) -> None:
             link.symlink_to(source, target_is_directory=True)
 
 
-def _take_pending_adrs(pending: Path, target: Path) -> None:
-    """Move ADR records a multi-repo plan left for this repo into the new worktree's context/adr/."""
+def _take_pending_adrs(pending: Path, target: Path, ticket: str) -> None:
+    """Move the ADR records a multi-repo plan left for this repo and this ticket (`source: TKT-n`) into the
+    new worktree's context/adr/. Another ticket's records stay pending for its own worktree: taking every
+    record put TKT-2's ADR into TKT-6's MR."""
     if not pending.is_dir():
         return
-    target.mkdir(parents=True, exist_ok=True)
+    owner = re.compile(rf"^source:\s*{re.escape(ticket)}(?![\w-])", re.M)
     for record in sorted(pending.glob("*.md")):
-        if not (target / record.name).exists():
-            shutil.move(record, target / record.name)
+        if not owner.search(record.read_text()) or (target / record.name).exists():
+            continue
+        target.mkdir(parents=True, exist_ok=True)
+        shutil.move(record, target / record.name)
