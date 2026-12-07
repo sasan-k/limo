@@ -41,7 +41,8 @@ def test_the_resolvers_replan_of_a_built_ticket_applies_at_once(
     action = {"type": "replan", "fix": FIX, "source": "x", "why": "CartTotal is over the line limit"}
     assert _resolve(client, settings, llm, action)["reason"] == "resolved"
     assert get_status(settings, "shop", "TKT-1") == "todo"
-    assert (settings.workspaces_dir / "shop" / "work/reports/TKT-1-replan-1.md").read_text() == f"{FIX}\n"
+    report = (settings.workspaces_dir / "shop" / "work/reports/TKT-1-replan-1.md").read_text()
+    assert f"\n{FIX}\nwhy: CartTotal is over the line limit\nevidence: x\n" in report
     assert not [i for i in client.get("/api/inbox").json() if i["kind"] == "escalation"]
     moved = client.get("/api/projects/shop/board/TKT-1").json()["moves"][0]
     assert (moved["from_status"], moved["to_status"], moved["by"]) == ("blocked", "todo", "limo")

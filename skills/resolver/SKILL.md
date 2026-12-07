@@ -80,7 +80,7 @@ action is audited (your report, the ticket's history, the Resolver page), so act
 - `answer` — `question`: Q-n, `answer`: one line, `source`: evidence. Runner writes it to questions.md and unblocks.
 - `edit-ticket` — `title`: new one-line title, `source`: evidence. Runner updates map.yaml + issue, then re-plans.
 - `replan` — `fix`: the exact plan correction (≤ 10 lines), `source`: evidence. Runner sends the ticket to Plan
-  with this note at once, built or not (up to 3 per ticket on your own judgment; a human's are not counted).
+  with this note (followed by your `why`, `source` and the human's words, so make them say the cause) at once, built or not (up to 3 per ticket on your own judgment; a human's are not counted).
   Re-plan when the plan itself is wrong; a build that stopped on its own mistake (a failing test it wrote, a typo,
   a missed file the plan names) is `retry` `build`, with a `note` when it needs a hint.
 - `fix` — `note`: what Build must fix on the ticket's open MR (≤ 20 lines: the human's request, the comments or

@@ -57,6 +57,8 @@ the plan missed). Before the plan's steps: make exactly those changes, run what 
 (commands run through `mise exec`, which installs a newly pinned tool), then follow the plan as usual (with a
 correction to a step, follow the note for that step). The note allows only what it names; list its changes in
 the report's Files changed. If a change itself fails, stop and say why.
+The note's change comes first; its `why:`, `evidence:`, `human asked:` and `from:` lines say why, for context
+only: they allow no extra change.
 
 ## Review fix (task has `review=<k>`)
 The MR is open; the `note:` lists the reviewers' new comments (`- @login: comment`) and the engine's own

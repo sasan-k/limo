@@ -153,7 +153,7 @@ class RunnerService:
             reason = "requirement_unmerged" if target == "no_ready_ticket" and unmerged else target
             return StepResult(run=None, reason=reason)
         agent, ticket, ticket_status = target
-        note = self._incidents.consume_note(project.id, ticket, agent) if agent in ("plan", "build") else None
+        note = self._incidents.consume_note(project, ticket, agent) if agent in ("plan", "build") else None
         data = RunIn(agent=agent, ticket=ticket, ticket_status=ticket_status, note=note)
         fix = self._shipping.review_fix(project, ticket) if agent == "build" else None
         if fix is not None:  # MR review comments: a fix pass on the same branch, no reset

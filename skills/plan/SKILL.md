@@ -20,6 +20,10 @@ Already in your task (do not read them again): the context docs of 2 and `layout
 Revision (plan exists): read the latest `work/reports/TKT-n-verify-*.md` or `TKT-n-build-*.md`; change only what it
   requires; `revision` +1; set `run: all` (the engine resets the worktree first, so Build never resumes on code a
   failed try left half-done or out of order).
+Re-plan note (task has `note:`): the resolver's correction, then `why:`, `evidence:`, `human asked:` and `from:`
+  (its reports). The note's first lines are the change to make: it comes first and wins over older reports; use
+  why/evidence to fix the cause everywhere the plan repeats it, not just the line named. Read the reports in
+  `from:` only if the note is unclear. Keep the rest of the plan; then as Revision (`revision` +1, `run: all`).
 Review (`work/reports/TKT-n-review-<k>.md` newer than the plan):
 - **Fix pass** if every comment can be met by editing files already in the Context pack, with no change to
   Design contracts/data or the operation matrix → append `## Fix <k>` (template), set `run: fix-<k>`.

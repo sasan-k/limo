@@ -10,6 +10,7 @@ from limo.hosts.issue_repo import IssueRepo
 from limo.hosts.ports import HostError, HostProject, RepoHost
 from limo.incidents.actions import RETRY_STATUS
 from limo.incidents.models import IncidentRow
+from limo.incidents.notes import stage_note
 from limo.incidents.repo import IncidentRepo
 from limo.projects.models import Project
 from limo.requirements.paths import reports_dir
@@ -207,7 +208,10 @@ class ActionApplier:
             reports_dir(Path(ctx.project.workspace)) / f"{ctx.incident.ticket}-replan-{ctx.incident.k}.md"
         )
         report.parent.mkdir(parents=True, exist_ok=True)
-        report.write_text(f"{fix}\n")
+        report.write_text(
+            f"# {ctx.incident.ticket} re-plan (incident #{ctx.incident.k})\n\n"
+            f"{stage_note(Path(ctx.project.workspace), ctx.incident, action, str(fix))}\n"
+        )
         self._repo.set_note_pending(ctx.incident.id, True)
         first = str(fix).strip().splitlines()[0]
         reason = f"{self._who(ctx)}: re-plan ({first})"

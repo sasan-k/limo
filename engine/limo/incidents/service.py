@@ -16,6 +16,7 @@ from limo.incidents.apply import ActionApplier, ApplyContext, to_plan
 from limo.incidents.detect import SEND_BACK, trigger_for, write_bundle
 from limo.incidents.digest import forced_escalation, latest_report, review_rounds
 from limo.incidents.models import Incident, IncidentRow, IncidentStatus
+from limo.incidents.notes import stage_note
 from limo.incidents.repo import Escalation, IncidentRepo
 from limo.projects.models import Project
 from limo.projects.repo import ProjectRepo
@@ -310,10 +311,11 @@ class IncidentService:
         self._record(project, row)
         return self._start_resolver(project, row)
 
-    def consume_note(self, project_id: str, ticket: str, agent: str) -> str | None:
+    def consume_note(self, project: Project, ticket: str, agent: str) -> str | None:
         """The note an applied action left for the ticket's next `agent` run, once: a replan's `fix` for
-        Plan, a `retry` build's `note` for Build (an extra change the resolver or a human allowed)."""
-        pending = self._repo.pending_note(project_id, ticket)
+        Plan, a `retry` build's `note` for Build (an extra change the resolver or a human allowed), each
+        followed by why, the evidence, what the human asked and where the diagnosis is (`stage_note`)."""
+        pending = self._repo.pending_note(project.id, ticket)
         if pending is None:
             return None
         incident_id, action = pending
@@ -324,7 +326,12 @@ class IncidentService:
         if key is None or not action.get(key):
             return None
         self._repo.set_note_pending(incident_id, False)
-        return str(action[key])
+        row = self._repo.get(incident_id)
+        return (
+            str(action[key])
+            if row is None
+            else stage_note(Path(project.workspace), row, action, str(action[key]))
+        )
 
     def answer(self, incident_id: str, response: str) -> str:
         if self._repo.get(incident_id) is None:

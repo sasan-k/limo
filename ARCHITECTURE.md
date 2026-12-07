@@ -26,8 +26,8 @@ flowchart LR
     S4 -->|blocked, resolver tried 3×<br/>since last plan revision / reply:<br/>inbox with report digest| H2
     R{{Resolver<br/>high model}}
     ASK([Ask the resolver<br/>ticket details, any time]) -->|human-request:<br/>open incidents close| R
-    R -->|fix: note → fix pass<br/>on the open MR ·<br/>retry build + note:<br/>one extra change, then the plan| S3
-    R -->|high confidence, no approval:<br/>retry / rebuild fresh / answer Q /<br/>edit ticket / re-plan (built too)| S2
+    R -->|fix: note → fix pass<br/>on the open MR ·<br/>retry build + note:<br/>one extra change, then the plan<br/>note = change + why · evidence · human asked| S3
+    R -->|high confidence, no approval:<br/>retry / rebuild fresh / answer Q /<br/>edit ticket / re-plan (built too)<br/>re-plan note = fix + why · evidence ·<br/>human asked · reports| S2
     R -->|only a strong case:<br/>spec decision, human-only access,<br/>no evidence, loop guard| H2
     R -.->|every incident: why, sent by,<br/>diagnosis, action, result, moves| AUD[(Resolver audit<br/>page + ticket details)]
     AUD -.->|with moves, runs, review feedback:<br/>Summarize button| SUM[[Ticket summary<br/>Haiku · no tools · a few bullets]]

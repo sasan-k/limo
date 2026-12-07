@@ -146,9 +146,17 @@ def test_ft_19_4_replan_note_reaches_next_plan(
     plan = client.post(STEP).json()
     assert plan["run"]["agent"] == "plan"
     wait_run(client, plan["run"]["id"])
-    notes = [r for r in llm.requests if f"note: {fix}" in r.messages[0]["content"]]
+    notes = [
+        r
+        for r in llm.requests
+        if f"note: {fix}\nevidence: x\nfrom: resolver, incident TKT-1 #1" in r.messages[0]["content"]
+    ]
     assert notes
-    assert (settings.workspaces_dir / "shop" / "work/reports/TKT-1-replan-1.md").exists()
+    assert (
+        "work/reports/TKT-1-replan-1.md, work/reports/TKT-1-resolve-1.md" in notes[0].messages[0]["content"]
+    )
+    report = (settings.workspaces_dir / "shop" / "work/reports/TKT-1-replan-1.md").read_text()
+    assert f"{fix}\nevidence: x\n" in report
     for _ in range(2):  # the second and third replans still apply (REPLAN_LIMIT 3)
         set_status(settings, "shop", "TKT-1", "blocked")
         assert _flow(client)["reason"] == "resolved"
@@ -379,7 +387,11 @@ def test_a_retry_build_note_reaches_the_next_build_once(
     assert client.post(STEP).json()["reason"] == "resolved"
     llm.responder = None
     build = client.post(STEP).json()["run"]
-    assert (build["agent"], build["args"], build["note"]) == ("build", None, note)
+    assert (build["agent"], build["args"]) == ("build", None)
+    assert build["note"].startswith(
+        f"{note}\nwhy: local zed is older than CI's\nhuman asked: bump zed and continue\n"
+    )
+    assert build["note"].endswith("from: resolver, incident TKT-1 #1 (work/reports/TKT-1-resolve-1.md)")
     wait_run(client, build["id"])
     task = next(r for r in llm.requests if r.system and "Implement one ticket" in r.system)
     assert f"note: {note}" in task.messages[0]["content"]
