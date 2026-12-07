@@ -186,6 +186,11 @@ class FakeHost:
         mr = self.mrs[number]
         mr.comments.append(ReviewComment(id=f"c{len(mr.comments) + 1}", body=body, author=author))
 
+    def edit_comment(self, number: int, comment_id: str, body: str) -> None:
+        """A reviewer replaces its comment's text (same id, same place)."""
+        mr = self.mrs[number]
+        mr.comments = [ReviewComment(c.id, body, c.author) if c.id == comment_id else c for c in mr.comments]
+
     def comment(self, number: int, body: str, author: str = "rev") -> None:
         """A human comments on the MR's discussion."""
         notes = self.mrs[number].notes

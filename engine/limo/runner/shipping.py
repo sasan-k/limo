@@ -1,3 +1,5 @@
+import hashlib
+import json
 import logging
 import re
 from dataclasses import dataclass
@@ -59,6 +61,21 @@ def latest_review(workspace: Path, ticket: str) -> tuple[int, str] | None:
         return None
     k, path = found[-1]
     return k, path.read_text()
+
+
+def _bodies(comments: list[ReviewComment]) -> str:
+    """What `merge_requests.seen` records: each comment's id and a hash of its body."""
+    return json.dumps({c.id: hashlib.sha256(c.body.encode()).hexdigest()[:16] for c in comments})
+
+
+def _edited(comments: list[ReviewComment], seen: str, new: list[ReviewComment]) -> list[ReviewComment]:
+    """Comments read before whose body changed since (not the new ones); none until `seen` is recorded."""
+    if not seen:
+        return []
+    before: dict[str, str] = json.loads(seen)
+    now: dict[str, str] = json.loads(_bodies(comments))
+    fresh = {c.id for c in new}
+    return [c for c in comments if c.id not in fresh and before.get(c.id, now[c.id]) != now[c.id]]
 
 
 def _ask(asked: list[str], ticket: str) -> str:
@@ -353,7 +370,8 @@ class ShippingService:
             self._mrs.set_state(mr.id, "merged")
             self._board.set_status(ref, "done", f"MR !{mr.number} merged")
             return "merged"
-        new = new_since(status.change_requests, mr.last_review_id)
+        fresh = new_since(status.change_requests, mr.last_review_id)
+        new = _edited(status.change_requests, mr.seen, fresh) + fresh  # a placeholder replaced by findings
         if new:
             pending = latest_review(workspace, mr.ticket) if mr.needs_push else None
             _write_review(workspace, mr.ticket, new, pending[1] if pending else "")
@@ -361,7 +379,11 @@ class ShippingService:
             self._board.set_status(
                 ref, "planned", f"New comments on MR !{mr.number} from {authors}: Build fixes them"
             )
-            self._mrs.set_review(mr.id, new[-1].id, True)
+            self._mrs.set_review(mr.id, fresh[-1].id if fresh else mr.last_review_id, True)
+        seen = _bodies(status.change_requests)
+        if seen != mr.seen:  # after the fix pass got them: an edit is never lost
+            self._mrs.set_seen(mr.id, seen)
+        if new:
             return "commented"
         if ticket_status != "review":
             return ""  # back in Build or Verify: conflicts and CI are checked once its fix is pushed

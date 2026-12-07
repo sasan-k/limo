@@ -229,6 +229,26 @@ def test_with_no_reviewers_set_the_commenters_are_asked_again(
 
 
 @NO_VERIFY
+def test_a_comment_edited_after_its_fix_pass_goes_to_a_new_one(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    """A reviewer posts a placeholder, then replaces it with its findings: the findings are new comments."""
+    _build_and_ship(client, llm, settings, tmp_path)
+    host.request_changes(1, "On it, investigating now", author="proxima")
+    assert client.post(POLL).json()["changes_requested"] == ["TKT-1"]
+    llm.script = [*_built()]
+    wait_run(client, client.post(STEP).json()["run"]["id"])
+    assert client.post(STEP).json()["reason"] == "shipped"
+    assert client.post(POLL).json()["changes_requested"] == []  # read, nothing new
+    host.edit_comment(1, "c1", "total() is O(n^2): sum once")
+    assert client.post(POLL).json()["changes_requested"] == ["TKT-1"]
+    run = client.post(STEP).json()["run"]
+    assert (run["agent"], run["args"]) == ("build", "review=2")
+    assert "- @proxima: total() is O(n^2): sum once" in run["note"]
+    assert "investigating" not in run["note"]
+
+
+@NO_VERIFY
 def test_feedback_closes_the_tickets_escalation(
     client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
 ) -> None:
