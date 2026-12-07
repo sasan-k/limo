@@ -55,6 +55,15 @@ def view_repos(workspace: Path) -> list[str] | None:
     return sorted(p.name for p in workspace.iterdir() if p.is_symlink() and p.name != "work")
 
 
+# `claude --max-budget-usd` takes cents and rejects 0.00: with under a cent left no session can start,
+# so the ticket is held for budget like a spent one (a $0.004 leftover crashed the CLI's option parsing).
+MIN_CLI_BUDGET_USD = 0.01
+
+
+def _left(budget: float) -> str:
+    return f"budget reached: ${budget:.4f} left, under the ${MIN_CLI_BUDGET_USD:.2f} a session needs"
+
+
 def _payload(run: Run) -> dict[str, object]:
     return {"run_id": run.id, "agent": run.agent, "requirement": run.requirement, "ticket": run.ticket}
 
@@ -394,8 +403,8 @@ class RunService:
         if cli is None:
             return _Outcome(False, None, "no claude-cli backend")
         budget = self._stores.budget.remaining_usd(ref)
-        if budget is not None and budget <= 0:
-            return self._stop_for_budget(ref, self._stores.budget.exceeded(ref) or "budget reached")
+        if budget is not None and budget < MIN_CLI_BUDGET_USD:
+            return self._stop_for_budget(ref, self._stores.budget.exceeded(ref) or _left(budget))
 
         audit = self._audit(run, task, n)
 

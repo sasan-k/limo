@@ -171,3 +171,18 @@ def test_summarize_is_one_claude_session_on_haiku_with_no_tools(
     assert "# TKT-1:" in seen.request.task
     assert "summarize the history of one ticket" in seen.system_prompt
     assert not seen.request.system_prompt_file.exists()
+
+
+def test_less_than_a_cent_left_holds_the_ticket_without_starting_a_session(
+    client: TestClient, cli: FakeCli, tmp_path: Path
+) -> None:
+    """`claude --max-budget-usd 0.00` is rejected by the CLI: under a cent left counts as spent."""
+    add_cart_project(client, tmp_path)
+    cli.result = CliResult(ok=True, text="done", error=None, usage=LlmUsage(10, 10), cost_micros=4_996_000)
+    start_and_wait(client, "plan")
+    second = start_and_wait(client, "plan")
+    assert len(cli.seen) == 1
+    assert second["status"] == "failed"
+    assert second["error"] == "budget: budget reached: $0.0040 left, under the $0.01 a session needs"
+    holds = [i for i in client.get("/api/inbox").json() if i["kind"] == "budget"]
+    assert [h["ticket"] for h in holds] == ["TKT-1"]
