@@ -5,6 +5,7 @@ import { useRepos } from "@/api/projects";
 import type { Repo } from "@/api/types";
 import { ErrorNote, Loading } from "@/components/Notice";
 import { AddRepoForm } from "@/components/settings/AddRepoForm";
+import { AutoMergeSwitch } from "@/components/settings/AutoMergeSwitch";
 import { CommitAuthorForm } from "@/components/settings/CommitAuthorForm";
 import { LabelsForm, ReviewersForm } from "@/components/settings/ReviewersForm";
 import { repoPath } from "@/components/settings/ConnectionChecks";
@@ -16,6 +17,17 @@ import { Button } from "@/components/ui/button";
 import { formatTime } from "@/lib/format";
 
 const HOST_LABEL: Record<Repo["host"], string> = { github: "GitHub", gitlab: "GitLab" };
+
+/** How Limo opens and asks for review on this repo's MRs: reviewers, labels, auto-merge. */
+function MrSettings({ project, repo }: { project: string; repo: string }) {
+  return (
+    <>
+      <ReviewersForm project={project} repo={repo} />
+      <LabelsForm project={project} repo={repo} />
+      <AutoMergeSwitch project={project} repo={repo} />
+    </>
+  );
+}
 
 function RepoCard({ project, repo }: { project: string; repo: Repo }) {
   return (
@@ -44,8 +56,7 @@ function RepoCard({ project, repo }: { project: string; repo: Repo }) {
         current={repo.default_branch}
       />
       <CommitAuthorForm project={project} repo={repo.name} />
-      <ReviewersForm project={project} repo={repo.name} />
-      <LabelsForm project={project} repo={repo.name} />
+      <MrSettings project={project} repo={repo.name} />
       {!repo.primary && (
         <RemoveWithConfirm
           name={repo.name}

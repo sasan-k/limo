@@ -1,4 +1,5 @@
-"""Per-repo lists set in Settings: the reviewers (host logins) and the labels put on the repo's MRs."""
+"""Per-repo settings: the reviewers (host logins), the labels put on the repo's MRs and whether they open
+with auto-merge on."""
 
 from pathlib import Path
 
@@ -55,3 +56,32 @@ class LabelRepo(_RepoList):
 
     def __init__(self, db_path: Path) -> None:
         super().__init__(db_path, "repo_labels", "labels")
+
+
+class AutoMergeRepo:
+    """The repos whose MRs/PRs Limo opens with auto-merge on (Settings); off unless set."""
+
+    def __init__(self, db_path: Path) -> None:
+        self._db_path = db_path
+
+    def get(self, project_id: str, repo: str) -> bool:
+        conn = connect(self._db_path)
+        try:
+            row = conn.execute(
+                "SELECT 1 FROM repo_auto_merge WHERE project_id = ? AND repo = ?", (project_id, repo)
+            ).fetchone()
+        finally:
+            conn.close()
+        return row is not None
+
+    def set(self, project_id: str, repo: str, on: bool) -> None:
+        conn = connect(self._db_path)
+        try:
+            conn.execute("DELETE FROM repo_auto_merge WHERE project_id = ? AND repo = ?", (project_id, repo))
+            if on:
+                conn.execute(
+                    "INSERT INTO repo_auto_merge (project_id, repo) VALUES (?, ?)", (project_id, repo)
+                )
+            conn.commit()
+        finally:
+            conn.close()

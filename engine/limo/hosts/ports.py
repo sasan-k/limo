@@ -70,6 +70,7 @@ class MrStatus:
     head_sha: str = ""  # the branch's newest commit on the host
     ci: CiState = "none"  # the head commit's pipeline / checks; "none" when it has none
     ci_failed: tuple[str, ...] = ()  # the failed jobs / checks: "name — url"
+    auto_merge: bool = False  # auto-merge is on (merged by the host once its pipeline and approvals pass)
 
 
 class RepoHost(Protocol):

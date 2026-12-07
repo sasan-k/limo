@@ -3,6 +3,8 @@ from fastapi import APIRouter, Response
 from limo.projects.admin import ProjectAdmin
 from limo.projects.models import (
     ApprovalModeBody,
+    AutoMerge,
+    AutoMergeBody,
     CommitAuthor,
     CommitAuthorBody,
     ConnectionReport,
@@ -69,10 +71,18 @@ def _reviewer_routes(router: APIRouter, admin: ProjectAdmin) -> None:
     def set_labels(name: str, repo: str, body: LabelsBody) -> Labels:
         return admin.set_labels(name, repo, body)
 
+    @router.get("/{repo}/auto-merge", response_model=AutoMerge)
+    def get_auto_merge(name: str, repo: str) -> AutoMerge:
+        return admin.auto_merge(name, repo)
+
+    @router.put("/{repo}/auto-merge", response_model=AutoMerge)
+    def set_auto_merge(name: str, repo: str, body: AutoMergeBody) -> AutoMerge:
+        return admin.set_auto_merge(name, repo, body)
+
 
 def repos_router(admin: ProjectAdmin) -> APIRouter:
     """A project's repos and each repo's settings (connection check, workspace sync, default branch,
-    commit author, reviewers, MR labels)."""
+    commit author, reviewers, MR labels, auto-merge)."""
     router = APIRouter(prefix="/api/projects/{name}/repos")
 
     @router.get("", response_model=list[Repo])

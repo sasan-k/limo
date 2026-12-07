@@ -10,6 +10,7 @@ from tests.builders import (
     get_status,
     make_empty_bare_repo,
     make_git_repo,
+    set_auto_merge,
     set_status,
     ticket_dir,
     wait_run,
@@ -151,6 +152,7 @@ def test_ft_30_4_mr_opens_on_the_ticket_repo(
     """FT-30.4 a ticket planned for the second repo ships to that repo: its MR/PR is on that repo's URL."""
     add_cart_project(client, tmp_path)
     web = _add_web(client, tmp_path)
+    set_auto_merge(client, "web")
     write_workspace_file(settings, "shop", "work/plans/TKT-1.md", _plan("web"))
     set_status(settings, "shop", "TKT-1", "review")
     assert _step(client)["reason"] == "shipped"
@@ -189,6 +191,8 @@ def test_ft_30_6_part_waits_for_its_dependency_to_merge(
     merges, polling turns auto-merge on."""
     add_cart_project(client, tmp_path)
     _add_web(client, tmp_path)
+    set_auto_merge(client)
+    set_auto_merge(client, "web")
     write_workspace_file(settings, "shop", "work/requirements/RQ-1/map.yaml", PART_MAP)
     write_workspace_file(settings, "shop", "work/plans/TKT-1.md", _plan("shop"))
     write_workspace_file(settings, "shop", "work/plans/TKT-4.md", _plan("web").replace("TKT-1", "TKT-4"))

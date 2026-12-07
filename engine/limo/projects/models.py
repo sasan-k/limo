@@ -126,6 +126,19 @@ class LabelsBody(BaseModel):
     labels: list[Annotated[str, Field(pattern=LABEL)]] = Field(max_length=20)
 
 
+class AutoMerge(BaseModel):
+    """Whether Limo opens this repo's MRs/PRs with auto-merge on (merged by the host once its pipeline and
+    approvals pass)."""
+
+    auto_merge: bool
+
+
+class AutoMergeBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    auto_merge: bool
+
+
 class CommitAuthorBody(BaseModel):
     """The author of the repo's commits; both empty drops it and the user's git config applies."""
 

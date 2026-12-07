@@ -20,7 +20,7 @@ from limo.hosts.ports import (
 from limo.hosts.repo import MergeRequestRepo, MrRecord, NewMr
 from limo.hosts.repo_url import parse_repo
 from limo.projects.models import Project
-from limo.projects.reviewers import LabelRepo, ReviewerRepo
+from limo.projects.reviewers import AutoMergeRepo, LabelRepo, ReviewerRepo
 from limo.requirements.paths import reports_dir
 from limo.runner.models import PollResult
 from limo.runner.mr_text import mr_description, mr_title
@@ -100,6 +100,7 @@ class ShipStores:
     reviewers: ReviewerRepo
     issues: IssueRepo
     labels: LabelRepo | None = None
+    auto_merge: AutoMergeRepo | None = None  # repos whose MRs open with auto-merge on
 
 
 class ShippingService:
@@ -118,6 +119,7 @@ class ShippingService:
         self._reviewers = stores.reviewers
         self._issues = stores.issues
         self._labels = stores.labels
+        self._auto_merge_repos = stores.auto_merge
         self._board = board
 
     def needs_ship(self, project_id: str, ticket: str) -> bool:
@@ -192,13 +194,8 @@ class ShippingService:
         if mr is not None:
             self._apply_rules(project, mr)
         self._ask_now(project, ticket)
-        if not opened:
-            return
-        if waiting:
-            if mr is not None:
-                self._mrs.set_auto_merge_pending(mr.id, True)
-            return
-        self._auto_merge(host_project, ticket, ref.number)
+        if opened and mr is not None:
+            self._open_auto_merge(project, mr, waiting)
 
     def _push(self, project: Project, ticket: str, subject: str) -> bool:
         """Commit the ticket's code (the plan and stage reports stay in Limo's local work/ dir), merge
@@ -316,18 +313,33 @@ class ShippingService:
         except HostError as e:
             log.warning("MR %s of %s: review not requested: %s", mr.number, mr.ticket, e)
 
+    def _open_auto_merge(self, project: Project, mr: MrRecord, waiting: bool) -> None:
+        """A new MR: auto-merge on when its repo sets it, once its depends_on tickets are done (`waiting`:
+        later, by release_auto_merge). A refusal (no pipeline yet) is retried on the next check."""
+        if waiting:
+            self._mrs.set_auto_merge_pending(mr.id, True)
+        elif self._auto_merge_on(project, mr.ticket):
+            host_project, _ = self._host_project(project, mr.ticket)
+            self._auto_merge(host_project, mr.ticket, mr.number)
+
+    def _auto_merge_on(self, project: Project, ticket: str) -> bool:
+        """The ticket's repo opens its MRs with auto-merge on (Settings)."""
+        store = self._auto_merge_repos
+        return store is not None and store.get(project.id, self._worktrees.repo(project, ticket).name)
+
     def _auto_merge(self, host_project: HostProject, ticket: str, number: int) -> None:
         try:
             self._host.enable_auto_merge(host_project, number)
-        except HostError:  # e.g. auto-merge off in the repo: the MR stays open for a human to merge
-            log.warning("auto-merge not enabled for %s MR %s", ticket, number)
+        except HostError as e:  # e.g. GitLab before the MR's pipeline exists: the next check tries again
+            log.warning("auto-merge not enabled for %s MR %s: %s", ticket, number, e)
 
     def release_auto_merge(self, project: Project, unblocked: set[str]) -> None:
         """Turn auto-merge on for MRs/PRs that waited on depends_on tickets which are now all done."""
         for mr in self._mrs.open_for(project.id):
             if mr.auto_merge_pending and mr.ticket in unblocked:
-                host_project, _ = self._host_project(project, mr.ticket)
-                self._auto_merge(host_project, mr.ticket, mr.number)
+                if self._auto_merge_on(project, mr.ticket):
+                    host_project, _ = self._host_project(project, mr.ticket)
+                    self._auto_merge(host_project, mr.ticket, mr.number)
                 self._mrs.set_auto_merge_pending(mr.id, False)
 
     def poll(self, project: Project, busy: frozenset[str] = frozenset()) -> PollResult:
@@ -352,6 +364,13 @@ class ShippingService:
                 continue
             if status.state == "open" and not mr.ruled:
                 self._apply_rules(project, mr)
+            if (  # opened before the setting, or the host refused it then (no pipeline yet): on now
+                status.state == "open"
+                and not status.auto_merge
+                and not mr.auto_merge_pending
+                and self._auto_merge_on(project, mr.ticket)
+            ):
+                self._auto_merge(host_project, mr.ticket, mr.number)
             outcome = self._check(project, mr, status, statuses.get(mr.ticket))
             if outcome == "merged":
                 result.merged.append(mr.ticket)

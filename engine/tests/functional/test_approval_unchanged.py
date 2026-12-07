@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from limo.config import Settings
 from limo.llm.ports import LlmError
-from tests.builders import add_cart_project, drive_to_review, get_status, set_status, wait_run
+from tests.builders import add_cart_project, drive_to_review, get_status, set_auto_merge, set_status, wait_run
 from tests.fakes.host import FakeHost
 from tests.fakes.llm import FakeLlm, stage_responder
 
@@ -125,6 +125,7 @@ def test_ft_203_4_manual_review_ticket_ships_then_poll_merges(
 ) -> None:
     """FT-203.4 SC-96 OP-2:happy OP-3:happy OP-3:invalid-state"""
     add_cart_project(client, tmp_path)
+    set_auto_merge(client)
     drive_to_review(client, llm, settings)
     set_mode(client, "manual")
     s = step(client)

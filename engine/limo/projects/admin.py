@@ -9,6 +9,8 @@ from limo.common.errors import Conflict, ExternalError, NotFound, Unprocessable
 from limo.hosts.ports import HostError, HostProject, RepoAccess
 from limo.projects.cloning import Cloner
 from limo.projects.models import (
+    AutoMerge,
+    AutoMergeBody,
     CommitAuthor,
     CommitAuthorBody,
     ConnectionCheck,
@@ -25,7 +27,7 @@ from limo.projects.models import (
     SyncResult,
 )
 from limo.projects.repo import ProjectRepo, RepoRepo
-from limo.projects.reviewers import LabelRepo, ReviewerRepo
+from limo.projects.reviewers import AutoMergeRepo, LabelRepo, ReviewerRepo
 from limo.projects.ticket_repos import ProjectRepos
 from limo.vcs.git import GitError, GitOps
 
@@ -43,6 +45,7 @@ class AdminStores:
     runs: ActiveRuns
     reviewers: ReviewerRepo | None = None
     labels: LabelRepo | None = None
+    auto_merge: AutoMergeRepo | None = None
 
 
 @dataclass(frozen=True)
@@ -110,6 +113,8 @@ class ProjectAdmin:
                 self._stores.reviewers.set(project.id, repo_name, [])
             if self._stores.labels is not None:
                 self._stores.labels.set(project.id, repo_name, [])
+            if self._stores.auto_merge is not None:
+                self._stores.auto_merge.set(project.id, repo_name, False)
             shutil.rmtree(repo.workspace, ignore_errors=True)
             if self._paths.architecture_dir is not None:
                 shutil.rmtree(self._paths.architecture_dir / project.id / repo_name, ignore_errors=True)
@@ -210,6 +215,20 @@ class ProjectAdmin:
         if self._stores.labels is not None:
             self._stores.labels.set(project.id, repo_name, labels)
         return self.labels(name, repo_name)
+
+    def auto_merge(self, name: str, repo_name: str) -> AutoMerge:
+        project = self._get(name)
+        self._repos.get(project, repo_name)
+        store = self._stores.auto_merge
+        return AutoMerge(auto_merge=store is not None and store.get(project.id, repo_name))
+
+    def set_auto_merge(self, name: str, repo_name: str, body: AutoMergeBody) -> AutoMerge:
+        """Open this repo's MRs/PRs with auto-merge on (open ones get it on their next check) or not."""
+        project = self._get(name)
+        self._repos.get(project, repo_name)
+        if self._stores.auto_merge is not None:
+            self._stores.auto_merge.set(project.id, repo_name, body.auto_merge)
+        return self.auto_merge(name, repo_name)
 
     def remove(self, name: str) -> None:
         with self._lock:

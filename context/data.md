@@ -43,6 +43,7 @@
 - `artifact_branches` — id, project_id, repo, subject (`architecture` | `RQ-n`), branch, state (open|merged|closed), mr_number, mr_url, pushed_at, error (last push failure), created_at — `026_artifact_branches.sql`; last_comment_id (newest MR comment a revise run handled) — `027_artifact_feedback.sql`; one row per review cycle, the latest per (project, repo, subject) counts
 - `repo_reviewers` — project_id, repo, reviewers (comma-separated host logins) — `029_repo_reviewers.sql`; asked to review and approve; when none is set, the commenters are asked instead
 - `repo_labels` — project_id, repo, labels (newline-separated) — `035_repo_labels.sql`; put on every MR/PR Limo opens in the repo
+- `repo_auto_merge` — project_id, repo (a row: the repo's MRs/PRs open with auto-merge on) — `038_repo_auto_merge.sql`
 - `merge_requests.ruled` — 1 once the repo's MR rules (title, assignee, labels) were applied — `036_mr_ruled.sql`
 - `merge_requests.seen` — JSON {comment id: body hash} of the MR comments read; an edited one counts as new — `037_mr_seen.sql`
 - `review_todos` — id, project_id, repo, subject, body, link (the MR), created_at, done_at — `028_review_todos.sql`; what a feedback run left for the human (its `## Needs you` items, MR settings the host refused); open while done_at is null

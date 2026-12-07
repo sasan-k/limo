@@ -80,7 +80,7 @@ class GitLabHost(HttpHost):
         self._request(
             "PUT",
             f"{self._project(project)}/merge_requests/{number}/merge",
-            {"merge_when_pipeline_succeeds": True},
+            {"merge_when_pipeline_succeeds": True, "auto_merge": True},  # auto_merge: GitLab 17.11+
         )
 
     def merge_request_status(self, project: HostProject, number: int) -> MrStatus:
@@ -120,6 +120,7 @@ class GitLabHost(HttpHost):
             head_sha=sha,
             ci=ci,  # type: ignore[arg-type]
             ci_failed=failed,
+            auto_merge=bool(mr.get("merge_when_pipeline_succeeds") or mr.get("auto_merge_enabled")),
         )
 
     def merge_request_comments(self, project: HostProject, number: int) -> list[ReviewComment]:

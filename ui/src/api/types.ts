@@ -48,6 +48,7 @@ export type Repo = components["schemas"]["Repo"];
 export type CommitAuthor = components["schemas"]["CommitAuthor"];
 export type Reviewers = components["schemas"]["Reviewers"];
 export type Labels = components["schemas"]["Labels"];
+export type AutoMerge = components["schemas"]["AutoMerge"];
 export type ArtifactReview = components["schemas"]["ArtifactReview"];
 export type ReviewNote = components["schemas"]["ReviewNote"];
 export type TicketSummary = components["schemas"]["TicketSummary"];

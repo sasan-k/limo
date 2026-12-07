@@ -66,7 +66,7 @@ def test_ft_31_2_bodies_become_glab_fields() -> None:
         "-f",
         "title=TKT-1 (cart)",
     ]
-    assert glab.calls[1][-2:] == ["-F", "merge_when_pipeline_succeeds=true"]
+    assert glab.calls[1][-4:] == ["-F", "merge_when_pipeline_succeeds=true", "-F", "auto_merge=true"]
 
 
 def test_ft_31_3_status_reads_the_users_own_notes_but_not_limos() -> None:

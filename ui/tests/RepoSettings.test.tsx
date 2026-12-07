@@ -123,3 +123,21 @@ test("Save MR labels sets the labels put on this repo's MRs, split on commas onl
     ]),
   );
 });
+
+test("Auto-merge switch turns auto-merge on for this repo's MRs", async () => {
+  const path = "/api/projects/shop/repos/shop/auto-merge";
+  const { calls } = serve({ [`PUT ${path}`]: { status: 200, body: { auto_merge: true } } });
+  const panel = await repo();
+  const button = await panel.findByRole("button", { name: "Auto-merge: Off" });
+  await vi.waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
+  await vi.waitFor(() =>
+    expect(calls.filter((c) => c.method === "PUT")).toEqual([
+      { method: "PUT", path, body: { auto_merge: true } },
+    ]),
+  );
+  expect(await panel.findByRole("button", { name: "Auto-merge: On" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});

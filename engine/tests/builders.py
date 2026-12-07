@@ -219,3 +219,9 @@ def drive_to_review(client: TestClient, llm: FakeLlm, settings: Settings, projec
                     break
                 time.sleep(0.02)
     raise AssertionError("TKT-1 did not reach review")
+
+
+def set_auto_merge(client: TestClient, repo: str = "shop", on: bool = True, project: str = "shop") -> None:
+    """Settings › repo: open the repo's MRs with auto-merge on (off unless set)."""
+    r = client.put(f"/api/projects/{project}/repos/{repo}/auto-merge", json={"auto_merge": on})
+    assert r.status_code == 200, r.text

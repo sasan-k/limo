@@ -41,6 +41,7 @@ class FakeMr:
     assignee: str | None = None
     ci: str = "none"  # the head commit's pipeline: none, running, success, failed
     ci_failed: tuple[str, ...] = ()
+    auto_merge: bool = False
 
 
 def _head(git_url: str, branch: str) -> str:
@@ -89,6 +90,7 @@ class FakeHost:
     def enable_auto_merge(self, project: HostProject, number: int) -> None:
         self._check("enable_auto_merge")
         self.calls.append(("enable_auto_merge", number))
+        self.mrs[number].auto_merge = True
 
     def merge_request_status(self, project: HostProject, number: int) -> MrStatus:
         self._check("merge_request_status")
@@ -101,6 +103,7 @@ class FakeHost:
             head_sha=_head(mr.git_url, mr.branch),
             ci=mr.ci,  # type: ignore[arg-type]
             ci_failed=mr.ci_failed,
+            auto_merge=mr.auto_merge,
         )
 
     def merge_request_comments(self, project: HostProject, number: int) -> list[ReviewComment]:

@@ -85,6 +85,7 @@ class GitHubHost(HttpHost):
             head_sha=sha,
             ci=ci,
             ci_failed=failed,
+            auto_merge=pull.get("auto_merge") is not None,
         )
 
     def _checks(self, project: HostProject, sha: str) -> tuple[CiState, tuple[str, ...]]:

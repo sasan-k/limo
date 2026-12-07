@@ -12,6 +12,7 @@ from tests.builders import (
     add_cart_project,
     drive_to_review,
     get_status,
+    set_auto_merge,
     ticket_dir,
     write_ticket_file,
     write_workspace_file,
@@ -72,6 +73,7 @@ def test_ft_7_1_ship_pushes_ticket_branch_without_work(client, llm, settings, ho
 def test_ft_7_2_ship_enables_auto_merge_and_never_merges(client, llm, settings, host, tmp_path):
     """FT-7.2 SC-25 OP-4:happy"""
     add_cart_project(client, tmp_path)
+    set_auto_merge(client)
     _ship(client, llm, settings)
     assert ("enable_auto_merge", 1) in host.calls
     assert not any(name == "merge" for name, _ in host.calls)
@@ -159,6 +161,7 @@ def test_ft_7_7_reship_updates_existing_mr(client, llm, settings, host, tmp_path
 def test_ft_7_8_ship_is_idempotent(client, llm, settings, host, tmp_path):
     """FT-7.8 OP-1:idempotency, OP-4:idempotency"""
     add_cart_project(client, tmp_path)
+    set_auto_merge(client)
     _ship(client, llm, settings)
     r = client.post(S)
     assert r.json()["reason"] != "shipped"
@@ -219,9 +222,41 @@ def test_ft_7_14_poll_host_failure(client, llm, settings, host, tmp_path):
     assert get_status(settings, "shop", "TKT-1") == "review"
 
 
-def test_auto_merge_failure_still_records_the_mr(client, llm, settings, host, tmp_path):
-    """Auto-merge off in the repo: the MR is still recorded, so merging it by hand finishes the ticket."""
+def test_ship_leaves_auto_merge_off_unless_the_repo_sets_it(client, llm, settings, host, tmp_path):
+    """Off by default: the MR opens without auto-merge and no check turns it on."""
     add_cart_project(client, tmp_path)
+    _ship(client, llm, settings)
+    client.post(P)
+    assert ("enable_auto_merge", 1) not in host.calls
+    assert client.get("/api/projects/shop/repos/shop/auto-merge").json() == {"auto_merge": False}
+
+
+def test_auto_merge_refused_at_open_is_turned_on_by_the_next_check(client, llm, settings, host, tmp_path):
+    """GitLab refuses auto-merge before the MR's pipeline exists: the next check turns it on, once."""
+    add_cart_project(client, tmp_path)
+    set_auto_merge(client)
+    drive_to_review(client, llm, settings)
+    host.fail_next.add("enable_auto_merge")
+    assert client.post(S).json()["reason"] == "shipped"
+    assert not host.mrs[1].auto_merge
+    client.post(P)
+    client.post(P)
+    assert host.mrs[1].auto_merge
+    assert host.calls.count(("enable_auto_merge", 1)) == 1  # the refused call is not recorded
+
+
+def test_turning_auto_merge_on_reaches_mrs_already_open(client, llm, settings, host, tmp_path):
+    add_cart_project(client, tmp_path)
+    _ship(client, llm, settings)
+    set_auto_merge(client)
+    client.post(P)
+    assert host.mrs[1].auto_merge
+
+
+def test_auto_merge_failure_still_records_the_mr(client, llm, settings, host, tmp_path):
+    """Auto-merge refused by the repo: the MR is still recorded, so merging it by hand finishes the ticket."""
+    add_cart_project(client, tmp_path)
+    set_auto_merge(client)
     drive_to_review(client, llm, settings)
     host.fail_next.add("enable_auto_merge")
     assert client.post(S).json()["reason"] == "shipped"
