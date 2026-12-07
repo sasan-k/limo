@@ -168,13 +168,21 @@ def test_feedback_typed_in_limo_goes_to_a_build_fix_pass_on_the_same_mr(
 
 
 @NO_VERIFY
-def test_feedback_waits_while_a_fix_is_under_way(
+def test_feedback_after_a_stopped_fix_pass_starts_a_new_one(
     client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
 ) -> None:
+    """The ticket is back in Build (planned) with its MR open: typed feedback still goes to a fix pass."""
     _build_and_ship(client, llm, settings, tmp_path)
-    set_status(settings, "shop", "TKT-1", "planned")
-    r = client.post("/api/projects/shop/tickets/TKT-1/review", json={"text": "more"})
-    assert (r.status_code, r.json()["error"]["code"]) == (409, "not_in_review")
+    llm.script = [final()]  # the fix pass stops: the ticket stays planned
+    r = client.post("/api/projects/shop/tickets/TKT-1/review", json={"text": "first"})
+    wait_run(client, r.json()["run"]["id"])
+    assert get_status(settings, "shop", "TKT-1") == "planned"
+    llm.script = _built()
+    again = client.post("/api/projects/shop/tickets/TKT-1/review", json={"text": "fix the conflicts"})
+    assert again.status_code == 200, again.text
+    run = again.json()["run"]
+    assert (run["agent"], run["args"]) == ("build", "review=2")  # not a stuck incident
+    assert "fix the conflicts" in run["note"]
 
 
 @NO_VERIFY
@@ -191,3 +199,23 @@ def test_with_no_reviewers_set_the_commenters_are_asked_again(
     client.post(POLL)
     assert host.mrs[1].reviewers == ["ann"]
     assert host.mrs[1].notes[-1].body.endswith("\n@ann please review and approve.")
+
+
+@NO_VERIFY
+def test_feedback_closes_the_tickets_escalation(
+    client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
+) -> None:
+    _build_and_ship(client, llm, settings, tmp_path)
+    llm.script = [final()]
+    r = client.post("/api/projects/shop/tickets/TKT-1/review", json={"text": "first"})
+    wait_run(client, r.json()["run"]["id"])
+    llm.script = [final()]  # the resolver gives no action: the ticket escalates
+    resolving = client.post(STEP).json()
+    assert resolving["reason"] == "resolving"
+    wait_run(client, resolving["run"]["id"])
+    client.post(STEP)
+    assert [i for i in client.get("/api/inbox").json() if i["ticket"] == "TKT-1"]
+    llm.script = _built()
+    run = client.post("/api/projects/shop/tickets/TKT-1/review", json={"text": "fix it"}).json()["run"]
+    assert run["args"] == "review=2"
+    assert not [i for i in client.get("/api/inbox").json() if i["ticket"] == "TKT-1"]

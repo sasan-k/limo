@@ -161,13 +161,17 @@ class RunnerService:
         return self._dispatch(project, data)
 
     def _fix_not_tried(self, project: Project) -> frozenset[str]:
-        """Tickets a review sent back to Build whose fix pass has not run yet: their last (build) run is not
-        a stuck sign. Once a fix pass ran and left the ticket planned, it is stuck as any build."""
+        """Tickets a review sent back to Build whose fix pass for the newest review has not run yet: their
+        last (build) run is not a stuck sign. Once that fix pass ran and left the ticket planned, it is stuck
+        as any build."""
         due = self._shipping.fix_due(project.id)
-        latest = {t: self._runs.latest_for_ticket(project.id, t) for t in due}
-        return frozenset(
-            t for t, run in latest.items() if run is None or not (run.args or "").startswith("review=")
-        )
+        out: set[str] = set()
+        for t in due:
+            run = self._runs.latest_for_ticket(project.id, t)
+            fix = self._shipping.review_fix(project, t)
+            if run is None or fix is None or run.args != f"review={fix[0]}":
+                out.add(t)
+        return frozenset(out)
 
     def _waiting_on_review(self, project: Project) -> set[str]:
         """Tickets whose requirement document's files are not merged yet: they are not planned until then
@@ -323,7 +327,10 @@ class RunnerService:
             project = self._projects.get_by_name(project_name)
             if project is None:
                 raise NotFound("project_not_found", f"project {project_name} not found")
+            if ticket in self._runs.active_tickets(project.id):
+                raise Conflict("run_active", f"{ticket} has a run under way; send it once that finishes")
             self._shipping.add_review(project, ticket, text)
+            self._incidents.close_for_ticket(project.id, ticket, "feedback sent to Build")
             return self._step(project_name)
 
     def poll(self, project_name: str) -> PollResult:

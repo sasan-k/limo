@@ -98,15 +98,13 @@ class ShippingService:
         return frozenset(m.ticket for m in self._mrs.open_for(project_id) if m.needs_push)
 
     def add_review(self, project: Project, ticket: str, text: str) -> None:
-        """Feedback typed in Limo for a ticket in review: a review report like the MR's comments, and the
-        ticket back to Build for a fix pass on the same MR."""
+        """Feedback typed in Limo for a ticket with an open MR (in review, or back in Build after a fix pass
+        stopped): a review report like the MR's comments, and the ticket to Build for a fix pass on the same
+        MR. The caller checks no run of the ticket is under way."""
         mr = self._mrs.open_for_ticket(project.id, ticket)
         if mr is None:
             raise Conflict("no_open_mr", f"{ticket} has no open MR/PR")
         workspace = Path(project.workspace)
-        states, _ = self._board.read(workspace, project.name)
-        if next((s.status for s in states if s.id == ticket), None) != "review":
-            raise Conflict("not_in_review", f"{ticket} is not in review (a fix may still be under way)")
         found = [ReviewComment("limo", text, "")]
         conflict = self._conflict_note(project, ticket)
         if conflict:  # the engine's own finding goes with the typed feedback

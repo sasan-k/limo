@@ -66,7 +66,9 @@ function TicketActions(props: { project: string; id: string; queued: boolean; de
   return (
     <>
       <CheckMrButton project={props.project} id={props.id} />
-      {ticket.status === "review" && <TicketFeedback project={props.project} id={props.id} />}
+      {ticket.status !== "done" && ticket.status !== "abandoned" && (
+        <TicketFeedback project={props.project} id={props.id} />
+      )}
     </>
   );
 }

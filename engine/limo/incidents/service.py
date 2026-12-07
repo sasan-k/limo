@@ -139,6 +139,13 @@ class IncidentService:
     def open_tickets(self, project_id: str) -> set[str]:
         return self._repo.blocking_tickets(project_id)
 
+    def close_for_ticket(self, project_id: str, ticket: str, why: str) -> None:
+        """A human acted on the ticket outside the Inbox (feedback sent to Build): its open incidents and
+        escalations close, so the ticket moves on."""
+        for row in self._repo.list(project_id):
+            if row.ticket == ticket and row.status in ("open", "needs_human"):
+                self._repo.close(row.id, "resolved", json.dumps({"type": "human", "why": why}))
+
     def escalations(self) -> list[Escalation]:
         return self._repo.escalations()
 
