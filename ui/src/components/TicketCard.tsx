@@ -22,22 +22,34 @@ import { statusLook, TONE_SURFACE, TONE_TEXT } from "@/lib/status";
 import { formatUsd } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-/** The repo the ticket's plan picked (multi-repo projects), and the ticket it is a part of. */
-function RepoLine({ ticket }: { ticket: BoardTicket }) {
-  if (!ticket.repo && !ticket.part_of) return null;
+/** Where the ticket sits: the repo its plan picked (multi-repo projects), the ticket it is a part of and the
+ * tickets it depends on. Each piece wraps as a whole, never mid-phrase. */
+function ContextLine({ ticket }: { ticket: BoardTicket }) {
+  const ids = ticket.depends_on;
+  if (!ticket.repo && !ticket.part_of && ids.length === 0) return null;
   return (
-    <span className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs">
+    <span className="text-muted-foreground flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
       {ticket.repo && (
         <span
           data-field="repo"
           title="repo this ticket changes"
-          className="bg-background/70 text-foreground flex items-center gap-1 rounded-md px-1.5 font-mono leading-5"
+          className="bg-background/70 text-foreground flex items-center gap-1 rounded-md px-1.5 font-mono leading-5 whitespace-nowrap"
         >
           <FolderGit2 aria-hidden className="size-3" />
           {ticket.repo}
         </span>
       )}
-      {ticket.part_of && <span data-field="part-of">part of {ticket.part_of}</span>}
+      {ticket.part_of && (
+        <span data-field="part-of" className="whitespace-nowrap">
+          part of {ticket.part_of}
+        </span>
+      )}
+      {ids.length > 0 && (
+        <span data-field="depends-on" className="flex items-center gap-1 whitespace-nowrap">
+          <Link2 aria-hidden className="size-3.5 shrink-0" />
+          <span>depends on {ids.join(", ")}</span>
+        </span>
+      )}
     </span>
   );
 }
@@ -64,22 +76,12 @@ function IdLine({ ticket }: { ticket: BoardTicket }) {
   );
 }
 
-function DependsOn({ ids }: { ids: string[] }) {
-  if (ids.length === 0) return <span />;
-  return (
-    <span className="text-muted-foreground flex items-center gap-1 text-xs">
-      <Link2 aria-hidden className="size-3.5" />
-      <span>depends on {ids.join(", ")}</span>
-    </span>
-  );
-}
-
 function CostChip({ cost }: { cost: string }) {
   return (
     <span
       data-field="cost"
       title="spent on this ticket"
-      className="bg-background/70 flex items-center gap-1 rounded-md px-1.5 font-mono text-xs leading-5 font-medium tabular-nums"
+      className="bg-background/70 flex items-center gap-1 rounded-md px-1.5 font-mono text-xs leading-5 font-medium whitespace-nowrap tabular-nums"
     >
       <Coins aria-hidden className={cn("size-3", HUE_TEXT[PAGE_HUE.Cost!])} />
       {formatUsd(cost)}
@@ -87,19 +89,20 @@ function CostChip({ cost }: { cost: string }) {
   );
 }
 
-/** Dependencies on the left; its issue, PR/MR and spend so far on the right (each only when there is one). */
+/** Its issue and PR/MR on the left, the spend so far on the right (each only when there is one). */
 function FootLine({ ticket, cost }: { ticket: BoardTicket; cost?: string }) {
-  const { depends_on: ids, mr, issue } = ticket;
+  const { mr, issue } = ticket;
   const spent = cost !== undefined && Number(cost) > 0;
-  if (ids.length === 0 && !spent && !mr && !issue) return null;
+  if (!spent && !mr && !issue) return null;
   return (
-    <span className="flex items-center justify-between gap-2">
-      <DependsOn ids={ids} />
-      <span className="flex items-center gap-1.5">
-        {issue && <IssueChip issue={issue} />}
-        {mr && <MrChip mr={mr} />}
-        {spent && <CostChip cost={cost} />}
-      </span>
+    <span className="flex items-center gap-1.5">
+      {issue && <IssueChip issue={issue} />}
+      {mr && <MrChip mr={mr} />}
+      {spent && (
+        <span className="ml-auto">
+          <CostChip cost={cost} />
+        </span>
+      )}
     </span>
   );
 }
@@ -125,7 +128,14 @@ const MR_LOOK: Record<string, string> = {
 
 /** A chip that opens a host page in a new tab, not the ticket details. (The card is a button, which cannot
  * hold a real link; the details panel has the full links.) */
-function HostChip(props: { url: string; field: string; title: string; look: string; children: ReactNode }) {
+function HostChip(props: {
+  url: string;
+  field: string;
+  title: string;
+  label?: string;
+  look: string;
+  children: ReactNode;
+}) {
   const open = (e: { stopPropagation: () => void }) => {
     e.stopPropagation();
     window.open(props.url, "_blank", "noopener,noreferrer");
@@ -133,12 +143,13 @@ function HostChip(props: { url: string; field: string; title: string; look: stri
   return (
     <span
       role="link"
+      aria-label={props.label}
       data-field={props.field}
       title={props.title}
       onClick={open}
       onKeyDown={(e) => e.key === "Enter" && open(e)}
       className={cn(
-        "flex items-center gap-1 rounded-md px-1.5 font-mono text-xs leading-5 font-medium hover:underline",
+        "flex items-center gap-1 rounded-md px-1.5 font-mono text-xs leading-5 font-medium whitespace-nowrap hover:underline",
         props.look,
       )}
     >
@@ -147,17 +158,17 @@ function HostChip(props: { url: string; field: string; title: string; look: stri
   );
 }
 
-/** The ticket's PR/MR as a chip, tinted by its state. */
+/** The ticket's PR/MR as a chip tinted by its state: the icon says what it is, so only its number shows. */
 function MrChip({ mr }: { mr: Mr }) {
   return (
     <HostChip
       url={mr.url}
       field="mr"
       title={`Open ${mr.kind} #${mr.number} (${mr.state})`}
+      label={`${mr.kind} #${mr.number}`}
       look={MR_LOOK[mr.state] ?? MR_LOOK.closed!}
     >
-      <GitPullRequest aria-hidden className="size-3" />
-      {mr.kind} #{mr.number}
+      <GitPullRequest aria-hidden className="size-3 shrink-0" />#{mr.number}
     </HostChip>
   );
 }
@@ -166,7 +177,7 @@ function MrChip({ mr }: { mr: Mr }) {
 function IssueChip({ issue }: { issue: Issue }) {
   return (
     <HostChip url={issue.url} field="issue" title={`Open issue #${issue.number}`} look="bg-background/70">
-      <CircleDot aria-hidden className="size-3" />#{issue.number}
+      <CircleDot aria-hidden className="size-3 shrink-0" />#{issue.number}
     </HostChip>
   );
 }
@@ -234,7 +245,7 @@ export function TicketCard(props: {
       {props.activity ? <ActivityLine activity={props.activity} /> : props.queued && <QueuedBadge />}
       <span className="line-clamp-2 text-sm font-medium">{ticket.title}</span>
       <MovedBack ticket={ticket} />
-      <RepoLine ticket={ticket} />
+      <ContextLine ticket={ticket} />
       <FootLine ticket={ticket} cost={props.cost} />
     </button>
   );
