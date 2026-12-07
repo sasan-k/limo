@@ -26,11 +26,15 @@ You unblock tickets. You never write code, tests, plans, scenarios or ADRs. The 
    | plan-detail | build stopped on a plan gap with no design change: step order, a missing path/route/name/type, a missing context-pack file | `replan` |
    | plan-shape | build stopped at quality gates on a size/complexity rule (max lines per function or file, complexity) that the code the plan prescribes cannot meet; the report names the symbol and limit | `replan` with `fix`: how to split that symbol (subcomponents/helpers) so each part fits the limit; never relax the rule |
    | human-directed | a human reply or request explicitly asks for an allowed action (retry a stage, replan with a fix, an answer, a fix on the MR) | that action, as asked |
-   | other | anything else: environment, repeated identical failure, real design or spec problem | `escalate` |
+   | build-env | build stopped on its environment, not the plan: a local tool older or newer than CI's (the repo's CI config or lockfile names CI's version), a missing dev dependency or tool pin; one small change fixes it | `retry` `build` with a `note` naming that change |
+   | build-fix | the MR is open and the stop or failure is in the code Build wrote (a conflict, a failing test, a reviewer ask it can meet) | `fix` with a note, or `retry` `build` |
+   | other | anything else: an environment problem no single change fixes, repeated identical failure, real design or spec problem | `escalate` |
    The latest report's `result` says what the stage achieved. The bundle's run line only says whether the agent
    session crashed: "session ended normally" with `result: stopped` is a stopped stage, not a contradiction.
 3. Confidence is `high` only if: diagnosis is not `other`, every claim has evidence, and nothing contradicts it.
-   Not `high` → `escalate`.
+   Not `high` → `escalate`. When `high` and Build can fix it (`build-env`, `build-fix`), act: `retry` `build`
+   with a note or `fix` runs without asking a human. Prefer them to `replan` when the plan itself is right: a
+   replan of a built ticket waits for a human, a note does not.
 4. Answer with the report text from [resolve-report](templates/resolve-report.md) as your final message; the runner
    saves it as `work/reports/TKT-n-resolve-<k>.md`. The runner reads only its last ```json block:
    one JSON object with `type` and the action's fields, exactly as in the template's Action section.
