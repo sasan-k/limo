@@ -20,6 +20,13 @@ _LIMO_PREFIX = "agent:"  # issue status label
 _OLD_PREFIX = "limo:"  # the label prefix before 2026-12-06, removed on the next status change
 _DEVELOPER = 30  # GitLab access level that may push branches and open merge requests
 NOTES = "notes?sort=asc&per_page=100"  # GitLab's default page is 20 notes: later ones would be missed
+_CI_DONE = {
+    "success": "success",
+    "skipped": "success",
+    "manual": "success",
+    "failed": "failed",
+    "canceled": "failed",
+}
 
 
 class GitLabHost(HttpHost):
@@ -81,7 +88,27 @@ class GitLabHost(HttpHost):
             for note in notes
             if not note["system"] and not note["body"].startswith(OWN_MARKS)
         ]
-        return MrStatus(state=state, approved=bool(approvals["approved"]), change_requests=changes)
+        pipeline = mr.get("head_pipeline") or {}
+        sha = str(mr.get("sha") or "")
+        ci = _CI_DONE.get(pipeline.get("status", ""), "running") if pipeline else "none"
+        if pipeline and pipeline.get("sha") and pipeline["sha"] != sha:
+            ci = "running"  # the head's own pipeline is not there yet: the last one ran an older commit
+        failed: tuple[str, ...] = ()
+        if ci == "failed":
+            jobs = self._request(
+                "GET", f"{self._project(project)}/pipelines/{pipeline['id']}/jobs?scope[]=failed"
+            )
+            failed = tuple(f"{j['name']} — {j['web_url']}" for j in jobs) or (
+                str(pipeline.get("web_url", "")),
+            )
+        return MrStatus(
+            state=state,
+            approved=bool(approvals["approved"]),
+            change_requests=changes,
+            head_sha=sha,
+            ci=ci,  # type: ignore[arg-type]
+            ci_failed=failed,
+        )
 
     def merge_request_comments(self, project: HostProject, number: int) -> list[ReviewComment]:
         notes = self._request("GET", f"{self._project(project)}/merge_requests/{number}/{NOTES}")

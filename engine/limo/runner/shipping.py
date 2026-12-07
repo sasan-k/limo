@@ -4,8 +4,19 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from limo.common.errors import Conflict, ExternalError
-from limo.hosts.ports import LIMO_MARK, HostError, HostProject, MrChanges, RepoHost, ReviewComment, new_since
+from limo.hosts.issue_repo import IssueRepo
+from limo.hosts.ports import (
+    LIMO_MARK,
+    HostError,
+    HostProject,
+    MrChanges,
+    MrStatus,
+    RepoHost,
+    ReviewComment,
+    new_since,
+)
 from limo.hosts.repo import MergeRequestRepo, MrRecord, NewMr
+from limo.hosts.repo_url import parse_repo
 from limo.projects.models import Project
 from limo.projects.reviewers import ReviewerRepo
 from limo.requirements.paths import reports_dir
@@ -58,6 +69,7 @@ def _ask(asked: list[str]) -> str:
 class ShipStores:
     mrs: MergeRequestRepo
     reviewers: ReviewerRepo
+    issues: IssueRepo
 
 
 class ShippingService:
@@ -74,6 +86,7 @@ class ShippingService:
         self._host = host
         self._mrs = stores.mrs
         self._reviewers = stores.reviewers
+        self._issues = stores.issues
         self._board = board
 
     def needs_ship(self, project_id: str, ticket: str) -> bool:
@@ -113,21 +126,32 @@ class ShippingService:
         return HostProject(project.name, repo.git_url, repo.host), repo.default_branch
 
     def ship(self, project: Project, ticket: str, waiting: bool = False) -> None:
-        """Commit and push the ticket's branch and open its MR/PR on the ticket's repo. `waiting`: a
-        depends_on ticket is not done yet, so auto-merge is turned on later (release_auto_merge)."""
+        """Commit the ticket's branch, merge the latest default branch into it when that is clean (a conflict
+        is found by poll and sent to a fix pass), push, and open its MR/PR on the ticket's repo or update it.
+        The description is rewritten on every push; the reviewers are asked once the pipeline is green
+        (poll). `waiting`: a depends_on ticket is not done yet, so auto-merge is turned on later."""
         branch = ticket_branch(ticket)
         title = self._board.titles(Path(project.workspace), project.name).get(ticket, "")
         subject = f"{ticket}: {title}" if title else ticket
+        mr = self._mrs.open_for_ticket(project.id, ticket)
         try:
             workspace = self._worktrees.ensure(project, ticket)
+            left = self._git.has_markers(workspace, self._git.changed_tracked(workspace))
+            if left and mr is not None:  # a conflict fix pass left markers: it runs again
+                where = TicketRef(Path(project.workspace), project.name, ticket)
+                reason = f"Conflict markers left in {', '.join(left)}: Build resolves them"
+                self._board.set_status(where, "planned", reason)
+                return
             # code only: the plan and stage reports stay in Limo's local work/ dir
-            self._git.commit_and_push(workspace, branch, subject, LINKED)
+            self._git.commit_all(workspace, subject, LINKED)
+            self._worktrees.catch_up(project, ticket)
+            self._git.push(workspace, branch)
         except GitError as e:
             raise ExternalError("git_failed", "git command failed") from e
-        mr = self._mrs.open_for_ticket(project.id, ticket)
         if mr is not None:
             self._mrs.set_needs_push(mr.id, False)
-            self._ask_again(project, mr)
+            self._mrs.set_ask_pending(mr.id, "fix")
+            self._describe(project, ticket, mr.number)
             return
         host_project, base = self._host_project(project, ticket)
         try:
@@ -142,50 +166,66 @@ class ShippingService:
         self._mrs.add(NewMr(project.id, ticket, branch), ref)
         if not opened:
             return
-        self._introduce(project, ticket, title, ref.number)
+        mr = self._mrs.open_for_ticket(project.id, ticket)
+        if mr is not None:
+            self._mrs.set_ask_pending(mr.id, "new")
+        self._describe(project, ticket, ref.number)
         if waiting:
-            mr = self._mrs.open_for_ticket(project.id, ticket)
             if mr is not None:
                 self._mrs.set_auto_merge_pending(mr.id, True)
             return
         self._auto_merge(host_project, ticket, ref.number)
 
-    def _introduce(self, project: Project, ticket: str, title: str, number: int) -> None:
-        """A new MR/PR: its description (the ticket, the plan's Design, the files changed, how review works),
-        the repo's reviewers (Settings) added, and a comment asking them to review and approve. A host error
-        only logs: the MR is open either way."""
+    def _closes(self, project: Project, ticket: str) -> str:
+        """`Closes #N` for the ticket's issue (`Closes group/repo#N` when the issue lives in the project's
+        repo and the MR in another one); '' without an issue."""
+        row = self._issues.for_project(project.id).get(ticket)
+        if row is None:
+            return ""
+        repo = self._worktrees.repo(project, ticket)
+        try:
+            home = parse_repo(project.git_url)
+            same = parse_repo(repo.git_url) == home
+        except HostError:
+            home, same = "", repo.git_url == project.git_url
+        return f"Closes #{row.number}" if same or not home else f"Closes {home}#{row.number}"
+
+    def _describe(self, project: Project, ticket: str, number: int) -> None:
+        """Write the MR/PR description (the ticket, the issue it closes, Problem, Solution, files changed,
+        review). A host error only logs: the push stands either way."""
         workspace = Path(project.workspace)
-        text = mr_description(workspace, ticket, title, self._board.board_json(workspace, project.name))
+        issues = {t: r.number for t, r in self._issues.for_project(project.id).items()}
+        board = self._board.board_json(workspace, project.name)
+        text = mr_description(workspace, ticket, board, issues, self._closes(project, ticket))
         host_project, _ = self._host_project(project, ticket)
-        users = self._reviewers.get(project.id, self._worktrees.repo(project, ticket).name)
         try:
             self._host.update_merge_request(host_project, number, MrChanges(description=text))
-            asked = self._host.request_review(host_project, number, users) if users else []
-            self._host.comment_merge_request(host_project, number, f"{LIMO_MARK}\n{_ask(asked)}")
         except HostError as e:
-            log.warning("MR %s of %s: description or review request failed: %s", number, ticket, e)
+            log.warning("MR %s of %s: description not written: %s", number, ticket, e)
 
-    def _ask_again(self, project: Project, mr: MrRecord) -> None:
-        """After a fix pass is pushed: say so on the MR and ask the repo's reviewers (Settings) to review and
-        approve again; only with no reviewers set, the commenters. A host error only logs: the fix is pushed
-        either way."""
+    def _ask(self, project: Project, mr: MrRecord) -> None:
+        """The pipeline is green: ask the repo's reviewers (Settings) to review and approve: a new MR with a
+        plain request; after a fix pass with its answers, and with no reviewers set the commenters. A host
+        error only logs."""
         workspace = Path(project.workspace)
-        review = latest_review(workspace, mr.ticket)
-        authors = REVIEW_AUTHOR.findall(review[1]) if review else []
-        answer = reports_dir(workspace) / f"{mr.ticket}-build-review-{review[0]}.md" if review else None
-        answers = answer.read_text().strip()[:ANSWER_SHOWN] + "\n\n" if answer and answer.is_file() else ""
         repo = self._worktrees.repo(project, mr.ticket)
-        users = self._reviewers.get(project.id, repo.name) or list(dict.fromkeys(authors))
+        users = self._reviewers.get(project.id, repo.name)
+        text = ""
+        if mr.ask_pending == "fix":
+            review = latest_review(workspace, mr.ticket)
+            authors = REVIEW_AUTHOR.findall(review[1]) if review else []
+            answer = reports_dir(workspace) / f"{mr.ticket}-build-review-{review[0]}.md" if review else None
+            answers = (
+                answer.read_text().strip()[:ANSWER_SHOWN] + "\n\n" if answer and answer.is_file() else ""
+            )
+            users = users or list(dict.fromkeys(authors))
+            text = f"Pushed fixes for the review comments.\n\n{answers}"
         host_project, _ = self._host_project(project, mr.ticket)
         try:
             asked = self._host.request_review(host_project, mr.number, users) if users else []
-            self._host.comment_merge_request(
-                host_project,
-                mr.number,
-                f"{LIMO_MARK}\nPushed fixes for the review comments.\n\n{answers}{_ask(asked)}",
-            )
+            self._host.comment_merge_request(host_project, mr.number, f"{LIMO_MARK}\n{text}{_ask(asked)}")
         except HostError as e:
-            log.warning("MR %s of %s: review not requested again: %s", mr.number, mr.ticket, e)
+            log.warning("MR %s of %s: review not requested: %s", mr.number, mr.ticket, e)
 
     def _auto_merge(self, host_project: HostProject, ticket: str, number: int) -> None:
         try:
@@ -202,7 +242,8 @@ class ShippingService:
                 self._mrs.set_auto_merge_pending(mr.id, False)
 
     def poll(self, project: Project) -> PollResult:
-        """Merged MRs → done; new review comments → a Build fix pass (status planned) with them."""
+        """Merged MRs → done; new review comments, a conflict with the default branch or a failed pipeline →
+        a Build fix pass (status planned) with them; a green (or no) pipeline → the reviewers are asked."""
         workspace = Path(project.workspace)
         states, _ = self._board.read(workspace, project.name)
         statuses = {s.id: s.status for s in states}
@@ -223,12 +264,55 @@ class ShippingService:
                 merged.append(mr.ticket)
                 continue
             new = new_since(status.change_requests, mr.last_review_id)
-            if not new:
+            if new:
+                _write_review(workspace, mr.ticket, new)
+                authors = ", ".join(sorted({f"@{c.author}" for c in new if c.author})) or "a reviewer"
+                reason = f"New comments on MR !{mr.number} from {authors}: Build fixes them"
+                self._board.set_status(ref, "planned", reason)
+                self._mrs.set_review(mr.id, new[-1].id, True)
+                changes_requested.append(mr.ticket)
                 continue
-            _write_review(workspace, mr.ticket, new)
-            authors = ", ".join(sorted({f"@{c.author}" for c in new if c.author})) or "a reviewer"
-            reason = f"New comments on MR !{mr.number} from {authors}: Build fixes them"
-            self._board.set_status(ref, "planned", reason)
-            self._mrs.set_review(mr.id, new[-1].id, True)
-            changes_requested.append(mr.ticket)
+            problems, reason = self._problems(project, mr, status)
+            if problems:
+                _write_review(workspace, mr.ticket, [ReviewComment("", p) for p in problems])
+                self._board.set_status(ref, "planned", f"MR !{mr.number}: {reason}: Build fixes it")
+                self._mrs.set_needs_push(mr.id, True)
+                self._mrs.set_checked(mr.id, status.head_sha)
+                changes_requested.append(mr.ticket)
+                continue
+            if status.ci == "running":
+                continue  # the reviewers are asked once it is green
+            if mr.ask_pending:
+                self._ask(project, mr)
+                self._mrs.set_ask_pending(mr.id, "")
+            if status.head_sha != mr.checked_sha:
+                self._mrs.set_checked(mr.id, status.head_sha)
         return PollResult(merged=merged, changes_requested=changes_requested)
+
+    def _problems(self, project: Project, mr: MrRecord, status: MrStatus) -> tuple[list[str], str]:
+        """What keeps the MR from merging that a fix pass can repair: files that conflict with the latest
+        default branch (checked locally, every poll: the default branch moves) and a failed pipeline on the
+        head commit (once per head)."""
+        problems: list[str] = []
+        reasons: list[str] = []
+        base = self._worktrees.repo(project, mr.ticket).default_branch
+        try:
+            files = self._worktrees.conflicts(project, mr.ticket)
+        except GitError as e:
+            log.warning("MR %s of %s: conflicts not checked: %s", mr.number, mr.ticket, e)
+            files = []
+        if files:
+            problems.append(
+                f"Merge conflicts with origin/{base} in: {', '.join(files)}. The fix pass starts with that"
+                " merge in progress (conflict markers in those files): resolve each conflict keeping both"
+                " sides' intent, then run the tests."
+            )
+            reasons.append(f"conflicts with {base} in {len(files)} file(s)")
+        if status.ci == "failed" and status.head_sha != mr.checked_sha:
+            jobs = "; ".join(status.ci_failed) or "see the MR's pipeline"
+            problems.append(
+                f"The pipeline failed on {status.head_sha[:8]}: {jobs}. Reproduce it locally (lint, build,"
+                " tests), fix the cause, then run the tests."
+            )
+            reasons.append("pipeline failed")
+        return problems, " and ".join(reasons)

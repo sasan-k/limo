@@ -26,6 +26,23 @@ class TicketMeta:
     depends_on: tuple[str, ...] = ()
 
 
+def ticket_meta(row: dict[str, object]) -> TicketMeta:
+    """A ticket of the board's JSON (one row of `fx board`) as TicketMeta."""
+
+    def ids(key: str) -> tuple[str, ...]:
+        value = row.get(key)
+        return tuple(str(v) for v in value) if isinstance(value, list) else ()
+
+    return TicketMeta(
+        id=str(row["id"]),
+        title=str(row.get("title") or ""),
+        requirement=str(row.get("requirement") or ""),
+        scope=ids("scope"),
+        scenarios=ids("scenarios"),
+        depends_on=ids("depends_on"),
+    )
+
+
 def scenario_blocks(feature: str) -> dict[str, str]:
     """Each @SC-n scenario of a .feature file (tags, title and steps), keyed by its SC id."""
     chunks: list[list[str]] = []

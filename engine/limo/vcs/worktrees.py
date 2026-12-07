@@ -1,9 +1,12 @@
+import logging
 import shutil
 from pathlib import Path
 
 from limo.projects.models import Project, Repo
 from limo.projects.ticket_repos import ProjectRepos
-from limo.vcs.git import GitOps
+from limo.vcs.git import GitError, GitOps
+
+log = logging.getLogger(__name__)
 
 WORK = "work"
 # Installed dependencies a fresh checkout lacks; linked from the project workspace when it has them.
@@ -102,10 +105,11 @@ class TicketWorkspaces:
             link.symlink_to(shared, target_is_directory=True)
         _take_pending_adrs(shared / PENDING_ADRS / repo.name, path / "context" / "adr")
 
-    def catch_up(self, project: Project, ticket: str) -> bool:
+    def catch_up(self, project: Project, ticket: str, keep_conflicts: bool = False) -> bool:
         """Merge the latest default branch into the ticket's branch when it is behind, no tracked file has
         uncommitted changes (untracked ones, like the dependency links, do not block it) and the merge is
-        clean; else leave it as is. The work/ link hides tracked work/ files,
+        clean; else leave it as is (`keep_conflicts`: a conflicting merge stays in progress, its markers in
+        the files, for a review fix pass to resolve). The work/ link hides tracked work/ files,
         which git would see as deleted, so they are checked out for the merge and the link put back."""
         path = self.path(project, ticket)
         base = self.repo(project, ticket).default_branch
@@ -117,11 +121,35 @@ class TicketWorkspaces:
         try:
             if self._git.has_tracked(path, WORK):
                 self._git.restore(path, WORK)
-            return self._git.merge_clean(path, base)
+            return self._git.merge_clean(path, base, keep_conflicts)
         finally:
             if link.is_dir() and not link.is_symlink():
                 shutil.rmtree(link)
             link.symlink_to(Path(project.workspace) / WORK, target_is_directory=True)
+
+    def refresh_repos(self, project: Project) -> None:
+        """Bring every repo clone of the project up to origin's default branch before a plan reads it (plans
+        read the clones, not a ticket worktree). Fast-forward only, and only on a clean default branch;
+        otherwise (or offline) the clone is read as it is."""
+        for repo in self._repos.all(project):
+            workspace = Path(repo.workspace)
+            try:
+                self._git.fetch(workspace)
+                if self._git.current_branch(workspace) != repo.default_branch:
+                    continue
+                if self._git.changed_tracked(workspace):
+                    log.warning("%s: clone has local changes; not updated before plan", repo.name)
+                elif not self._git.fast_forward(workspace, repo.default_branch):
+                    log.warning("%s: clone has diverged from origin; not updated before plan", repo.name)
+            except GitError as e:
+                log.warning("%s: clone not updated before plan: %s", repo.name, e)
+
+    def conflicts(self, project: Project, ticket: str) -> list[str]:
+        """The files that conflict merging the latest default branch into the ticket's branch."""
+        path = self.path(project, ticket)
+        if not path.is_dir():
+            return []
+        return self._git.conflicts(path, self.repo(project, ticket).default_branch)
 
     def freshness(self, project: Project, ticket: str) -> str | None:
         """One line on how the ticket's branch stands against the default branch; None without a worktree."""

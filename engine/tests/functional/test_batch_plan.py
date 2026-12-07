@@ -2,6 +2,7 @@
 none, in a view of the repos on their default branch, writing only work/; planned tickets build once their
 dependencies are done."""
 
+import subprocess
 import threading
 from pathlib import Path
 
@@ -99,3 +100,20 @@ def test_the_board_shows_the_batch_plan_while_it_waits_or_runs(
     gate.set()
     wait_run(client, run["id"])
     assert client.get("/api/projects/shop/board").json()["batch"] is None
+
+
+def test_plan_reads_the_latest_default_branch(
+    client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
+) -> None:
+    """A ticket merged since the clone was made: the plan sees its code."""
+    _fresh_cart(client, settings, tmp_path)
+    clone = tmp_path / "other"
+    subprocess.run(["git", "clone", "-q", str(tmp_path / "shop.git"), str(clone)], check=True)
+    (clone / "src" / "merged.py").write_text("NEW = 1\n")
+    git = ["git", "-C", str(clone), "-c", "user.name=x", "-c", "user.email=x@x"]
+    subprocess.run([*git, "add", "."], check=True)
+    subprocess.run([*git, "commit", "-qm", "another ticket merged"], check=True)
+    subprocess.run([*git, "push", "-q", "origin", "main"], check=True)
+    llm.script = [final()]
+    wait_run(client, client.post(PLAN).json()["id"])
+    assert (settings.workspaces_dir / "shop" / "src" / "merged.py").read_text() == "NEW = 1\n"

@@ -58,11 +58,17 @@ class RepoPermissions:
     can_push: bool
 
 
+CiState = Literal["none", "running", "success", "failed"]
+
+
 @dataclass(frozen=True)
 class MrStatus:
     state: Literal["open", "merged", "closed"]
     approved: bool
     change_requests: list[ReviewComment]
+    head_sha: str = ""  # the branch's newest commit on the host
+    ci: CiState = "none"  # the head commit's pipeline / checks; "none" when it has none
+    ci_failed: tuple[str, ...] = ()  # the failed jobs / checks: "name — url"
 
 
 class RepoHost(Protocol):

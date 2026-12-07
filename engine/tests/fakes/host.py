@@ -39,6 +39,15 @@ class FakeMr:
     description: str = ""
     labels: list[str] = field(default_factory=list)
     assignee: str | None = None
+    ci: str = "none"  # the head commit's pipeline: none, running, success, failed
+    ci_failed: tuple[str, ...] = ()
+
+
+def _head(git_url: str, branch: str) -> str:
+    out = subprocess.run(
+        ["git", "ls-remote", git_url, f"refs/heads/{branch}"], capture_output=True, text=True
+    )
+    return out.stdout.split()[0] if out.stdout.strip() else ""
 
 
 class FakeHost:
@@ -85,7 +94,14 @@ class FakeHost:
         self._check("merge_request_status")
         self.calls.append(("merge_request_status", number))
         mr = self.mrs[number]
-        return MrStatus(state=mr.state, approved=mr.approved, change_requests=list(mr.comments))
+        return MrStatus(
+            state=mr.state,
+            approved=mr.approved,
+            change_requests=list(mr.comments),
+            head_sha=_head(mr.git_url, mr.branch),
+            ci=mr.ci,  # type: ignore[arg-type]
+            ci_failed=mr.ci_failed,
+        )
 
     def merge_request_comments(self, project: HostProject, number: int) -> list[ReviewComment]:
         self._check("merge_request_comments")

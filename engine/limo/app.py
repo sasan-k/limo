@@ -212,7 +212,11 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     views = PlanViews(settings.views_dir, settings.tickets_dir, project_repos)
     reviewers = ReviewerRepo(settings.db_path)
     shipping = ShippingService(
-        git, host, ShipStores(MergeRequestRepo(settings.db_path), reviewers), board, worktrees
+        git,
+        host,
+        ShipStores(MergeRequestRepo(settings.db_path), reviewers, IssueRepo(settings.db_path)),
+        board,
+        worktrees,
     )
     incident_repo = IncidentRepo(settings.db_path)
     artifact_branches = ArtifactBranchRepo(settings.db_path)

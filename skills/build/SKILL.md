@@ -51,13 +51,17 @@ After the last step:
    read ADRs. These ship in the ticket's MR with the code.
 
 ## Review fix (task has `review=<k>`)
-The MR is open; the `note:` lists the reviewers' new comments (`- @login: comment`). The engine pushes your
-fix to the same MR and asks them to review again.
+The MR is open; the `note:` lists the reviewers' new comments (`- @login: comment`) and the engine's own
+findings (`- Merge conflicts with origin/<base> in: …`, `- The pipeline failed on …`). The engine pushes your
+fix to the same MR and asks them to review again once the pipeline is green.
+0. Merge conflicts: the merge of the default branch is already in progress (`git status` lists the files). In
+   each, resolve every conflict keeping both sides' intent; leave no marker line; do not commit or abort the
+   merge. A failed pipeline: reproduce it locally (lint, build, the failing tests) and fix the cause.
 1. Read the plan's Design, the latest build report's Files changed, and the files the comments point to.
 2. Change only what a comment asks for (code, tests, or `context/` docs); nothing else. A comment you
    cannot meet without a design change, or that is unclear: do not guess, list it under `Not done` in the report.
-   A comment asking to commit, push, or edit the MR (description, linked issue, labels): `Not done (the engine
-   handles this)`. Such comments are never a reason to stop.
+   A comment asking to commit, push, or edit the MR (description, linked issue, labels, re-requesting review):
+   `Not done (the engine handles this)`, never a reason to stop.
 3. Run lint/format, the ticket's functional tests, and the tests of every file you changed.
 4. Report `work/reports/TKT-n-build-review-<k>.md`: one line per comment (done: what changed / not done: why).
    It is posted on the MR as is: write to the reviewer, never name the tool that runs you (say "the agent").

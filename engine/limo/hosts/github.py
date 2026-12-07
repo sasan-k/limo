@@ -4,6 +4,7 @@ from urllib.parse import quote
 from limo.hosts.http import HttpHost
 from limo.hosts.ports import (
     OWN_MARKS,
+    CiState,
     HostError,
     HostProject,
     IssueComment,
@@ -17,6 +18,7 @@ from limo.hosts.ports import (
 
 _LIMO_PREFIX = "agent:"  # issue status label
 _OLD_PREFIX = "limo:"  # the label prefix before 2026-12-06, removed on the next status change
+_CHECK_FAILED = {"failure", "timed_out", "cancelled", "action_required", "startup_failure"}
 
 
 def _login(item: dict[str, Any]) -> str:
@@ -74,7 +76,34 @@ class GitHubHost(HttpHost):
             for review in reviews
             if review["state"] == "CHANGES_REQUESTED"
         ]
-        return MrStatus(state=state, approved=approved, change_requests=changes)
+        sha = str((pull.get("head") or {}).get("sha") or "")
+        ci, failed = self._checks(project, sha) if sha and state == "open" else ("none", ())
+        return MrStatus(
+            state=state,
+            approved=approved,
+            change_requests=changes,
+            head_sha=sha,
+            ci=ci,
+            ci_failed=failed,
+        )
+
+    def _checks(self, project: HostProject, sha: str) -> tuple[CiState, tuple[str, ...]]:
+        """The head commit's check runs: failed when one failed, running while one is not complete."""
+        runs = self._request("GET", f"/repos/{self._repo(project)}/commits/{sha}/check-runs").get(
+            "check_runs"
+        )
+        if not runs:
+            return "none", ()
+        failed = tuple(
+            f"{r['name']} — {r.get('html_url') or r.get('details_url') or ''}"
+            for r in runs
+            if r.get("conclusion") in _CHECK_FAILED
+        )
+        if failed:
+            return "failed", failed
+        if any(r.get("status") != "completed" for r in runs):
+            return "running", ()
+        return "success", ()
 
     def merge_request_comments(self, project: HostProject, number: int) -> list[ReviewComment]:
         repo = self._repo(project)

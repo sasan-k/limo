@@ -26,6 +26,8 @@ class MrRecord:
     last_review_id: str
     needs_push: bool
     auto_merge_pending: bool = False
+    ask_pending: str = ""  # '' | 'new' | 'fix': the review ask waits for a green pipeline
+    checked_sha: str = ""  # the head commit whose CI result was already acted on
 
 
 def _record(row: sqlite3.Row) -> MrRecord:
@@ -64,7 +66,8 @@ class MergeRequestRepo:
         try:
             rows = conn.execute(
                 "SELECT id, project_id, ticket, number, url, branch, state,"
-                " last_review_id, needs_push, auto_merge_pending FROM merge_requests"
+                " last_review_id, needs_push, auto_merge_pending, ask_pending, checked_sha"
+                " FROM merge_requests"
                 " WHERE project_id = ? AND state = 'open' ORDER BY id",
                 (project_id,),
             ).fetchall()
@@ -78,7 +81,8 @@ class MergeRequestRepo:
         try:
             rows = conn.execute(
                 "SELECT id, project_id, ticket, number, url, branch, state,"
-                " last_review_id, needs_push, auto_merge_pending FROM merge_requests"
+                " last_review_id, needs_push, auto_merge_pending, ask_pending, checked_sha"
+                " FROM merge_requests"
                 " WHERE project_id = ? ORDER BY id",
                 (project_id,),
             ).fetchall()
@@ -123,6 +127,22 @@ class MergeRequestRepo:
         conn = connect(self._db_path)
         try:
             conn.execute("UPDATE merge_requests SET auto_merge_pending = ? WHERE id = ?", (int(value), mr_id))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def set_ask_pending(self, mr_id: int, value: str) -> None:
+        conn = connect(self._db_path)
+        try:
+            conn.execute("UPDATE merge_requests SET ask_pending = ? WHERE id = ?", (value, mr_id))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def set_checked(self, mr_id: int, sha: str) -> None:
+        conn = connect(self._db_path)
+        try:
+            conn.execute("UPDATE merge_requests SET checked_sha = ? WHERE id = ?", (sha, mr_id))
             conn.commit()
         finally:
             conn.close()

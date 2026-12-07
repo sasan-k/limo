@@ -68,4 +68,9 @@ stopped on its own mistake (a failing test it wrote, a typo, a missed file the p
 - The bundle has a `review loop:` line → the ticket is built and its MR is open. A failed or stopped fix pass
   (`args review=<k>`) is a Build problem: `retry` `build` (it runs the fix pass again) or `escalate`; never
   `replan`, `edit-ticket` or `retry` `plan` (the reviewers asked for code changes, not a new plan).
+- The engine, not the fix pass, owns the MR: it commits and pushes, rewrites the description (Problem, Solution,
+  `Closes #N`) on every push, merges the default branch, sends conflicts and failed pipelines to a fix pass, and
+  asks the reviewers once the pipeline is green. A fix pass stuck only on such an item (MR description, linked
+  issue, commit/push, waiting for CI, re-requesting review) is `retry` `build`, never an escalation: the retry
+  finishes the pass and the push does the rest.
 - Keep the report under 30 lines; quote ≤ 5 lines per evidence item.

@@ -8,7 +8,7 @@ from limo.common.errors import ExternalError
 from limo.hosts.issue_repo import IssueRepo, IssueRow
 from limo.hosts.ports import HostError, HostProject, RepoHost
 from limo.projects.models import Project
-from limo.requirements.ticket_doc import TicketMeta, ticket_body
+from limo.requirements.ticket_doc import TicketMeta, ticket_body, ticket_meta
 from limo.runner.tickets import TicketBoard, TicketState
 
 FINISHED = ("done", "abandoned")
@@ -33,17 +33,7 @@ class IssueService:
 
     def _metas(self, workspace: Path, project: str) -> dict[str, TicketMeta]:
         rows = json.loads(self._board.board_json(workspace, project))
-        return {
-            r["id"]: TicketMeta(
-                id=r["id"],
-                title=r["title"],
-                requirement=r["requirement"],
-                scope=tuple(r.get("scope") or ()),
-                scenarios=tuple(r.get("scenarios") or ()),
-                depends_on=tuple(r.get("depends_on") or ()),
-            )
-            for r in rows
-        }
+        return {r["id"]: ticket_meta(r) for r in rows}
 
     def sync(self, project: Project, states: list[TicketState]) -> IssueSync:
         """Each open ticket gets an issue: title, a description built from its spec files (rewritten when they

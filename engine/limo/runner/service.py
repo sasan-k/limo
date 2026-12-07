@@ -188,7 +188,8 @@ class RunnerService:
             self._prepare_view(project, ticket)
         else:
             fresh = data.agent == "build" and data.args is None and full_rebuild(project, ticket)
-            self._start_branch(project, ticket, fresh=fresh)
+            review_fix = data.agent == "build" and (data.args or "").startswith("review=")
+            self._start_branch(project, ticket, fresh=fresh, keep_conflicts=review_fix)
         return StepResult(run=self._runs.start(project.name, data), reason="started")
 
     def plan_batch(self, project_name: str) -> Run:
@@ -212,14 +213,17 @@ class RunnerService:
             if not tickets:
                 raise Conflict("nothing_to_plan", "no ticket without a plan in the planning column")
             try:
+                self._worktrees.refresh_repos(project)  # plans read the clones: latest default branch
                 self._views.prepare(project, BATCH)
             except OSError as e:
                 raise ExternalError("view_failed", f"could not prepare the plan view: {e}") from e
             return self._runs.start(project.name, RunIn(agent="plan", args=BATCH, note=" ".join(tickets)))
 
     def _prepare_view(self, project: Project, ticket: str) -> None:
-        """The plan view; a ticket that already has a worktree catches up with its repo's default branch."""
+        """The plan view over every repo, each clone first brought up to its default branch; a ticket that
+        already has a worktree catches up with its repo's default branch."""
         try:
+            self._worktrees.refresh_repos(project)
             if self._worktrees.path(project, ticket).is_dir():
                 self._worktrees.catch_up(project, ticket)
             self._views.prepare(project, ticket)
@@ -413,15 +417,18 @@ class RunnerService:
             except GitError as e:
                 raise ExternalError("git_failed", "git command failed") from e
 
-    def _start_branch(self, project: Project, ticket: str, fresh: bool = False) -> None:
+    def _start_branch(
+        self, project: Project, ticket: str, fresh: bool = False, keep_conflicts: bool = False
+    ) -> None:
         """The ticket's own worktree (created on its first stage); `fresh` drops uncommitted code first.
         Every stage starts on the latest default branch when it merges cleanly: a re-plan or build on an old
-        branch reads stale code and conflicts at merge."""
+        branch reads stale code and conflicts at merge. A review fix pass (`keep_conflicts`) starts with a
+        conflicting merge in progress, its markers in the files, for the agent to resolve."""
         try:
             self._worktrees.ensure(project, ticket)
             if fresh:
                 self._worktrees.reset(project, ticket)
-            self._worktrees.catch_up(project, ticket)
+            self._worktrees.catch_up(project, ticket, keep_conflicts)
         except GitError as e:
             raise ExternalError("git_failed", "git command failed") from e
 

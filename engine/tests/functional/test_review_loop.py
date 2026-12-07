@@ -79,6 +79,7 @@ def test_review_comments_go_to_a_build_fix_pass_and_the_reviewers_are_asked_agai
     wait_run(client, run["id"])
     assert client.post(STEP).json()["reason"] == "shipped"
     assert get_status(settings, "shop", "TKT-1") == "review"
+    assert client.post(POLL).json()["changes_requested"] == []  # no pipeline: the reviewers are asked now
     assert host.mrs[1].reviewers == ["proxima"]  # the reviewer set in Settings, not the other commenter
     reply = host.mrs[1].notes[-1].body
     assert reply.startswith(LIMO_MARK)
@@ -138,7 +139,9 @@ def test_a_new_mr_says_what_it_changes_and_asks_the_reviewers(
     assert client.post(STEP).json()["reason"] == "shipped"
     mr = host.mrs[1]
     assert mr.description.startswith("**TKT-1: Cart shows a total**")
-    assert "Requirement: RQ-1" in mr.description
+    assert "## Problem" in mr.description
+    assert mr.reviewers == []  # asked once the pipeline is green (none here), on the next poll
+    client.post(POLL)
     assert "`src/cart.py` (edited)" in mr.description
     assert "## Review" in mr.description
     assert mr.reviewers == ["proxima"]
@@ -158,6 +161,7 @@ def test_feedback_typed_in_limo_goes_to_a_build_fix_pass_on_the_same_mr(
     assert "Use Decimal for money" in run["note"]
     wait_run(client, run["id"])
     assert client.post(STEP).json()["reason"] == "shipped"
+    client.post(POLL)
     assert host.mrs[1].notes[-1].body.startswith(LIMO_MARK + "\nPushed fixes")
     again = client.post("/api/projects/shop/tickets/TKT-3/review", json={"text": "x"})
     assert (again.status_code, again.json()["error"]["code"]) == (409, "no_open_mr")
@@ -184,5 +188,6 @@ def test_with_no_reviewers_set_the_commenters_are_asked_again(
     llm.script = [*_built()]
     wait_run(client, client.post(STEP).json()["run"]["id"])
     assert client.post(STEP).json()["reason"] == "shipped"
+    client.post(POLL)
     assert host.mrs[1].reviewers == ["ann"]
     assert host.mrs[1].notes[-1].body.endswith("\n@ann please review and approve.")

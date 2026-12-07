@@ -136,6 +136,17 @@ class GitOps:
     ) -> None:
         """Commit everything but `keep_out` paths (shared links) and push. `include` (repo path → file) adds
         files from behind those links, e.g. a ticket's plan and reports from the shared work/ dir."""
+        self.commit_all(workspace, message, keep_out, include)
+        self.push(workspace, branch)
+
+    def commit_all(
+        self,
+        workspace: Path,
+        message: str,
+        keep_out: tuple[str, ...] = ("work",),
+        include: Mapping[str, Path] | None = None,
+    ) -> None:
+        """Commit everything but `keep_out` paths (a merge in progress is concluded by it)."""
         added = self._git(workspace, "add", "-A")
         if added.code != 0:
             raise GitError(added.stderr)
@@ -146,6 +157,8 @@ class GitOps:
             committed = self._git(workspace, *self._identity(workspace), "commit", "-m", message)
             if committed.code != 0:
                 raise GitError(committed.stderr or committed.stdout)
+
+    def push(self, workspace: Path, branch: str) -> None:
         pushed = self._git(workspace, "push", "-u", "origin", branch)
         if pushed.code != 0:
             raise GitError(pushed.stderr)
@@ -326,13 +339,40 @@ class GitOps:
         if restored.code != 0:
             raise GitError(restored.stderr)
 
-    def merge_clean(self, workspace: Path, base: str) -> bool:
-        """Merge origin's `base`; on a conflict abort it and return False."""
+    def merge_clean(self, workspace: Path, base: str, keep_conflicts: bool = False) -> bool:
+        """Merge origin's `base`; on a conflict abort it and return False (`keep_conflicts`: leave the merge
+        in progress, conflict markers in the files, for a fix pass to resolve)."""
         merged = self._git(workspace, *self._identity(workspace), "merge", "--no-edit", f"origin/{base}")
         if merged.code != 0:
-            self._git(workspace, "merge", "--abort")
+            if not keep_conflicts or not self.unmerged(workspace):
+                self._git(workspace, "merge", "--abort")
             return False
         return True
+
+    def unmerged(self, workspace: Path) -> list[str]:
+        """Files of a merge in progress that still have conflicts git has not seen resolved."""
+        result = self._git(workspace, "diff", "--name-only", "--diff-filter=U")
+        return result.stdout.split() if result.code == 0 else []
+
+    def conflicts(self, workspace: Path, base: str) -> list[str]:
+        """The files that would conflict merging origin's `base` (fetched now) into HEAD; the worktree is not
+        touched (git merge-tree)."""
+        self.fetch(workspace)
+        if not self._has_ref(workspace, f"origin/{base}"):
+            return []
+        result = self._git(
+            workspace, "merge-tree", "--write-tree", "--name-only", "--no-messages", "HEAD", f"origin/{base}"
+        )
+        if result.code != 1:  # 0: clean; >1: could not tell
+            return []
+        return [line for line in result.stdout.splitlines()[1:] if line.strip()]
+
+    def has_markers(self, workspace: Path, files: list[str]) -> list[str]:
+        """Those of `files` that still hold a conflict marker line."""
+        found = (
+            self._git(workspace, "grep", "-l", "-E", "^(<<<<<<<|>>>>>>>) ", "--", *files) if files else None
+        )
+        return found.stdout.split() if found is not None and found.code == 0 else []
 
     def ahead(self, workspace: Path, branch: str) -> int:
         """Local commits on `branch` not yet on origin."""
