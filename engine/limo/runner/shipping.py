@@ -167,11 +167,12 @@ class ShippingService:
         except HostError as e:
             raise ExternalError("host_error", "repo host call failed") from e
         self._mrs.add(NewMr(project.id, ticket, branch), ref)
-        self._claim(project, ticket, ref.number)
         mr = self._mrs.open_for_ticket(project.id, ticket)
         if mr is not None:  # also for an MR an earlier, failed ship opened: its reviewers were never asked
             self._mrs.set_ask_pending(mr.id, "new")
         self._describe(project, ticket, ref.number)
+        if mr is not None:
+            self._apply_rules(project, mr)
         self._ask_now(project, ticket)
         if not opened:
             return
@@ -239,17 +240,21 @@ class ShippingService:
         repo = self._worktrees.repo(project, ticket).name
         return mr_title(Path(project.workspace), ticket, title, repo)
 
-    def _claim(self, project: Project, ticket: str, number: int) -> None:
-        """A new MR/PR: assigned to the signed-in user (whoever runs Limo) and given the repo's labels
-        (Settings). Once only, so a later hand-over or label change on the host stays. A host error only
-        logs."""
-        host_project, _ = self._host_project(project, ticket)
-        repo = self._worktrees.repo(project, ticket).name
+    def _apply_rules(self, project: Project, mr: MrRecord) -> None:
+        """The repo's MR rules, once per MR/PR (a new one, or one opened before the rules on its next check):
+        the title `type(scope): title`, assigned to the signed-in user (whoever runs Limo) and the repo's
+        labels (Settings). Once only, so a later hand-over or label change on the host stays; the title is
+        also rewritten on every push. A host error only logs, and it is tried again on the next check."""
+        host_project, _ = self._host_project(project, mr.ticket)
+        repo = self._worktrees.repo(project, mr.ticket).name
         labels = tuple(self._labels.get(project.id, repo)) if self._labels is not None else ()
+        changes = MrChanges(title=self._title(project, mr.ticket), labels=labels, assignee="me")
         try:
-            self._host.update_merge_request(host_project, number, MrChanges(labels=labels, assignee="me"))
+            self._host.update_merge_request(host_project, mr.number, changes)
         except HostError as e:
-            log.warning("MR %s of %s: assignee or labels not set: %s", number, ticket, e)
+            log.warning("MR %s of %s: rules not applied: %s", mr.number, mr.ticket, e)
+            return
+        self._mrs.set_ruled(mr.id)
 
     def _describe(self, project: Project, ticket: str, number: int) -> None:
         """Write the MR/PR title (`type(scope): title`) and description (the ticket, the issue it closes,
@@ -333,6 +338,8 @@ class ShippingService:
                 continue
             if status.state != "merged" and statuses.get(mr.ticket) in FINISHED:
                 continue
+            if status.state == "open" and not mr.ruled:
+                self._apply_rules(project, mr)
             outcome = self._check(project, mr, status, statuses.get(mr.ticket))
             if outcome == "merged":
                 result.merged.append(mr.ticket)

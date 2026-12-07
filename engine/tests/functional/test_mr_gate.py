@@ -2,6 +2,7 @@
 reviewers are asked as soon as it is pushed (pipeline or not), and a failed pipeline or a conflict with the
 default branch goes to a Build fix pass, which starts with that merge in progress."""
 
+import sqlite3
 import subprocess
 from pathlib import Path
 
@@ -301,3 +302,22 @@ def test_labels_must_be_one_line_without_commas(client: TestClient, tmp_path: Pa
     assert client.get("/api/projects/shop/repos/shop/labels").json() == {"labels": []}
     for bad in ("a,b", "a\nb", "x" * 101):
         assert client.put("/api/projects/shop/repos/shop/labels", json={"labels": [bad]}).status_code == 422
+
+
+@NO_VERIFY
+def test_an_mr_opened_before_the_rules_gets_them_on_its_next_check_once(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    _ship(client, llm, settings, tmp_path)
+    mr = host.mrs[1]
+    mr.title, mr.assignee, mr.labels = "TKT-1: Cart shows a total", None, []  # as opened before the rules
+    conn = sqlite3.connect(settings.db_path)
+    conn.execute("UPDATE merge_requests SET ruled = 0")
+    conn.commit()
+    conn.close()
+    assert client.put("/api/projects/shop/repos/shop/labels", json={"labels": ["limo"]}).is_success
+    client.post(POLL)
+    assert (mr.title, mr.assignee, mr.labels) == ("feat(shop): Cart shows a total", "dev", ["limo"])
+    mr.assignee = "ann"  # handed over on the host
+    client.post(POLL)
+    assert mr.assignee == "ann"  # applied once only
