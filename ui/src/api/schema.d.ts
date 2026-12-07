@@ -649,6 +649,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{name}/issues/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sync Issues
+         * @description Sync issues: create or rewrite every ticket's issue now; starts no run.
+         */
+        post: operations["sync_issues_api_projects__name__issues_sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runner": {
         parameters: {
             query?: never;
@@ -1697,6 +1717,16 @@ export interface components {
             run_id: string | null;
             /** Human Input */
             human_input: boolean;
+        };
+        /**
+         * IssueSync
+         * @description What one issue sync wrote on the repo host.
+         */
+        IssueSync: {
+            /** Created */
+            created: number;
+            /** Updated */
+            updated: number;
         };
         /** LastRun */
         LastRun: {
@@ -3757,6 +3787,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PollResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sync_issues_api_projects__name__issues_sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssueSync"];
                 };
             };
             /** @description Validation Error */

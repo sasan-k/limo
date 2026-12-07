@@ -9,6 +9,7 @@ import { ErrorNote, Loading } from "@/components/Notice";
 import { PageHeader } from "@/components/PageHeader";
 import { PlanButton } from "@/components/PlanButton";
 import { ProjectGate } from "@/components/ProjectGate";
+import { SyncIssuesButton } from "@/components/SyncIssuesButton";
 import { TicketCard, type Activity } from "@/components/TicketCard";
 import { TicketView } from "@/components/TicketView";
 import { useBoardFilter } from "@/lib/boardFilter";
@@ -221,12 +222,15 @@ function BoardBody({ project }: { project: string }) {
   const { filter, setFilter, clear } = useBoardFilter(project);
   const board = useBoard(project, filter);
   const bar = (
-    <BoardFilterBar
-      requirements={board.data?.requirements ?? []}
-      filter={filter}
-      onChange={setFilter}
-      onClear={clear}
-    />
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <BoardFilterBar
+        requirements={board.data?.requirements ?? []}
+        filter={filter}
+        onChange={setFilter}
+        onClear={clear}
+      />
+      <SyncIssuesButton project={project} />
+    </div>
   );
   if (board.isPending) return <Loading label="Loading board" />;
   if (board.isError)

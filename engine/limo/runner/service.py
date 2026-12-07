@@ -13,7 +13,7 @@ from limo.approvals.service import ApprovalService
 from limo.artifacts.service import ArtifactReviews
 from limo.common.errors import Conflict, ExternalError, NotFound, Unprocessable
 from limo.hosts.issue_repo import IssueRepo
-from limo.hosts.issues import IssueService
+from limo.hosts.issues import IssueService, IssueSync
 from limo.inbox.models import InboxItem
 from limo.inbox.service import InboxService
 from limo.incidents.models import Incident
@@ -336,6 +336,16 @@ class RunnerService:
         done = {s.id for s in states if s.status == "done"}
         self._shipping.release_auto_merge(project, {s.id for s in states if set(s.depends_on) <= done})
         return result
+
+    def sync_issues(self, project_name: str) -> IssueSync:
+        """Sync issues: create or rewrite the project's issues (title, spec description, status label) now,
+        without stepping the board: starts no run."""
+        with self._lock:
+            project = self._projects.get_by_name(project_name)
+            if project is None:
+                raise NotFound("project_not_found", f"project {project_name} not found")
+            states, _ = self._board.read(Path(project.workspace), project.name)
+            return self._issues.sync(project, states)
 
     def incidents(self, project_name: str) -> list[Incident]:
         project = self._projects.get_by_name(project_name)

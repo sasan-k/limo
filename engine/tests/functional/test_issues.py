@@ -6,6 +6,7 @@ from httpx import Response
 from limo.config import Settings
 from tests.builders import add_cart_project, set_status, wait_run, write_workspace_file
 from tests.fakes.host import FakeHost
+from tests.fakes.llm import FakeLlm
 
 POSTS_MAP = """requirement: RQ-2
 tickets:
@@ -212,3 +213,24 @@ def test_ticket_details_show_the_spec(client: TestClient, settings: Settings, tm
     assert "- **NFR-1** (performance) Tax is quick — target: p95 < 50ms" in spec
     assert "- **Q-1** Which tax rate? → 20%" in spec
     assert "**Q-2**" not in spec
+
+
+def test_sync_issues_rewrites_issues_without_starting_a_run(
+    client: TestClient, host: FakeHost, llm: FakeLlm, settings: Settings, tmp_path: Any
+) -> None:
+    """Sync issues creates the issues, then rewrites only a changed description, and starts no run."""
+    add_cart_project(client, tmp_path)
+    r = client.post("/api/projects/shop/issues/sync")
+    assert r.status_code == 200
+    assert r.json() == {"created": 3, "updated": 0}
+    assert llm.requests == []
+    number, _ = _issue_by_title(host, "TKT-2: Cart total includes tax")
+    write_workspace_file(settings, "shop", "work/plans/TKT-2.md", "# TKT-2\n\n## Steps\n- add tax\n")
+    assert client.post("/api/projects/shop/issues/sync").json() == {"created": 0, "updated": 1}
+    assert "- add tax" in host.issues[number].body
+    assert client.post("/api/projects/shop/issues/sync").json() == {"created": 0, "updated": 0}
+    assert llm.requests == []
+
+
+def test_sync_issues_unknown_project(client: TestClient) -> None:
+    assert client.post("/api/projects/nope/issues/sync").status_code == 404

@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from limo.agents.models import Run
+from limo.hosts.issues import IssueSync
 from limo.runner.models import PollResult, ReviewIn, StepResult
 from limo.runner.service import RunnerService
 
@@ -25,5 +26,10 @@ def runner_router(service: RunnerService) -> APIRouter:
     @router.post("/api/projects/{name}/poll", response_model=PollResult)
     def poll(name: str) -> PollResult:
         return service.poll(name)
+
+    @router.post("/api/projects/{name}/issues/sync", response_model=IssueSync)
+    def sync_issues(name: str) -> IssueSync:
+        """Sync issues: create or rewrite every ticket's issue now; starts no run."""
+        return service.sync_issues(name)
 
     return router

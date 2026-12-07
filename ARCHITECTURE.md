@@ -167,6 +167,7 @@ flowchart LR
     RT -->|backend api: Anthropic SDK| API[Claude API]
     RUN --> LOG
     RUN --> RH
+    UI -->|Sync issues: issue sync only, no run| RUN
     UI -->|settings: repo actions| ADM
     ADM -->|fetch · ff · checkout · rm| WS
     ADM -->|RepoAccess: token may push?| RH
