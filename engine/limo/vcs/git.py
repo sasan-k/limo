@@ -151,14 +151,16 @@ class GitOps:
         keep_out: tuple[str, ...] = ("work",),
         include: Mapping[str, Path] | None = None,
     ) -> None:
-        """Commit everything but `keep_out` paths (a merge in progress is concluded by it)."""
+        """Commit everything but `keep_out` paths. A merge in progress is concluded by it even when its
+        result changes nothing (conflicts resolved to the branch's side): left open, it would block every
+        later merge, and the push would be rejected for lacking origin's commits."""
         added = self._git(workspace, "add", "-A")
         if added.code != 0:
             raise GitError(added.stderr)
         self._git(workspace, "reset", "-q", "--", *keep_out)
         for rel, source in (include or {}).items():
             self._stage(workspace, rel, source)
-        if self._git(workspace, "diff", "--cached", "--quiet").code != 0:
+        if self.merging(workspace) or self._git(workspace, "diff", "--cached", "--quiet").code != 0:
             committed = self._git(workspace, *self._identity(workspace), "commit", "-m", message)
             if committed.code != 0:
                 raise GitError(committed.stderr or committed.stdout)

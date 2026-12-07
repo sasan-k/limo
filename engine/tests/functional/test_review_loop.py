@@ -241,18 +241,18 @@ def test_feedback_closes_the_tickets_escalation(
     assert not [i for i in client.get("/api/inbox").json() if i["ticket"] == "TKT-1"]
 
 
-def _push_to_mr_branch(tmp_path: Path, files: dict[str, str]) -> None:
+def _push_to_mr_branch(tmp_path: Path, files: dict[str, str], branch: str = "limo/TKT-1") -> None:
     """Someone else commits to the ticket's MR branch on the host (a reviewer's suggestion, a host rebase)."""
-    other = tmp_path / "reviewer-clone"
+    other = tmp_path / f"reviewer-clone-{branch.replace('/', '-')}"
     if not other.exists():
         subprocess.run(
-            ["git", "clone", "-q", "-b", "limo/TKT-1", str(tmp_path / "shop.git"), str(other)], check=True
+            ["git", "clone", "-q", "-b", branch, str(tmp_path / "shop.git"), str(other)], check=True
         )
     for rel, text in files.items():
         (other / rel).write_text(text)
     git = ["git", "-c", "user.name=ann", "-c", "user.email=ann@example.com"]
     subprocess.run([*git, "commit", "-qam", "suggestion"], cwd=other, check=True)
-    subprocess.run(["git", "push", "-q", "origin", "limo/TKT-1"], cwd=other, check=True)
+    subprocess.run(["git", "push", "-q", "origin", branch], cwd=other, check=True)
 
 
 def _remote_file(tmp_path: Path, rel: str) -> str:
@@ -315,6 +315,33 @@ def test_mr_branch_commits_are_merged_in_a_clone_that_fetches_only_its_default_b
     ]
     r = client.post("/api/projects/shop/tickets/TKT-1/review", json={"text": "return 1"})
     wait_run(client, r.json()["run"]["id"])
+    assert client.post(STEP).json()["reason"] == "shipped"
+    assert _remote_file(tmp_path, "CLAUDE.md") == "house rules, edited by a reviewer\n"
+    assert "return 1" in _remote_file(tmp_path, "src/cart.py")
+
+
+@NO_VERIFY
+def test_a_merge_left_open_with_nothing_to_change_is_concluded_before_the_push(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    """A conflict resolved to the branch's side leaves MERGE_HEAD with no staged change: it must still be
+    committed, or every later merge is skipped and the push is rejected (non-fast-forward)."""
+    _build_and_ship(client, llm, settings, tmp_path)
+    llm.script = [
+        tool_use("write_file", {"path": "src/cart.py", "content": "def total() -> int:\n    return 1\n"}),
+        *_built(),
+    ]
+    r = client.post("/api/projects/shop/tickets/TKT-1/review", json={"text": "return 1"})
+    wait_run(client, r.json()["run"]["id"])
+    tree = settings.tickets_dir / "shop" / "TKT-1"
+    git = ["git", "-c", "user.name=ann", "-c", "user.email=ann@example.com"]
+    subprocess.run([*git, "commit", "-qam", "fix"], cwd=tree, check=True)
+    _push_to_mr_branch(tmp_path, {"src/cart.py": "def total() -> int:\n    return 2\n"}, "main")
+    subprocess.run(["git", "fetch", "-q", "origin"], cwd=tree, check=True)
+    subprocess.run([*git, "merge", "origin/main"], cwd=tree, capture_output=True)
+    subprocess.run(["git", "checkout", "--ours", "src/cart.py"], cwd=tree, check=True)
+    subprocess.run(["git", "add", "src/cart.py"], cwd=tree, check=True)  # resolved as HEAD, still merging
+    _push_to_mr_branch(tmp_path, {"CLAUDE.md": "house rules, edited by a reviewer\n"})
     assert client.post(STEP).json()["reason"] == "shipped"
     assert _remote_file(tmp_path, "CLAUDE.md") == "house rules, edited by a reviewer\n"
     assert "return 1" in _remote_file(tmp_path, "src/cart.py")
