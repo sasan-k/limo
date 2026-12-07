@@ -19,6 +19,7 @@ confidence: <high | low>
 ```json
 {"type": "retry", "stage": "<plan|build|verify|close>", "why": "<one line>"}
 ```
+<!-- retry build may carry "note": "<an extra change Build makes first, ≤ 10 lines>" -->
 <!-- every action takes "why": one line a human reads in the ticket's history
      or {"type": "answer", "question": "Q-<n>", "answer": "<one line>", "source": "<evidence>"}
      or {"type": "edit-ticket", "title": "<one line>", "source": "<evidence>"}

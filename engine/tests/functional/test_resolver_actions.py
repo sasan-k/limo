@@ -348,3 +348,35 @@ def test_a_failed_resolver_escalates_with_the_real_errors_and_retry_stage_skips_
     assert all(i["kind"] != "escalation" for i in client.get("/api/inbox").json())
     assert host.issues[1].comments == []
     assert client.post(f"/api/inbox/{item['id']}/retry").status_code == 404
+
+
+def test_a_retry_build_note_reaches_the_next_build_once(
+    client: TestClient, tmp_path: Path, settings: Settings, llm: FakeLlm
+) -> None:
+    """Ask the resolver "bump zed and continue": retry build with a note; the next build gets it, once."""
+    add_cart_project(client, tmp_path)
+    set_status(settings, "shop", "TKT-1", "planned", "build_tries=1")
+    note = "bump zed in mise.toml to 1.2.1, then continue"
+    action = {"type": "retry", "stage": "build", "note": note, "why": "local zed is older than CI's"}
+    llm.responder = resolver_responder(settings.skills_dir, _answer(action))
+    ask = client.post("/api/projects/shop/tickets/TKT-1/resolver", json={"text": "bump zed and continue"})
+    wait_run(client, ask.json()["run"]["id"])
+    assert client.post(STEP).json()["reason"] == "resolved"
+    llm.responder = None
+    build = client.post(STEP).json()["run"]
+    assert (build["agent"], build["args"], build["note"]) == ("build", None, note)
+    wait_run(client, build["id"])
+    task = next(r for r in llm.requests if r.system and "Implement one ticket" in r.system)
+    assert f"note: {note}" in task.messages[0]["content"]
+    set_status(settings, "shop", "TKT-1", "planned")
+    again = client.post(STEP).json()
+    assert again.get("run") is None or again["run"]["note"] is None  # consumed once
+
+
+def test_a_retry_note_for_another_stage_is_refused(
+    client: TestClient, tmp_path: Path, settings: Settings, llm: FakeLlm
+) -> None:
+    action = {"type": "retry", "stage": "plan", "note": "do something"}
+    _block_with(client, tmp_path, settings, llm, action)
+    wait_run(client, client.post(STEP).json()["run"]["id"])
+    assert client.post(STEP).json()["reason"] == "needs_human"

@@ -310,13 +310,21 @@ class IncidentService:
         self._record(project, row)
         return self._start_resolver(project, row)
 
-    def consume_note(self, project_id: str, ticket: str) -> str | None:
+    def consume_note(self, project_id: str, ticket: str, agent: str) -> str | None:
+        """The note an applied action left for the ticket's next `agent` run, once: a replan's `fix` for
+        Plan, a `retry` build's `note` for Build (an extra change the resolver or a human allowed)."""
         pending = self._repo.pending_note(project_id, ticket)
         if pending is None:
             return None
-        incident_id, fix = pending
+        incident_id, action = pending
+        if action.get("type") == "retry" and action.get("stage") == "build":
+            key = "note" if agent == "build" else None
+        else:
+            key = "fix" if agent == "plan" else None
+        if key is None or not action.get(key):
+            return None
         self._repo.set_note_pending(incident_id, False)
-        return fix
+        return str(action[key])
 
     def answer(self, incident_id: str, response: str) -> str:
         if self._repo.get(incident_id) is None:

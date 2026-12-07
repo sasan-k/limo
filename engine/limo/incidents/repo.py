@@ -222,7 +222,8 @@ class IncidentRepo:
         finally:
             conn.close()
 
-    def pending_note(self, project_id: str, ticket: str) -> tuple[str, str] | None:
+    def pending_note(self, project_id: str, ticket: str) -> tuple[str, dict[str, Any]] | None:
+        """The newest incident of the ticket whose note waits for the next stage run: (id, its action)."""
         conn = connect(self._db_path)
         try:
             row = conn.execute(
@@ -234,7 +235,8 @@ class IncidentRepo:
             conn.close()
         if row is None:
             return None
-        return str(row["id"]), str(json.loads(row["action"])["fix"])
+        action = json.loads(row["action"] or "{}")
+        return str(row["id"]), action if isinstance(action, dict) else {}
 
 
 def _row(row: Any) -> IncidentRow:

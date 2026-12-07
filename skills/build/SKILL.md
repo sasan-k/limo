@@ -50,6 +50,13 @@ After the last step:
    `fx adr context ADR-n accepted` (superseded ones: `fx adr context ADR-m "superseded by ADR-n"`). Never
    read ADRs. These ship in the ticket's MR with the code.
 
+## Note (task has `note:` and no `review=`)
+The resolver, or a human through it, allows one extra change outside the plan (e.g. bump a tool pin in
+`mise.toml` / `.tool-versions` to the version CI uses, add a missing dev dependency). Before the plan's steps:
+make exactly that change, run what the note says to check it (commands run through `mise exec`, which installs
+a newly pinned tool), then follow the plan as usual. The note allows only what it names; list the change in the
+report's Files changed. If the change itself fails, stop and say why.
+
 ## Review fix (task has `review=<k>`)
 The MR is open; the `note:` lists the reviewers' new comments (`- @login: comment`) and the engine's own
 findings (`- Merge conflicts with origin/<base> in: …`, `- The pipeline failed on …`). The engine pushes your
@@ -88,7 +95,7 @@ On stop, leave the code as it is (no rollback). The report names the last step t
 ## Rules
 - Never read files outside the context pack (and the Doc updates files). Never search the codebase. (Review
   fix: you may read and search the worktree.)
-- Never change files not named in a step. Never add steps, refactors, comments or extras.
+- Never change files not named in a step (or in the task's `note:`). Never add steps, refactors, comments or extras.
 - Respect the plan's **Do not** list.
 - Report facts only; error excerpts ≤ 10 lines.
 

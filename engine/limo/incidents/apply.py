@@ -157,8 +157,14 @@ class ActionApplier:
         stage = action.get("stage")
         if not isinstance(stage, str) or stage not in RETRY_STATUS:
             return False
+        note = action.get("note")
+        if note is not None and (stage != "build" or not _lines(note, 2000, 10)):
+            return False  # a note goes only to Build, ≤ 10 lines
         why = _why(action)
         reason = f"{self._who(ctx)}: retry {stage}" + (f" ({why})" if why else "")
+        if note is not None:
+            reason += " with a note for Build"
+            self._repo.set_note_pending(ctx.incident.id, True)  # the next build run gets it (consume_note)
         self._board.set_status(self._ref(ctx), RETRY_STATUS[stage], reason, ctx.incident.resolver_run_id)
         return True
 

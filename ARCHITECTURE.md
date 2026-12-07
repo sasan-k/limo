@@ -26,7 +26,7 @@ flowchart LR
     S4 -->|blocked, resolver tried 2×<br/>since last plan revision / reply:<br/>inbox with report digest| H2
     R{{Resolver<br/>high model}}
     ASK([Ask the resolver<br/>ticket details, any time]) -->|human-request:<br/>open incidents close| R
-    R -->|fix: note → fix pass<br/>on the open MR| S3
+    R -->|fix: note → fix pass<br/>on the open MR ·<br/>retry build + note:<br/>one extra change, then the plan| S3
     R -->|high confidence:<br/>retry / answer Q / edit ticket<br/>ticket not built yet| S2
     R -->|re-plan of a built ticket:<br/>suggestion, Inbox<br/>Re-plan / Retry build| H2
     R -.->|every incident: why, sent by,<br/>diagnosis, action, result, moves| AUD[(Resolver audit<br/>page + ticket details)]

@@ -153,11 +153,12 @@ class RunnerService:
             reason = "requirement_unmerged" if target == "no_ready_ticket" and unmerged else target
             return StepResult(run=None, reason=reason)
         agent, ticket, ticket_status = target
-        note = self._incidents.consume_note(project.id, ticket) if agent == "plan" else None
+        note = self._incidents.consume_note(project.id, ticket, agent) if agent in ("plan", "build") else None
         data = RunIn(agent=agent, ticket=ticket, ticket_status=ticket_status, note=note)
         fix = self._shipping.review_fix(project, ticket) if agent == "build" else None
         if fix is not None:  # MR review comments: a fix pass on the same branch, no reset
-            data = data.model_copy(update={"args": f"review={fix[0]}", "note": fix[1][:NOTE_LIMIT]})
+            text = f"{note}\n{fix[1]}" if note else fix[1]
+            data = data.model_copy(update={"args": f"review={fix[0]}", "note": text[:NOTE_LIMIT]})
         return self._dispatch(project, data)
 
     def _fix_not_tried(self, project: Project) -> frozenset[str]:
