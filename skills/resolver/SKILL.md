@@ -29,6 +29,11 @@ action is audited (your report, the ticket's history, the Resolver page), so act
     ticket's test only when this ticket's requirement says that behaviour must change.
   - A file the plan or context pack misses: `replan` adding it, or a build `note` naming it (a note may touch any
     file); never a reason to ask.
+  - Build fixes what it is highly confident about on its own (reads and searches outside the plan, edits a
+    missed file, sets a pin to CI's version) and lists it under **Deviations**. When it stopped, it was not
+    sure: a note helps most with the evidence it lacked (the file that really holds the pin, CI's version, the
+    command that proves it), not with a narrower order. Name real files: check the repo (`.mise.toml` or
+    `mise.toml`) before naming one.
   - Several problems at once: one action that fixes them all (a `replan` whose fix lists each; or a `note`
     listing each change) beats asking which first.
 - Loop guard: the runner sends a ticket to a human after 3 resolver runs since its last plan revision or reply,

@@ -235,3 +235,18 @@ def test_a_choice_outside_the_offered_ones_is_refused(
     item = _escalation_item(client)
     r = client.post(f"{INBOX}/{item['id']}/retry", json={"stage": "verify"})
     assert (r.status_code, r.json()["error"]["code"]) == (409, "no_stage_to_retry")
+
+
+def test_an_escalation_names_the_run_that_went_wrong(
+    client: TestClient, tmp_path: Path, settings: Settings, llm: FakeLlm
+) -> None:
+    """A build that ends without moving its ticket on, escalated by the resolver: the Inbox item carries that
+    build run's id, so the card can show its full report and failed commands."""
+    add_cart_project(client, tmp_path)
+    set_status(settings, "shop", "TKT-1", "planned")
+    build = client.post(STEP).json()["run"]
+    assert build["agent"] == "build"
+    wait_run(client, build["id"])
+    llm.responder = resolver_responder(settings.skills_dir, ESCALATE)
+    assert _flow(client)["reason"] == "needs_human"
+    assert _escalation_item(client)["run_id"] == build["id"]

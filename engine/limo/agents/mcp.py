@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from limo.agents.activity import RunActivity
-from limo.agents.models import ToolCall
+from limo.agents.models import ToolCall, call_summary
 from limo.agents.repo import RunRepo
 from limo.agents.tools import ToolBox, ToolContext
 from limo.common.errors import Unauthorized
@@ -106,7 +106,11 @@ class McpGateway:
             session.seq += 1
             seq = session.seq
         call = ToolCall(
-            seq=seq, name=name, target=outcome.target, status=outcome.status, summary=outcome.text[:200]
+            seq=seq,
+            name=name,
+            target=outcome.target,
+            status=outcome.status,
+            summary=call_summary(outcome.text, outcome.status),
         )
         self._runs.add_tool_call(run_id, call)
         return {"content": [{"type": "text", "text": outcome.text}], "isError": outcome.status != "ok"}

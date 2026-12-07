@@ -38,18 +38,19 @@ def test_ft_2_3_build_reads_file_in_context_pack(client: TestClient, llm: FakeLl
     assert result["is_error"] is False
 
 
-def test_ft_2_4_build_cannot_read_file_outside_context_pack(
+def test_ft_2_4_build_reads_outside_context_pack_marked(
     client: TestClient, llm: FakeLlm, tmp_path: Path
 ) -> None:
-    """FT-2.4 build reading src/payment.py (not in the context pack) is rejected."""
+    """FT-2.4 (2026-12-07: Build may go outside the plan when it must) build reading src/payment.py (not in
+    the context pack) gets it, marked as outside the pack."""
     add_cart_project(client, tmp_path)
     llm.script = [tool_use("read_file", {"path": "src/payment.py"})]
     run = start_and_wait(client, "build")
     result = _first_tool_result(llm)
-    assert result["is_error"] is True
-    assert result["content"] == "not in context pack: src/payment.py"
+    assert result["is_error"] is False
+    assert result["content"] == "[src/payment.py: outside the context pack]\nSECRET = 1\n"
     calls = client.get(f"/api/runs/{run['id']}/tool-calls").json()
-    assert calls[0]["status"] == "rejected"
+    assert calls[0]["status"] == "ok"
 
 
 def test_ft_2_10_path_escape_is_rejected(client: TestClient, llm: FakeLlm, tmp_path: Path) -> None:
@@ -154,11 +155,11 @@ def test_context_pack_line_ranges_inside_or_after_backticks(
     results = [r.messages[-1]["content"][0] for r in llm.requests[1:4]]
     assert [r["is_error"] for r in results] == [False, False, False]
     assert results[0]["content"] == (
-        "[src/cart.py: lines 2-2 of 2; the context pack allows only lines 2-2]\n    return 0\n"
+        "[src/cart.py: lines 2-2 of 2; the context pack names lines 2-2]\n    return 0\n"
     )
     assert results[1]["content"] == "SECRET = 1\n"
     assert results[2]["content"] == (
-        "[notes.txt: lines 2-6 of 8; the context pack allows only lines 2-6]\n"
+        "[notes.txt: lines 2-6 of 8; the context pack names lines 2-6]\n"
         "line 2\nline 3\nline 4\nline 5\nline 6\n"
     )
 
@@ -178,8 +179,8 @@ EDIT_PLAN = """# TKT-1
 def test_step_file_reads_whole_and_ranges_stay_in_pack(
     client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
 ) -> None:
-    """A file a step edits is readable whole despite its pack range; a ranged read inside the pack range
-    returns those lines, one outside it returns the pack range, both marked as a part of the file."""
+    """A file a step edits is readable whole despite its pack range; a ranged read returns the asked lines,
+    also outside the pack range (Build reads further when it must), marked as a part of the file."""
     add_cart_project(client, tmp_path)
     write_workspace_file(settings, "shop", "work/plans/TKT-1.md", EDIT_PLAN)
     write_workspace_file(settings, "shop", "notes.txt", "".join(f"line {n}\n" for n in range(1, 9)))
@@ -191,10 +192,8 @@ def test_step_file_reads_whole_and_ranges_stay_in_pack(
     start_and_wait(client, "build")
     results = [r.messages[-1]["content"][0]["content"] for r in llm.requests[1:4]]
     assert results[0] == "def total() -> int:\n    return 0\n"
-    assert results[1] == (
-        "[notes.txt: lines 3-4 of 8; the context pack allows only lines 2-6]\nline 3\nline 4\n"
-    )
-    assert results[2].startswith("[notes.txt: lines 2-6 of 8;")
+    assert results[1] == ("[notes.txt: lines 3-4 of 8; the context pack names lines 2-6]\nline 3\nline 4\n")
+    assert results[2] == "[notes.txt: lines 7-8 of 8; the context pack names lines 2-6]\nline 7\nline 8\n"
 
 
 def test_no_agent_reads_adr_records(

@@ -28,7 +28,7 @@ class InboxItem(BaseModel):
     link: str | None = None
     stage: Literal["plan", "build", "verify", "close"] | None = None
     choices: list[Literal["plan", "build", "verify", "close"]] = []  # stages an escalation can go to
-    run_id: str | None = None
+    run_id: str | None = None  # an approval's held run; an escalation's run that went wrong
     repo: str | None = None  # a to-do's repo
     subject: str | None = None  # a to-do's review: 'architecture' or 'RQ-n'
 

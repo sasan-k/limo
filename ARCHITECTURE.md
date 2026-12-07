@@ -33,6 +33,7 @@ flowchart LR
     AUD -.->|with moves, runs, review feedback:<br/>Summarize button| SUM[[Ticket summary<br/>Haiku · no tools · a few bullets]]
     R -.->|gitlab-query| GL[(GitLab<br/>issue with full spec + MR per ticket)]
     R -->|not confident:<br/>Inbox escalation| H2([Human])
+    H2 -.->|escalation card: full stop report,<br/>failed commands, resolver attempts| AUD
     H2 -.->|Continue / Retry stage<br/>in the Inbox| R
     S3 -.->|step not doable: stop| S4
     S5 -->|doc updates, ADR status,<br/>ticket done| S0
@@ -68,7 +69,7 @@ flowchart TB
     Plan[Plan] -->|reads on demand| CTX
     Plan -->|writes| PLAN
     Plan -->|writes proposed ADR record<br/>+ rule as doc update| ADR
-    Build[Build] -->|reads only context pack| PLAN
+    Build[Build] -->|starts from the context pack;<br/>own judgment when blocked and highly confident:<br/>reads/searches any file, fixes what the plan missed,<br/>lists it under Deviations| PLAN
     Build -->|writes| CODE & REP
     Build -->|long build: one fresh session per window of steps,<br/>hand-over via build-progress file| REP
     Verify[Verify] -->|runs tests, reviews diff| CODE

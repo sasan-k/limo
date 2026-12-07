@@ -90,8 +90,8 @@ def test_cli_run_is_an_isolated_claude_session(
 def test_mcp_endpoint_serves_only_the_allowlist_and_records_calls(
     client: TestClient, cli: FakeCli, tmp_path: Path
 ) -> None:
-    """While a build session runs, its MCP endpoint lists only build tools, enforces the context pack
-    and the allowlist, records every call, and rejects bad or expired tokens."""
+    """While a build session runs, its MCP endpoint lists only build tools, marks reads outside the context
+    pack, enforces the allowlist, records every call, and rejects bad or expired tokens."""
     add_cart_project(client, tmp_path)
     cli.hold = True
     r = client.post("/api/projects/shop/runs", json={"agent": "build", "ticket": "TKT-1"})
@@ -102,11 +102,12 @@ def test_mcp_endpoint_serves_only_the_allowlist_and_records_calls(
     note = {"jsonrpc": "2.0", "method": "notifications/initialized"}
     assert client.post(seen.mcp_path, json=note, headers={"Authorization": seen.auth}).status_code == 202
     tools = [t["name"] for t in _rpc(client, seen, "tools/list")["result"]["tools"]]
-    assert tools == ["read_file", "read_ref", "write_file", "run_command"]
+    assert tools == ["read_file", "list_files", "grep", "read_ref", "write_file", "run_command"]
     ok = _call(client, seen, "read_file", {"path": "src/cart.py"})
     assert ok["isError"] is False and "def total" in ok["content"][0]["text"]
-    assert _call(client, seen, "read_file", {"path": "src/payment.py"})["isError"] is True
-    assert _call(client, seen, "grep", {"pattern": "SECRET"})["isError"] is True
+    outside = _call(client, seen, "read_file", {"path": "src/payment.py"})
+    assert outside["content"][0]["text"].startswith("[src/payment.py: outside the context pack]")
+    assert _call(client, seen, "host_query", {"query": "x"})["isError"] is True
     assert _rpc(client, seen, "resources/list")["error"]["code"] == -32601
     bad = client.post(seen.mcp_path, json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
     assert bad.status_code == 401
@@ -117,8 +118,8 @@ def test_mcp_endpoint_serves_only_the_allowlist_and_records_calls(
     calls = client.get(f"/api/runs/{run_id}/tool-calls").json()
     assert [(c["name"], c["status"]) for c in calls] == [
         ("read_file", "ok"),
-        ("read_file", "rejected"),
-        ("grep", "rejected"),
+        ("read_file", "ok"),
+        ("host_query", "rejected"),
     ]
     late = client.post(
         seen.mcp_path,

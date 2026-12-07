@@ -5,7 +5,7 @@ ALLOWLISTS: dict[str, tuple[str, ...]] = {
     "spec": WRITE_AGENT,
     "plan": WRITE_AGENT,
     "close": WRITE_AGENT,
-    "build": ("read_file", "read_ref", "write_file", "run_command"),
+    "build": WRITE_AGENT,  # the plan leads; reads and searches outside it when Build must (own judgment)
     "verify": ("read_file", "list_files", "grep", "read_ref", "run_command"),
     "resolver": ("read_file", "list_files", "grep", "host_query"),
 }

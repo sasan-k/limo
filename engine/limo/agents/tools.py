@@ -148,14 +148,13 @@ def _opt_str(tool_input: dict[str, Any], key: str, default: str) -> str:
 
 
 def _read_span(tool_input: dict[str, Any], pack: tuple[int, int] | None, total: int) -> tuple[int, int]:
-    """The asked lines, kept inside the context pack's range (the whole range if they miss it)."""
-    start = max(_opt_int(tool_input, "start_line", 1), 1)
-    end = min(_opt_int(tool_input, "end_line", total), total)
-    if pack is not None:
-        start, end = max(start, pack[0]), min(end, pack[1], total)
-        if start > end:
-            start, end = pack[0], min(pack[1], total)
-    return start, end
+    """The asked lines; with none asked, the context pack's range (else the whole file). An explicit range
+    is honoured outside the pack's range too: Build reads further when it must."""
+    asked = "start_line" in tool_input or "end_line" in tool_input
+    first, last = pack if pack is not None and not asked else (1, total)
+    start = max(_opt_int(tool_input, "start_line", first), 1)
+    end = min(_opt_int(tool_input, "end_line", last), total)
+    return start, max(start, end)
 
 
 def _opt_int(tool_input: dict[str, Any], key: str, default: int) -> int:
@@ -262,8 +261,7 @@ class ToolBox:
             return _outside(rel, "outside workspace")
         if (hidden := _never_read(ctx, _rel(ctx, path))) is not None:
             return hidden
-        if ctx.readable is not None and rel not in ctx.readable:
-            return ToolOutcome(f"not in context pack: {rel}", "rejected", rel)
+        outside = ctx.readable is not None and rel not in ctx.readable
         if ctx.scope is not None and not ctx.scope.can_read(_rel(ctx, path)):
             return _out_of_scope(ctx.scope, rel, "read")
         if not path.is_file():
@@ -273,8 +271,10 @@ class ToolBox:
         start, end = _read_span(tool_input, pack, len(lines))
         text = "".join(lines[start - 1 : end])
         if start > 1 or end < len(lines):
-            limit = f"; the context pack allows only lines {pack[0]}-{pack[1]}" if pack else ""
+            limit = f"; the context pack names lines {pack[0]}-{pack[1]}" if pack else ""
             text = f"[{rel}: lines {start}-{end} of {len(lines)}{limit}]\n{text}"
+        if outside:
+            text = f"[{rel}: outside the context pack]\n{text}"
         return ToolOutcome(text, "ok", rel)
 
     def _list_files(self, ctx: ToolContext, tool_input: dict[str, Any]) -> ToolOutcome:

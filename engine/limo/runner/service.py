@@ -288,6 +288,7 @@ class RunnerService:
                     link=None if issue is None else issue.url,
                     stage=self._incidents.retry_stage(e.row),
                     choices=self._incidents.choices(e.row),
+                    run_id=e.row.run_id,  # the run that went wrong: its report and failed commands
                 )
             )
         return sorted(items, key=lambda item: item.created_at)

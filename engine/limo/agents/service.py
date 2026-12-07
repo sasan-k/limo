@@ -18,7 +18,7 @@ from limo.agents.architecture_context import (
 from limo.agents.build_windows import Window, progress_rel, window_passed, windows
 from limo.agents.cli_runner import CliRunner
 from limo.agents.context_pack import doc_files, parse_context_pack, step_files
-from limo.agents.models import Run, RunActivityView, RunIn, ToolCall
+from limo.agents.models import Run, RunActivityView, RunIn, ToolCall, call_summary
 from limo.agents.plan_context import BATCH, batch_preloads, batch_task, plan_preloads, view_task
 from limo.agents.ports import StageGate
 from limo.agents.preload import Preload, preload_task
@@ -513,7 +513,7 @@ class RunService:
             name=use["name"],
             target=outcome.target,
             status=outcome.status,
-            summary=outcome.text[:200],
+            summary=call_summary(outcome.text, outcome.status),
         )
         self._stores.runs.add_tool_call(run.id, call)
         return {

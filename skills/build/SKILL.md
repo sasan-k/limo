@@ -1,21 +1,23 @@
 ---
 name: factory-build
-description: Factory stage 3. Implement one ticket by following its plan step by step, reading only the plan's context pack, then apply its doc updates. Also fixes MR review comments. Stops and reports instead of improvising.
+description: Factory stage 3. Implement one ticket by following its plan step by step, starting from the plan's context pack, then apply its doc updates. Also fixes MR review comments. When something outside the plan blocks it, does what is needed if highly confident (and reports it); stops only otherwise.
 argument-hint: TKT-n
 ---
 # Build (stage 3)
 
-Follow the plan exactly. You do not design, explore, or improve.
+Follow the plan. You do not redesign or improve. When something the plan did not foresee blocks you (a missing
+file, a wrong path or import, a tool or dependency version, a broken setup), fix it yourself when you are highly
+confident (see **Own judgment**) and say so in the report. Stop only when you are not.
 
 ## Input
 - `work/plans/TKT-n.md`
-- Only the files listed in its **Context pack**:
+- Start from the files listed in its **Context pack** (read further only when a step needs it; see **Own judgment**):
   - file a step edits → read the whole file
   - file only imitated (`like:`) → read only its line range; no range given → read the whole file
   - file marked `read` → read it whole; it may show routes, helpers and signatures your steps need
   - files any step of this plan creates or edits (`file:` lines) are always yours to read and fix
   - a read that returns only part of a file starts with `[path: lines a-b of n]`: the rest of the
-    file exists, you just cannot read it; never treat that part as the whole file
+    file exists (ask for other lines when you need them); never treat that part as the whole file
 - `context/INDEX.md` → **Commands** section only
 - Tools: issue independent reads, lists and searches together in one turn; read line ranges when you
   know where to look. Every tool result stays in your context for every later turn. Long command output is
@@ -34,11 +36,12 @@ For each of those steps in order:
    change a snippet only where the step says to.
 2. Run its `verify` command and compare with the expected result.
    - Expected `FAIL` (test-first step) and it fails for the stated reason → pass.
-3. Pass → next step. Otherwise one fix attempt, then re-verify. Still failing → stop.
-   Exception: a step whose verify runs the quality gates gets up to 3 fix rounds; in each round fix everything
-   one gate run reports (only on lines this ticket created or changed), then rerun the gates.
+3. Pass → next step. Otherwise find the cause and fix it, then re-verify: up to 3 fix attempts, each a new idea
+   (never the same change twice). Still failing → stop.
+   A step whose verify runs the quality gates: in each round fix everything one gate run reports (only on lines
+   this ticket created or changed), then rerun the gates.
 
-A fix attempt may change only lines this step created or changed.
+A fix changes what this step created or changed, or, under **Own judgment**, what the cause needs elsewhere.
 It never changes a test's assertions or expected values.
 
 After the last step:
@@ -52,13 +55,15 @@ After the last step:
 
 ## Note (task has `note:` and no `review=`)
 The resolver, or a human through it, gives changes to make, outside the plan if needed (e.g. bump a tool pin in
-`mise.toml` / `.tool-versions` to the version CI uses, add a missing dev dependency, correct a step's code, a file
-the plan missed). Before the plan's steps: make exactly those changes, run what the note says to check them
-(commands run through `mise exec`, which installs a newly pinned tool), then follow the plan as usual (with a
-correction to a step, follow the note for that step). The note allows only what it names; list its changes in
-the report's Files changed. If a change itself fails, stop and say why.
-The note's change comes first; its `why:`, `evidence:`, `human asked:` and `from:` lines say why, for context
-only: they allow no extra change.
+`mise.toml` / `.mise.toml` / `.tool-versions` to the version CI uses, add a missing dev dependency, correct a
+step's code, a file the plan missed). Before the plan's steps: make those changes, run what the note says to
+check them (commands run through `mise exec`, which installs a newly pinned tool), then follow the plan as usual
+(with a correction to a step, follow the note for that step). List its changes in the report's Files changed.
+The note's intent counts, not its exact words: a note that names the wrong file (`mise.toml` where the repo pins
+in `.mise.toml`) or a wrong detail → apply it where it really belongs. Its check fails (the tool still shows
+the old version) → find out why (`mise ls`, `which -a <tool>`, the pin's file and backend) and fix it under
+**Own judgment**; stop only when you cannot.
+Its `why:`, `evidence:`, `human asked:` and `from:` lines say why: context for your judgment.
 
 ## Review fix (task has `review=<k>`)
 The MR is open; the `note:` lists the reviewers' new comments (`- @login: comment`) and the engine's own
@@ -88,17 +93,32 @@ The engine runs a long build as several fresh sessions. A task with `window=STEP
   their files from the progress file) and Finish.
 - A stop in any window: write the report (the progress file's steps plus yours) and Finish as stopped.
 
-## Stop (write report with result `stopped`) when
-- A step needs a file not in the context pack
-- An instruction is impossible, ambiguous, or conflicts with the code
-- A verify still fails after one fix attempt
+## Own judgment (outside the plan)
+The plan leads, but it cannot foresee everything. When a step or check is blocked by something outside it, do
+what is needed yourself **when you are highly confident**: you have seen the cause (an error, a file, a version),
+the change is the evident fix, it stays within this ticket's purpose, and you can check it worked.
+- Allowed: read and search any file of the worktree (`grep`, `list_files`; a read outside the pack is marked
+  `outside the context pack`); edit or create a file the plan missed; fix a wrong path, import, name or snippet
+  in a step; set a tool pin or dev dependency to the version CI or the lockfile uses (then `mise install` /
+  the package manager's install); fix local setup a command needs; correct a step's `verify` command that is
+  wrong (a wrong path or task name, not a weaker check).
+- Never: change a test's assertions or expected values, or skip, disable or delete tests; weaken lint, type
+  or gate settings; change the plan's Design (API, data model, contracts, behaviour the scenarios state) or do
+  what its **Do not** list forbids; change CI pipelines, secrets or credentials; commit or push.
+- Every such change goes in the report under **Deviations**: what, why (evidence), and how you checked it.
+- Not confident (two plausible causes, a guess, a design question) → stop and say what you found.
 
-On stop, leave the code as it is (no rollback). The report names the last step that passed.
+## Stop (write report with result `stopped`) when
+- A needed change is one you are not highly confident about, or one **Own judgment** forbids
+- An instruction is impossible, ambiguous, or conflicts with the code, and no confident fix exists
+- A verify still fails after 3 fix attempts
+
+On stop, leave the code as it is (no rollback). The report names the last step that passed and what you tried.
 
 ## Rules
-- Never read files outside the context pack (and the Doc updates files). Never search the codebase. (Review
-  fix: you may read and search the worktree.)
-- Never change files not named in a step (or in the task's `note:`). Never add steps, refactors, comments or extras.
+- Start from the context pack; read or search further only for what a step needs. Every read stays in your
+  context: read line ranges when you know where to look.
+- Change what the steps name, plus what **Own judgment** needs. Never add refactors, comments or extras.
 - Respect the plan's **Do not** list.
 - Report facts only; error excerpts ≤ 10 lines.
 

@@ -5,6 +5,7 @@ import { useState } from "react";
 import { postJson } from "@/api/client";
 import type { InboxItem } from "@/api/types";
 import { ApprovalPanel } from "@/components/ApprovalPanel";
+import { EscalationDetails } from "@/components/EscalationDetails";
 import { RaiseBudget } from "@/components/RaiseBudget";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
@@ -179,6 +180,7 @@ export function InboxEntry({ item }: { item: InboxItem }) {
             {linkLabel}
           </a>
         )}
+        <EscalationDetails item={item} />
         <Actions item={item} />
       </CardContent>
     </Card>

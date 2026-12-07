@@ -103,3 +103,9 @@ class RunActivityView(BaseModel):
     last_calls: list[FinishedCall]
     command_timeout_s: float
     run_timeout_s: float
+
+
+def call_summary(text: str, status: str) -> str:
+    """What a tool call's record keeps of its result: the start of a success; more of a failure, whose error
+    is what a human reads to see why a run got stuck (Inbox › Failed commands)."""
+    return text[:200] if status == "ok" else text[:1200]

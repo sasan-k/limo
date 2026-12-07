@@ -11,6 +11,13 @@ export async function getJson<T>(path: string): Promise<T> {
   return (await response.json()) as T;
 }
 
+/** GET a plain-text resource from the engine (a report); throws on a non-2xx status. */
+export async function getText(path: string): Promise<string> {
+  const response = await fetch(path);
+  if (!response.ok) throw await failure("GET", path, response);
+  return response.text();
+}
+
 /** Send a JSON body to the engine; throws with the engine's error message on a non-2xx status. */
 async function sendJson<T>(method: "POST" | "PUT", path: string, body: unknown): Promise<T> {
   const response = await fetch(path, {
