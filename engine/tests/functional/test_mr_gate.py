@@ -56,7 +56,7 @@ def test_the_reviewers_are_asked_as_soon_as_the_mr_opens_without_waiting_for_its
     _ship(client, llm, settings, tmp_path)
     assert host.mrs[1].reviewers == ["proxima"]  # at once: no poll, no pipeline result yet
     ask = host.mrs[1].notes[-1].body
-    assert ask.startswith(f"{LIMO_MARK}\n@proxima please review and approve. Before approving")
+    assert ask.startswith(f"{LIMO_MARK}\n@proxima please review and approve. Check that")
     assert "no security issue" in ask and "no performance issue" in ask
     assert "changes no existing test of other behaviour" in ask
     assert "only where TKT-1's requirements directly require it" in ask

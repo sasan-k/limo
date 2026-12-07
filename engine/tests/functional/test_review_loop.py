@@ -84,7 +84,7 @@ def test_review_comments_go_to_a_build_fix_pass_and_the_reviewers_are_asked_agai
     assert host.mrs[1].reviewers == ["proxima"]  # the reviewer set in Settings, not the other commenter
     reply = host.mrs[1].notes[-1].body
     assert reply.startswith(LIMO_MARK)
-    assert "total() is cart_total()" in reply
+    assert "total() is cart_total()" not in reply  # the fix pass's answers stay in its report: short asks
     assert "\n@proxima please review and approve." in reply
     assert "@ann" not in reply
     assert "limo" not in reply.lower()
@@ -163,7 +163,7 @@ def test_a_new_mr_says_what_it_changes_and_asks_the_reviewers(
     assert "`src/cart.py` (edited)" in mr.description
     assert "## Review" in mr.description
     assert mr.reviewers == ["proxima"]
-    assert mr.notes[-1].body.startswith(f"{LIMO_MARK}\n@proxima please review and approve. Before approving")
+    assert mr.notes[-1].body.startswith(f"{LIMO_MARK}\n@proxima please review and approve. Check that")
 
 
 @NO_VERIFY
@@ -180,7 +180,16 @@ def test_feedback_typed_in_limo_goes_to_a_build_fix_pass_on_the_same_mr(
     wait_run(client, run["id"])
     assert client.post(STEP).json()["reason"] == "shipped"
     client.post(POLL)
-    assert host.mrs[1].notes[-1].body.startswith(LIMO_MARK + "\nPushed fixes")
+    assert host.mrs[1].notes[-1].body == (  # only the ask and its checks: short
+        f"{LIMO_MARK}\nPlease review and approve. Check that this change:\n"
+        "- introduces no security issue;\n"
+        "- introduces no performance issue;\n"
+        "- changes no existing test of other behaviour, and a functional or spec test only where TKT-1's"
+        " requirements directly require it;\n"
+        "- has functional tests for every scenario, edge case and production failure of TKT-1: list each"
+        " gap.\n"
+        "Request changes otherwise."
+    )
     again = client.post("/api/projects/shop/tickets/TKT-3/review", json={"text": "x"})
     assert (again.status_code, again.json()["error"]["code"]) == (409, "no_open_mr")
 

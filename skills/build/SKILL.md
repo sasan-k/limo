@@ -95,7 +95,7 @@ fix to the same MR and asks them to review again once the pipeline is green.
 3. Run lint/format, the ticket's functional tests, and the tests of every file you changed.
 4. Report `work/reports/TKT-n-build-review-<k>.md`: one line per comment (done: what changed / not done: why).
    It is posted on the MR as is: write to the reviewer, never name the tool that runs you (say "the agent").
-5. Finish as Done (also when some comments are `Not done`: the reviewer sees the report's answers on the MR).
+5. Finish as Done (also when some comments are `Not done`: the report's answers stay in the report; the reviewer reviews the pushed change).
 
 ## Windows (long builds)
 The engine runs a long build as several fresh sessions. A task with `window=STEP-a..STEP-b`:

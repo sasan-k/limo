@@ -29,7 +29,6 @@ from limo.vcs.worktrees import LINKED, TicketWorkspaces, ticket_branch
 log = logging.getLogger(__name__)
 
 
-ANSWER_SHOWN = 4000  # the fix pass's answers quoted on the MR
 FINISHED = ("done", "abandoned")
 REVIEW_AUTHOR = re.compile(r"^- @([\w.-]+): ", re.M)
 
@@ -63,15 +62,17 @@ def latest_review(workspace: Path, ticket: str) -> tuple[int, str] | None:
 
 
 def _ask(asked: list[str], ticket: str) -> str:
-    """The review request, with what the reviewer must check before approving."""
+    """The review request: only what the reviewer must check before approving."""
     names = " ".join(f"@{u}" for u in asked)
     ask = f"{names} please review and approve." if names else "Please review and approve."
     return (
-        f"{ask} Before approving, make sure this change:\n"
+        f"{ask} Check that this change:\n"
         "- introduces no security issue;\n"
         "- introduces no performance issue;\n"
-        "- changes no existing test of other behaviour;\n"
-        f"- changes a functional or spec test only where {ticket}'s requirements directly require it.\n"
+        f"- changes no existing test of other behaviour, and a functional or spec test only where {ticket}'s"
+        " requirements directly require it;\n"
+        f"- has functional tests for every scenario, edge case and production failure of {ticket}: list each"
+        " gap.\n"
         "Request changes otherwise."
     )
 
@@ -279,27 +280,21 @@ class ShippingService:
             self._mrs.set_ask_pending(mr.id, "")
 
     def _ask(self, project: Project, mr: MrRecord) -> None:
-        """Ask the repo's reviewers (Settings) to review and approve: a new MR with a
-        plain request; after a fix pass with its answers, and with no reviewers set the commenters. A host
-        error only logs."""
+        """Ask the repo's reviewers (Settings) to review and approve, with only the checks to make (the fix
+        pass's answers are not quoted: short asks); after a fix pass with no reviewers set, the commenters.
+        A host error only logs."""
         workspace = Path(project.workspace)
         repo = self._worktrees.repo(project, mr.ticket)
         users = self._reviewers.get(project.id, repo.name)
-        text = ""
         if mr.ask_pending == "fix":
             review = latest_review(workspace, mr.ticket)
             authors = REVIEW_AUTHOR.findall(review[1]) if review else []
-            answer = reports_dir(workspace) / f"{mr.ticket}-build-review-{review[0]}.md" if review else None
-            answers = (
-                answer.read_text().strip()[:ANSWER_SHOWN] + "\n\n" if answer and answer.is_file() else ""
-            )
             users = users or list(dict.fromkeys(authors))
-            text = f"Pushed fixes for the review comments.\n\n{answers}"
         host_project, _ = self._host_project(project, mr.ticket)
         try:
             asked = self._host.request_review(host_project, mr.number, users) if users else []
             self._host.comment_merge_request(
-                host_project, mr.number, f"{LIMO_MARK}\n{text}{_ask(asked, mr.ticket)}"
+                host_project, mr.number, f"{LIMO_MARK}\n{_ask(asked, mr.ticket)}"
             )
         except HostError as e:
             log.warning("MR %s of %s: review not requested: %s", mr.number, mr.ticket, e)
