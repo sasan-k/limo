@@ -57,7 +57,11 @@ def test_the_reviewers_are_asked_once_the_pipeline_is_green(
     host.mrs[1].ci = "success"
     client.post(POLL)
     assert host.mrs[1].reviewers == ["proxima"]
-    assert host.mrs[1].notes[-1].body == f"{LIMO_MARK}\n@proxima please review and approve."
+    ask = host.mrs[1].notes[-1].body
+    assert ask.startswith(f"{LIMO_MARK}\n@proxima please review and approve. Before approving")
+    assert "no security issue" in ask and "no performance issue" in ask
+    assert "changes no existing test of other behaviour" in ask
+    assert "only where TKT-1's requirements directly require it" in ask
     client.post(POLL)
     assert len(host.mrs[1].notes) == 1  # asked once
 

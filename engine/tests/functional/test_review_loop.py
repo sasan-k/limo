@@ -164,7 +164,7 @@ def test_a_new_mr_says_what_it_changes_and_asks_the_reviewers(
     assert "`src/cart.py` (edited)" in mr.description
     assert "## Review" in mr.description
     assert mr.reviewers == ["proxima"]
-    assert mr.notes[-1].body == f"{LIMO_MARK}\n@proxima please review and approve."
+    assert mr.notes[-1].body.startswith(f"{LIMO_MARK}\n@proxima please review and approve. Before approving")
 
 
 @NO_VERIFY
@@ -217,7 +217,7 @@ def test_with_no_reviewers_set_the_commenters_are_asked_again(
     assert client.post(STEP).json()["reason"] == "shipped"
     client.post(POLL)
     assert host.mrs[1].reviewers == ["ann"]
-    assert host.mrs[1].notes[-1].body.endswith("\n@ann please review and approve.")
+    assert "\n@ann please review and approve." in host.mrs[1].notes[-1].body
 
 
 @NO_VERIFY

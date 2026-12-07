@@ -62,9 +62,18 @@ def latest_review(workspace: Path, ticket: str) -> tuple[int, str] | None:
     return k, path.read_text()
 
 
-def _ask(asked: list[str]) -> str:
+def _ask(asked: list[str], ticket: str) -> str:
+    """The review request, with what the reviewer must check before approving."""
     names = " ".join(f"@{u}" for u in asked)
-    return f"{names} please review and approve." if names else "Please review and approve."
+    ask = f"{names} please review and approve." if names else "Please review and approve."
+    return (
+        f"{ask} Before approving, make sure this change:\n"
+        "- introduces no security issue;\n"
+        "- introduces no performance issue;\n"
+        "- changes no existing test of other behaviour;\n"
+        f"- changes a functional or spec test only where {ticket}'s requirements directly require it.\n"
+        "Request changes otherwise."
+    )
 
 
 @dataclass(frozen=True)
@@ -227,7 +236,9 @@ class ShippingService:
         host_project, _ = self._host_project(project, mr.ticket)
         try:
             asked = self._host.request_review(host_project, mr.number, users) if users else []
-            self._host.comment_merge_request(host_project, mr.number, f"{LIMO_MARK}\n{text}{_ask(asked)}")
+            self._host.comment_merge_request(
+                host_project, mr.number, f"{LIMO_MARK}\n{text}{_ask(asked, mr.ticket)}"
+            )
         except HostError as e:
             log.warning("MR %s of %s: review not requested: %s", mr.number, mr.ticket, e)
 
