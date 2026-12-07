@@ -5,6 +5,7 @@ import { formatTokens, formatTokensShort, formatUsd, totalTokens } from "@/lib/f
 import { agentHue, HUE_SOFT, HUE_SOLID, PAGE_HUE, type Hue } from "@/lib/hues";
 import { AgentIcon } from "@/lib/icons";
 import { cn } from "@/lib/utils";
+import { Fold } from "@/components/Fold";
 
 type AgentSpend = { agent: string; runs: number; micros: number; tokens: number; tools: number };
 
@@ -166,8 +167,7 @@ export function TicketSpend({ runs }: { runs: Run[] }) {
   const tokens = sum(rows, "tokens");
   const maxMicros = Math.max(...rows.map((r) => r.micros));
   return (
-    <section aria-label="cost by agent" className="flex flex-col gap-3">
-      <h3 className="text-hue-4-fg text-sm font-semibold">Cost, tokens and tool calls</h3>
+    <Fold label="cost by agent" title="Cost, tokens and tool calls">
       <Totals rows={rows} runs={runs.length} />
       {tokens > 0 && <TokenBar runs={runs} total={tokens} />}
       <ul className="flex flex-col gap-2.5">
@@ -175,6 +175,6 @@ export function TicketSpend({ runs }: { runs: Run[] }) {
           <AgentRow key={r.agent} row={r} maxMicros={maxMicros} />
         ))}
       </ul>
-    </section>
+    </Fold>
   );
 }

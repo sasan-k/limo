@@ -2,6 +2,7 @@ import { Undo2 } from "lucide-react";
 
 import type { BoardTicket, TicketMove } from "@/api/types";
 import { formatTime, statusLabel } from "@/lib/format";
+import { Fold } from "@/components/Fold";
 
 /** Board order of the stages; a status outside it (blocked, abandoned, awaiting approval) sorts last. */
 const ORDER = ["todo", "planned", "built", "verified", "review", "done"];
@@ -41,8 +42,7 @@ function who(move: TicketMove): string {
 /** In the ticket details: every status change, newest first, with who made it and why. */
 export function TicketHistory({ moves }: { moves: TicketMove[] }) {
   return (
-    <section aria-label="history" className="flex flex-col gap-2">
-      <h3 className="text-hue-4-fg text-sm font-semibold">History</h3>
+    <Fold label="history" title="History">
       {moves.length === 0 ? (
         <p className="text-muted-foreground text-sm">No moves yet.</p>
       ) : (
@@ -60,6 +60,6 @@ export function TicketHistory({ moves }: { moves: TicketMove[] }) {
           ))}
         </ol>
       )}
-    </section>
+    </Fold>
   );
 }

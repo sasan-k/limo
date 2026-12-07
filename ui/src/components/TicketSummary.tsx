@@ -5,6 +5,7 @@ import { getJson, postJson } from "@/api/client";
 import type { TicketSummary as Summary } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { formatTime, formatUsd } from "@/lib/format";
+import { Fold } from "@/components/Fold";
 
 /** "claude-haiku-5-5" → "Haiku 5.5". */
 function modelName(model: string): string {
@@ -46,9 +47,8 @@ export function TicketSummary({ project, id }: { project: string; id: string }) 
   });
   const s = latest.data;
   return (
-    <section aria-label="summary" className="flex flex-col gap-2">
-      <div className="flex items-center justify-between gap-3">
-        <h3 className="text-hue-4-fg text-sm font-semibold">Summary</h3>
+    <Fold label="summary" title="Summary" open>
+      <div className="flex items-center gap-3">
         <Button size="sm" variant="outline" disabled={run.isPending} onClick={() => run.mutate()}>
           <ScrollText aria-hidden className={run.isPending ? "motion-safe:animate-pulse" : undefined} />
           {run.isPending ? "Summarizing…" : s ? "Summarize again" : "Summarize"}
@@ -69,6 +69,6 @@ export function TicketSummary({ project, id }: { project: string; id: string }) 
           </p>
         )
       )}
-    </section>
+    </Fold>
   );
 }

@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { agentHue, HUE_SOFT, requirementHue } from "@/lib/hues";
 import { AgentIcon } from "@/lib/icons";
 import { cn } from "@/lib/utils";
+import { Fold } from "@/components/Fold";
 
 function Chip({ children, className }: { children: string; className: string }) {
   return <span className={cn("rounded-md px-1.5 font-mono text-xs leading-5", className)}>{children}</span>;
@@ -148,14 +149,13 @@ function RunRow({ run }: { run: Run }) {
 
 function PlanSection({ plan }: { plan: string | null }) {
   return (
-    <section aria-label="plan" className="flex flex-col gap-2">
-      <h3 className="text-hue-4-fg text-sm font-semibold">Plan</h3>
+    <Fold label="plan" title="Plan">
       {plan === null ? (
         <p className="text-muted-foreground text-sm">Not planned yet.</p>
       ) : (
         <RichText text={plan} className="bg-muted max-h-[32rem] overflow-auto rounded-md p-3 text-xs" />
       )}
-    </section>
+    </Fold>
   );
 }
 
@@ -180,22 +180,19 @@ function Body({ project, detail }: { project: string; detail: TicketDetail }) {
       <TicketSpend runs={detail.runs} />
       <TicketHistory moves={detail.moves} />
       {detail.spec && (
-        <section aria-label="spec" className="flex flex-col gap-2">
-          <h3 className="text-hue-4-fg text-sm font-semibold">Spec</h3>
+        <Fold label="spec" title="Spec">
           <RichText text={detail.spec} className="bg-muted overflow-auto rounded-md p-3 text-xs" />
-        </section>
+        </Fold>
       )}
-      <section aria-label="scenarios" className="flex flex-col gap-2">
-        <h3 className="text-hue-4-fg text-sm font-semibold">Scenarios</h3>
+      <Fold label="scenarios" title="Scenarios">
         {detail.scenarios.length === 0 && <p className="text-muted-foreground text-sm">None found.</p>}
         {detail.scenarios.map((sc) => (
           <RichText key={sc.id} text={sc.text} className="bg-muted overflow-auto rounded-md p-3 text-xs" />
         ))}
-      </section>
+      </Fold>
       <PlanSection plan={detail.plan} />
       <TicketResolver project={project} ticket={detail.ticket.id} />
-      <section aria-label="runs" className="flex flex-col gap-2">
-        <h3 className="text-hue-4-fg text-sm font-semibold">Runs</h3>
+      <Fold label="runs" title="Runs">
         {detail.runs.length === 0 ? (
           <p className="text-muted-foreground text-sm">No runs yet.</p>
         ) : (
@@ -205,7 +202,7 @@ function Body({ project, detail }: { project: string; detail: TicketDetail }) {
             ))}
           </ul>
         )}
-      </section>
+      </Fold>
     </>
   );
 }

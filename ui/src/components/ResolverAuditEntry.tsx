@@ -6,6 +6,7 @@ import { RunLinks } from "@/components/RunLinks";
 import { formatTime, formatUsd, statusLabel } from "@/lib/format";
 import { TONE_BADGE, type Tone } from "@/lib/status";
 import { cn } from "@/lib/utils";
+import { Fold } from "@/components/Fold";
 
 const OUTCOME: Record<ResolverAudit["outcome"], { label: string; tone: Tone }> = {
   running: { label: "resolving", tone: "progress" },
@@ -146,9 +147,8 @@ export function TicketResolver({ project, ticket }: { project: string; ticket: s
   const audit = useResolverAudit(project, ticket);
   if (!audit.data || audit.data.length === 0) return null;
   return (
-    <section aria-label="resolver" className="flex flex-col gap-2">
-      <h3 className="text-hue-4-fg text-sm font-semibold">Resolver</h3>
+    <Fold label="resolver" title="Resolver">
       <ResolverAuditList entries={audit.data} />
-    </section>
+    </Fold>
   );
 }
