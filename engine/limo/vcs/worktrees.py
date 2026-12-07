@@ -107,8 +107,10 @@ class TicketWorkspaces:
         _take_pending_adrs(shared / PENDING_ADRS / repo.name, path / "context" / "adr", ticket)
 
     def catch_up(self, project: Project, ticket: str, keep_conflicts: bool = False) -> list[str]:
-        """Merge the latest default branch (fetched now; offline raises GitError) into the ticket's
-        branch when it is behind, so no stage works on old code. Uncommitted code of earlier tries (new files
+        """Merge origin's copy of the ticket's branch (commits pushed to the MR branch by others: a reviewer's
+        suggestion, a rebase on the host), then the latest default branch (fetched now; offline raises
+        GitError), into the ticket's branch when it is behind, so no stage works on old code and the push is a
+        fast-forward. Uncommitted code of earlier tries (new files
         too) is committed first; a full rebuild drops it again (see `reset`). A conflict: `keep_conflicts`
         leaves the merge in progress, its markers in the files, for Build to resolve; else the merge is
         aborted (the MR's check sends the conflict to Build). A merge already in progress is left to Build.
@@ -120,19 +122,22 @@ class TicketWorkspaces:
         if self._git.merging(path):
             return self._git.unmerged(path)
         base = self.repo(project, ticket).default_branch
-        if not self._git.behind(path, base):
+        refs = [ref for ref in (ticket_branch(ticket), base) if self._git.behind(path, ref)]
+        if not refs:
             return []
-        self._git.commit_all(path, f"Limo: work in progress before merging origin/{base}", LINKED)
+        self._git.commit_all(path, f"Limo: work in progress before merging origin/{refs[0]}", LINKED)
         link = path / WORK
         if link.is_symlink():
             link.unlink()
         try:
             if self._git.has_tracked(path, WORK):
                 self._git.restore(path, WORK)
-            files = self._git.merge_clean(path, base, keep_conflicts)
-            if files:
-                log.warning("%s: conflicts merging origin/%s: %s", ticket, base, ", ".join(files))
-            return files
+            for ref in refs:
+                files = self._git.merge_clean(path, ref, keep_conflicts)
+                if files:
+                    log.warning("%s: conflicts merging origin/%s: %s", ticket, ref, ", ".join(files))
+                    return files
+            return []
         finally:
             if link.is_dir() and not link.is_symlink():
                 shutil.rmtree(link)
@@ -155,6 +160,11 @@ class TicketWorkspaces:
                     log.warning("%s: clone has diverged from origin; not updated before plan", repo.name)
             except GitError as e:
                 log.warning("%s: clone not updated before plan: %s", repo.name, e)
+
+    def behind_remote(self, project: Project, ticket: str) -> bool:
+        """origin's copy of the ticket's branch has commits the worktree lacks: a push would be rejected."""
+        path = self.path(project, ticket)
+        return path.is_dir() and self._git.behind(path, ticket_branch(ticket))
 
     def conflicts(self, project: Project, ticket: str) -> list[str]:
         """The files that conflict merging the latest default branch into the ticket's branch; a missing

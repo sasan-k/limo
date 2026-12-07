@@ -2,6 +2,7 @@
 comments go back to Build as a fix pass on the same branch, the reviewers are asked again, and one ticket runs
 at a time until its MR merges."""
 
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -238,3 +239,60 @@ def test_feedback_closes_the_tickets_escalation(
     run = client.post("/api/projects/shop/tickets/TKT-1/review", json={"text": "fix it"}).json()["run"]
     assert run["args"] == "review=2"
     assert not [i for i in client.get("/api/inbox").json() if i["ticket"] == "TKT-1"]
+
+
+def _push_to_mr_branch(tmp_path: Path, files: dict[str, str]) -> None:
+    """Someone else commits to the ticket's MR branch on the host (a reviewer's suggestion, a host rebase)."""
+    other = tmp_path / "reviewer-clone"
+    if not other.exists():
+        subprocess.run(
+            ["git", "clone", "-q", "-b", "limo/TKT-1", str(tmp_path / "shop.git"), str(other)], check=True
+        )
+    for rel, text in files.items():
+        (other / rel).write_text(text)
+    git = ["git", "-c", "user.name=ann", "-c", "user.email=ann@example.com"]
+    subprocess.run([*git, "commit", "-qam", "suggestion"], cwd=other, check=True)
+    subprocess.run(["git", "push", "-q", "origin", "limo/TKT-1"], cwd=other, check=True)
+
+
+def _remote_file(tmp_path: Path, rel: str) -> str:
+    shown = subprocess.run(
+        ["git", "show", f"limo/TKT-1:{rel}"], cwd=tmp_path / "shop.git", capture_output=True, text=True
+    )
+    return shown.stdout
+
+
+@NO_VERIFY
+def test_commits_pushed_to_the_mr_branch_by_others_are_merged_not_rejected(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    _build_and_ship(client, llm, settings, tmp_path)
+    _push_to_mr_branch(tmp_path, {"CLAUDE.md": "house rules, edited by a reviewer\n"})
+    llm.script = [
+        tool_use("write_file", {"path": "src/cart.py", "content": "def total() -> int:\n    return 1\n"}),
+        *_built(),
+    ]
+    r = client.post("/api/projects/shop/tickets/TKT-1/review", json={"text": "return 1"})
+    wait_run(client, r.json()["run"]["id"])
+    assert client.post(STEP).json()["reason"] == "shipped"
+    assert _remote_file(tmp_path, "CLAUDE.md") == "house rules, edited by a reviewer\n"
+    assert "return 1" in _remote_file(tmp_path, "src/cart.py")
+
+
+@NO_VERIFY
+def test_conflicting_commits_on_the_mr_branch_send_the_ticket_to_build_instead_of_failing(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    _build_and_ship(client, llm, settings, tmp_path)
+    llm.script = [
+        tool_use("write_file", {"path": "src/cart.py", "content": "def total() -> int:\n    return 1\n"}),
+        *_built(),
+    ]
+    r = client.post("/api/projects/shop/tickets/TKT-1/review", json={"text": "return 1"})
+    wait_run(client, r.json()["run"]["id"])
+    _push_to_mr_branch(tmp_path, {"src/cart.py": "def total() -> int:\n    return 2\n"})  # while it built
+    assert client.post(STEP).json()["reason"] == "shipped"  # handled: no git_failed
+    assert get_status(settings, "shop", "TKT-1") == "planned"
+    assert "return 2" in _remote_file(tmp_path, "src/cart.py")  # nothing forced over the other commit
+    reviews = sorted((tmp_path).rglob("work/reports/TKT-1-review-*.md"))
+    assert "origin/limo/TKT-1 has commits" in reviews[-1].read_text()

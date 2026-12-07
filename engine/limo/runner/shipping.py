@@ -147,20 +147,8 @@ class ShippingService:
         title = self._board.titles(Path(project.workspace), project.name).get(ticket, "")
         subject = f"{ticket}: {title}" if title else ticket
         mr = self._mrs.open_for_ticket(project.id, ticket)
-        try:
-            workspace = self._worktrees.ensure(project, ticket)
-            left = self._git.has_markers(workspace, self._git.changed_tracked(workspace))
-            if left:  # a build left conflict markers: it runs again, nothing is pushed
-                where = TicketRef(Path(project.workspace), project.name, ticket)
-                reason = f"Conflict markers left in {', '.join(left)}: Build resolves them"
-                self._board.set_status(where, "planned", reason)
-                return
-            # code only: the plan and stage reports stay in Limo's local work/ dir
-            self._git.commit_all(workspace, subject, LINKED)
-            self._worktrees.catch_up(project, ticket)
-            self._git.push(workspace, branch)
-        except GitError as e:
-            raise ExternalError("git_failed", "git command failed") from e
+        if not self._push(project, ticket, subject):
+            return
         if mr is not None:
             self._mrs.set_needs_push(mr.id, False)
             self._mrs.set_ask_pending(mr.id, "fix")
@@ -188,6 +176,44 @@ class ShippingService:
                 self._mrs.set_auto_merge_pending(mr.id, True)
             return
         self._auto_merge(host_project, ticket, ref.number)
+
+    def _push(self, project: Project, ticket: str, subject: str) -> bool:
+        """Commit the ticket's code (the plan and stage reports stay in Limo's local work/ dir), merge
+        origin's copy of its branch and the default branch, and push. False: nothing pushed, the ticket went
+        back to Build (conflict markers a build left, or commits on origin's branch that conflict)."""
+        try:
+            workspace = self._worktrees.ensure(project, ticket)
+            left = self._git.has_markers(workspace, self._git.changed_tracked(workspace))
+            if left:  # a build left conflict markers: it runs again, nothing is pushed
+                where = TicketRef(Path(project.workspace), project.name, ticket)
+                reason = f"Conflict markers left in {', '.join(left)}: Build resolves them"
+                self._board.set_status(where, "planned", reason)
+                return False
+            self._git.commit_all(workspace, subject, LINKED)
+            files = self._worktrees.catch_up(project, ticket)
+            if files and self._worktrees.behind_remote(project, ticket):
+                self._hold_for_remote(project, ticket, files)
+                return False
+            self._git.push(workspace, ticket_branch(ticket))
+        except GitError as e:
+            raise ExternalError("git_failed", "git command failed") from e
+        return True
+
+    def _hold_for_remote(self, project: Project, ticket: str, files: list[str]) -> None:
+        """origin's copy of the branch has commits (pushed by someone else) that conflict with the local ones:
+        never force-push over them; a Build fix pass merges them, resolves the conflicts and pushes again."""
+        workspace = Path(project.workspace)
+        branch = ticket_branch(ticket)
+        note = (
+            f"origin/{branch} has commits this branch lacks that conflict with it in {', '.join(files)}:"
+            f" merge origin/{branch}, keep both sides' intent, and resolve the conflicts."
+        )
+        _write_review(workspace, ticket, [ReviewComment("", note)])
+        reason = f"origin/{branch} has new commits that conflict: Build merges them"
+        self._board.set_status(TicketRef(workspace, project.name, ticket), "planned", reason)
+        mr = self._mrs.open_for_ticket(project.id, ticket)
+        if mr is not None:
+            self._mrs.set_needs_push(mr.id, True)
 
     def _closes(self, project: Project, ticket: str) -> str:
         """`Closes #N` for the ticket's issue (`Closes group/repo#N` when the issue lives in the project's
