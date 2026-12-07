@@ -58,23 +58,15 @@ def test_audit_shows_why_who_what_and_the_move_it_caused(
     assert entry["bundle"] == "work/incidents/TKT-1-1.md"
 
 
-def test_audit_follows_a_suggestion_to_the_humans_pick(
+def test_audit_shows_a_replan_the_resolver_applied_on_its_own(
     client: TestClient, tmp_path: Path, settings: Settings, llm: FakeLlm
 ) -> None:
-    """A re-plan suggestion reads as suggested until the human picks; then the pick and its move show."""
+    """A confident replan of a built ticket is applied at once; the audit shows it and the move it caused."""
     _stuck_built(client, tmp_path, settings)
     _resolve(client, settings, llm, {"type": "replan", "fix": "split total()", "source": "x"}, "plan-shape")
     [entry] = client.get(AUDIT, params={"ticket": "TKT-1"}).json()
-    assert entry["outcome"] == "suggested"
-    assert entry["outcome_text"].startswith("Suggested to re-plan: split total()")
-    assert entry["moves"] == []
-    item = next(i for i in client.get("/api/inbox").json() if i["kind"] == "escalation")
-    assert client.post(f"/api/inbox/{item['id']}/retry", json={"stage": "build"}).status_code == 200
-    [entry] = client.get(AUDIT).json()
-    assert (entry["outcome"], entry["outcome_text"]) == ("applied", "You chose Retry build in the Inbox")
-    assert [(m["to_status"], m["reason"]) for m in entry["moves"]] == [
-        ("planned", "You chose Retry build in the Inbox")
-    ]
+    assert entry["outcome"] == "applied"
+    assert [m["to_status"] for m in entry["moves"]] == ["todo"]
 
 
 def test_audit_of_another_ticket_is_empty(

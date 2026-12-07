@@ -14,7 +14,7 @@ from limo.hosts.ports import HostError, HostProject, RepoHost
 from limo.incidents.actions import RETRY_STATUS, parse_action
 from limo.incidents.apply import ActionApplier, ApplyContext, to_plan
 from limo.incidents.detect import SEND_BACK, trigger_for, write_bundle
-from limo.incidents.digest import forced_escalation, latest_report, review_rounds, send_back_escalation
+from limo.incidents.digest import forced_escalation, latest_report, review_rounds
 from limo.incidents.models import Incident, IncidentRow, IncidentStatus
 from limo.incidents.repo import Escalation, IncidentRepo
 from limo.projects.models import Project
@@ -26,7 +26,7 @@ from limo.runner.tickets import TicketBoard, TicketRef, TicketState
 from limo.vcs.git import GitError
 from limo.vcs.worktrees import TicketWorkspaces
 
-_RESOLVER_LIMIT = 2
+_RESOLVER_LIMIT = 3  # resolver runs on a ticket since its last plan revision or reply: a loop guard
 
 
 def _latest_line(latest: Run | None) -> str:
@@ -359,8 +359,6 @@ class IncidentService:
         found: tuple[str, str | None],
     ) -> StepResult:
         trigger, run_id = found
-        if trigger == SEND_BACK:
-            return self._send_back(project, state.id, run_id)
         k = self._repo.count_for(project.id, state.id) + 1
         lines = [
             f"# Incident {state.id} #{k}",
@@ -380,17 +378,6 @@ class IncidentService:
             summary, ask = forced_escalation(workspace, state.id, trigger, state.status, attempts)
             return self._escalate(project, row, summary, ask)
         return self._start_resolver(project, row)
-
-    def _send_back(self, project: Project, ticket: str, run_id: str | None) -> StepResult:
-        """Verify sent the ticket back to Plan: straight to the Inbox (Re-plan, Retry build, Accept as
-        is), with no resolver and no plan run until the human picks one."""
-        k = self._repo.count_for(project.id, ticket) + 1
-        workspace = Path(project.workspace)
-        summary, ask = send_back_escalation(workspace, ticket)
-        write_bundle(workspace, ticket, k, [f"# Incident {ticket} #{k}", f"- trigger: {SEND_BACK}", summary])
-        row = _new_row(ticket, k, SEND_BACK, "needs_human", run_id)
-        self._record(project, row)
-        return self._escalate(project, row, summary, ask)
 
     def _escalate(self, project: Project, row: IncidentRow, summary: str, ask: str) -> StepResult:
         """Label + comment the ticket's issue with the ask; the ticket waits in the Inbox."""

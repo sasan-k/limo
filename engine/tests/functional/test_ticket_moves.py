@@ -32,40 +32,20 @@ def _escalation(client: TestClient) -> dict[str, Any]:
     return item
 
 
-def test_resolver_replan_of_a_built_ticket_waits_for_a_human(
+def test_the_resolvers_replan_of_a_built_ticket_applies_at_once(
     client: TestClient, tmp_path: Path, settings: Settings, llm: FakeLlm
 ) -> None:
-    """The resolver's replan of a ticket whose build ran is a suggestion in the Inbox: the ticket stays where
-    it is until a human picks Re-plan (which applies the fix note) or Retry build."""
+    """The resolver is autonomous: a confident replan of a ticket whose build ran is applied with no human
+    approval, its fix note goes to Plan, and the move says why (the audit)."""
     _built_and_blocked(client, tmp_path, settings)
     action = {"type": "replan", "fix": FIX, "source": "x", "why": "CartTotal is over the line limit"}
-    assert _resolve(client, settings, llm, action)["reason"] == "needs_human"
-    assert get_status(settings, "shop", "TKT-1") == "blocked"
-    item = _escalation(client)
-    assert item["choices"] == ["plan", "build"]
-    assert FIX in item["detail"]
-    assert "CartTotal is over the line limit" in item["detail"]
-    r = client.post(f"/api/inbox/{item['id']}/retry", json={"stage": "plan"})
-    assert r.status_code == 200
+    assert _resolve(client, settings, llm, action)["reason"] == "resolved"
     assert get_status(settings, "shop", "TKT-1") == "todo"
     assert (settings.workspaces_dir / "shop" / "work/reports/TKT-1-replan-1.md").read_text() == f"{FIX}\n"
+    assert not [i for i in client.get("/api/inbox").json() if i["kind"] == "escalation"]
     moved = client.get("/api/projects/shop/board/TKT-1").json()["moves"][0]
     assert (moved["from_status"], moved["to_status"], moved["by"]) == ("blocked", "todo", "limo")
-    assert moved["reason"] == f"You approved the resolver's suggestion: re-plan ({FIX})"
-
-
-def test_retry_build_on_a_suggestion_keeps_the_plan(
-    client: TestClient, tmp_path: Path, settings: Settings, llm: FakeLlm
-) -> None:
-    """Retry build on the resolver's re-plan suggestion sends the ticket to Build, with no re-plan note."""
-    _built_and_blocked(client, tmp_path, settings)
-    _resolve(client, settings, llm, {"type": "retry", "stage": "plan", "why": "plan unclear"})
-    item = _escalation(client)
-    assert client.post(f"/api/inbox/{item['id']}/retry", json={"stage": "build"}).status_code == 200
-    assert get_status(settings, "shop", "TKT-1") == "planned"
-    assert not list((settings.workspaces_dir / "shop" / "work/reports").glob("TKT-1-replan-*.md"))
-    ticket = next(t for t in client.get("/api/projects/shop/board").json()["tickets"] if t["id"] == "TKT-1")
-    assert ticket["moved"]["reason"] == "You chose Retry build in the Inbox"
+    assert moved["reason"] == f"Resolver: re-plan ({FIX})"
 
 
 def test_board_shows_why_a_ticket_moved(

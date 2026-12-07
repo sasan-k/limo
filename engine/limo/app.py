@@ -70,7 +70,7 @@ from limo.hosts.repo import MergeRequestRepo
 from limo.hosts.router import Host, RoutedHost
 from limo.inbox.repo import HoldRepo
 from limo.inbox.service import InboxService
-from limo.incidents.apply import ActionApplier
+from limo.incidents.apply import ActionApplier, TicketHands
 from limo.incidents.audit import ResolverAuditor
 from limo.incidents.repo import IncidentRepo
 from limo.incidents.service import IncidentDeps, IncidentService
@@ -229,7 +229,13 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
         board,
         RequirementLinks(events, RequirementPublisher(git, artifact_branches), reviews),
     )
-    applier = ActionApplier(board, host, IssueRepo(settings.db_path), incident_repo, shipping.add_review)
+    applier = ActionApplier(
+        board,
+        host,
+        IssueRepo(settings.db_path),
+        incident_repo,
+        TicketHands(shipping.add_review, worktrees.reset),
+    )
     approvals = ApprovalService(
         approval_repo, ProjectRepo(settings.db_path), board, settings.approval_attempt_limit
     )

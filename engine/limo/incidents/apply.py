@@ -54,6 +54,21 @@ def _lines(value: Any, limit: int, max_lines: int) -> bool:
 # Sends a note to a Build fix pass on the ticket's open MR (ShippingService.add_review); raises Conflict
 # when the ticket has no open MR.
 SendFix = Callable[[Project, str, str], None]
+# Drops the ticket's uncommitted code so the next build starts from the branch (TicketWorkspaces.reset).
+ResetCode = Callable[[Project, str], None]
+
+
+@dataclass(frozen=True)
+class TicketHands:
+    """What the resolver's actions may do to a ticket's code and MR beyond its status."""
+
+    send_fix: SendFix | None = None
+    reset_code: ResetCode | None = None
+
+
+REPLAN_LIMIT = (
+    3  # re-plans of one ticket on the resolver's own judgment (a loop guard); a human's are not counted
+)
 
 
 class ActionApplier:
@@ -63,22 +78,20 @@ class ActionApplier:
         host: RepoHost,
         issues: IssueRepo,
         repo: IncidentRepo,
-        send_fix: SendFix | None = None,
+        hands: TicketHands | None = None,
     ) -> None:
         self._board = board
         self._host = host
         self._issues = issues
         self._repo = repo
-        self._send_fix = send_fix
+        self._send_fix = (hands or TicketHands()).send_fix
+        self._reset_code = (hands or TicketHands()).reset_code
 
     def apply(
         self, ctx: ApplyContext, action: dict[str, Any] | None, failure: str | None = None
     ) -> Literal["resolved", "needs_human"]:
         """`failure`: what went wrong when the resolver run itself failed (its error and the stage run's)."""
         try:
-            if self._needs_approval(ctx, action):
-                self._suggest(ctx, action)
-                return "needs_human"
             if self._handle(ctx, action):
                 return "resolved"
             if action is not None and action.get("type") == "escalate":
@@ -97,31 +110,6 @@ class ActionApplier:
             return "needs_human"
         except HostError as e:
             raise ExternalError("host_error", "repo host call failed") from e
-
-    def _needs_approval(self, ctx: ApplyContext, action: dict[str, Any] | None) -> bool:
-        """A ticket whose build already ran goes back to Plan only when a human says so: re-planning it
-        throws away built code and costs a new plan and build, so the resolver's call is a suggestion."""
-        if ctx.approved or ctx.incident.human_input or not to_plan(action):
-            return False
-        states, _ = self._board.read(Path(ctx.project.workspace), ctx.project.name)
-        return any(s.id == ctx.incident.ticket and s.build_tries > 0 for s in states)
-
-    def _suggest(self, ctx: ApplyContext, action: dict[str, Any] | None) -> None:
-        ticket = ctx.incident.ticket
-        act = action or {}
-        if act.get("type") == "replan":
-            what = f"re-plan it with this fix: {str(act.get('fix', '')).strip()}"
-        elif act.get("type") == "edit-ticket":
-            what = f'retitle it to "{act.get("title", "")}" and re-plan it'
-        else:
-            what = "re-plan it"
-        why = _why(act)
-        summary = (
-            f"The resolver suggests to {what}."
-            + (f" Why: {why}." if why else "")
-            + f" {ticket} is already built, so Limo did not send it back to Plan on its own."
-        )
-        self.escalate(ctx, summary, f"Re-plan {ticket} as suggested, or retry its build?")
 
     def approve(self, ctx: ApplyContext, action: dict[str, Any] | None) -> bool:
         """Apply a suggestion a human approved (Re-plan in the Inbox); False if it cannot be applied."""
@@ -157,11 +145,18 @@ class ActionApplier:
         stage = action.get("stage")
         if not isinstance(stage, str) or stage not in RETRY_STATUS:
             return False
-        note = action.get("note")
-        if note is not None and (stage != "build" or not _lines(note, 2000, 10)):
-            return False  # a note goes only to Build, ≤ 10 lines
+        note, fresh = action.get("note"), action.get("fresh") is True
+        if (note is not None or fresh) and stage != "build":
+            return False  # a note and a fresh start are for Build only
+        if note is not None and not _lines(note, 4000, 20):
+            return False
         why = _why(action)
         reason = f"{self._who(ctx)}: retry {stage}" + (f" ({why})" if why else "")
+        if fresh:
+            if self._reset_code is None:
+                return False
+            self._reset_code(ctx.project, ctx.incident.ticket)  # rebuild from the branch's committed code
+            reason += " from clean code"
         if note is not None:
             reason += " with a note for Build"
             self._repo.set_note_pending(ctx.incident.id, True)  # the next build run gets it (consume_note)
@@ -204,9 +199,9 @@ class ActionApplier:
 
     def _replan(self, ctx: ApplyContext, action: dict[str, Any]) -> bool:
         fix = action.get("fix")
-        # once per ticket on the resolver's own judgment; a replan a human asked for is always allowed
+        # up to REPLAN_LIMIT per ticket on the resolver's own judgment; a replan a human asked for always
         human = ctx.incident.human_input or ctx.approved
-        if not _lines(fix, 500, 3) or (self._has_replan(ctx) and not human):
+        if not _lines(fix, 1500, 10) or (self._replans(ctx) >= REPLAN_LIMIT and not human):
             return False
         report = (
             reports_dir(Path(ctx.project.workspace)) / f"{ctx.incident.ticket}-replan-{ctx.incident.k}.md"
@@ -231,9 +226,9 @@ class ActionApplier:
             return False
         return True
 
-    def _has_replan(self, ctx: ApplyContext) -> bool:
+    def _replans(self, ctx: ApplyContext) -> int:
         actions = self._repo.actions_for(ctx.project.id, ctx.incident.ticket)
-        return any(json.loads(text).get("type") == "replan" for text in actions)
+        return sum(1 for text in actions if json.loads(text).get("type") == "replan")
 
     def escalate(self, ctx: ApplyContext, summary: str, ask: str) -> None:
         """The ticket waits in the Inbox with the ask; nothing goes to its issue (no comment, no label)."""

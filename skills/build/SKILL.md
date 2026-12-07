@@ -51,11 +51,12 @@ After the last step:
    read ADRs. These ship in the ticket's MR with the code.
 
 ## Note (task has `note:` and no `review=`)
-The resolver, or a human through it, allows one extra change outside the plan (e.g. bump a tool pin in
-`mise.toml` / `.tool-versions` to the version CI uses, add a missing dev dependency). Before the plan's steps:
-make exactly that change, run what the note says to check it (commands run through `mise exec`, which installs
-a newly pinned tool), then follow the plan as usual. The note allows only what it names; list the change in the
-report's Files changed. If the change itself fails, stop and say why.
+The resolver, or a human through it, gives changes to make, outside the plan if needed (e.g. bump a tool pin in
+`mise.toml` / `.tool-versions` to the version CI uses, add a missing dev dependency, correct a step's code, a file
+the plan missed). Before the plan's steps: make exactly those changes, run what the note says to check them
+(commands run through `mise exec`, which installs a newly pinned tool), then follow the plan as usual (with a
+correction to a step, follow the note for that step). The note allows only what it names; list its changes in
+the report's Files changed. If a change itself fails, stop and say why.
 
 ## Review fix (task has `review=<k>`)
 The MR is open; the `note:` lists the reviewers' new comments (`- @login: comment`) and the engine's own

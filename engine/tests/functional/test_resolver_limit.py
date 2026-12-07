@@ -41,7 +41,7 @@ def _resolve_once(client: TestClient, settings: Settings) -> None:
 def _two_resolves(client: TestClient, tmp_path: Path, settings: Settings, llm: FakeLlm) -> None:
     add_cart_project(client, tmp_path)
     llm.responder = resolver_responder(settings.skills_dir, RETRY)
-    for _ in range(2):
+    for _ in range(3):  # the loop guard: 3 resolver runs
         _resolve_once(client, settings)
     set_status(settings, "shop", "TKT-1", "blocked")
 
@@ -79,7 +79,7 @@ def test_ft_10_15_limit_escalation_explains_itself(
     assert "work/reports/TKT-1-verify-r1-1.md" in item["detail"]
     assert "R-1 test file exceeds size limit" in item["detail"]
     assert "build_tries=6" in item["detail"]
-    bundle = (settings.workspaces_dir / "shop" / "work/incidents/TKT-1-3.md").read_text()
+    bundle = (settings.workspaces_dir / "shop" / "work/incidents/TKT-1-4.md").read_text()
     assert "- latest report: work/reports/TKT-1-verify-r1-1.md" in bundle
     assert "- report digest: result: fail, route: human" in bundle
     assert "R-1 test file exceeds size limit" in bundle

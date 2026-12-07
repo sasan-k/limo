@@ -1,8 +1,8 @@
 ---
 ticket: TKT-<n>
 incident: <k>
-trigger: <blocked | no-transition | crash | timeout | limits | question | human-reply | human-request>
-diagnosis: <transient | no-transition | answerable | underspecified | plan-detail | plan-shape | build-env | build-fix | human-directed | other>
+trigger: <blocked | no-transition | crash | timeout | limits | question | send-back | human-reply | human-request>
+diagnosis: <transient | no-transition | answerable | underspecified | plan-detail | plan-shape | build-env | build-fix | send-back | rebuild | human-directed | other>
 confidence: <high | low>
 ---
 # Resolve report TKT-<n> #<k>
@@ -19,10 +19,10 @@ confidence: <high | low>
 ```json
 {"type": "retry", "stage": "<plan|build|verify|close>", "why": "<one line>"}
 ```
-<!-- retry build may carry "note": "<an extra change Build makes first, ≤ 10 lines>" -->
+<!-- retry build may carry "note": "<changes Build makes first, ≤ 20 lines>" and "fresh": true (rebuild from the branch's committed code) -->
 <!-- every action takes "why": one line a human reads in the ticket's history
      or {"type": "answer", "question": "Q-<n>", "answer": "<one line>", "source": "<evidence>"}
      or {"type": "edit-ticket", "title": "<one line>", "source": "<evidence>"}
-     or {"type": "replan", "fix": "<exact plan correction, ≤ 3 lines>", "source": "<evidence>"}
+     or {"type": "replan", "fix": "<exact plan correction, ≤ 10 lines>", "source": "<evidence>"}
      or {"type": "fix", "note": "<what Build fixes on the open MR, ≤ 20 lines>", "why": "<one line>"}
      or {"type": "escalate", "summary": "<≤ 3 lines>", "ask": "<one question for a human>"} -->

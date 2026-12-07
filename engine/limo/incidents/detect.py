@@ -4,7 +4,9 @@ from limo.agents.models import Run
 from limo.requirements.paths import incidents_dir
 from limo.runner.tickets import TicketState
 
-SEND_BACK = "send-back"  # verify sent the ticket back to Plan: a human decides, no resolver
+SEND_BACK = (
+    "send-back"  # verify sent the ticket back to Plan: the resolver decides (re-plan, retry build, accept)
+)
 
 
 def trigger_for(

@@ -8,9 +8,17 @@ from fastapi.testclient import TestClient
 
 from limo.config import Settings
 from limo.llm.ports import LlmError
-from tests.builders import add_cart_project, fx_env, get_status, set_status, wait_run, write_workspace_file
+from tests.builders import (
+    add_cart_project,
+    fx_env,
+    get_status,
+    set_status,
+    ticket_dir,
+    wait_run,
+    write_workspace_file,
+)
 from tests.fakes.host import FakeHost
-from tests.fakes.llm import FakeLlm, resolver_responder
+from tests.fakes.llm import FakeLlm, final, resolver_responder, tool_use
 
 STEP = "/api/projects/shop/step"
 INCIDENTS = "/api/projects/shop/incidents"
@@ -128,7 +136,8 @@ def test_ft_19_3_invalid_action_escalates(
 def test_ft_19_4_replan_note_reaches_next_plan(
     client: TestClient, tmp_path: Path, settings: Settings, llm: FakeLlm, host: FakeHost
 ) -> None:
-    """FT-19.4 a replan action gives the next plan run a note; a second replan escalates."""
+    """FT-19.4 a replan action gives the next plan run a note; past 3 replans on its own judgment it
+    escalates."""
     fix = "define IssueRef before the fake host step"
     _block_with(client, tmp_path, settings, llm, {"type": "replan", "fix": fix, "source": "x"})
     body = _flow(client)
@@ -140,6 +149,9 @@ def test_ft_19_4_replan_note_reaches_next_plan(
     notes = [r for r in llm.requests if f"note: {fix}" in r.messages[0]["content"]]
     assert notes
     assert (settings.workspaces_dir / "shop" / "work/reports/TKT-1-replan-1.md").exists()
+    for _ in range(2):  # the second and third replans still apply (REPLAN_LIMIT 3)
+        set_status(settings, "shop", "TKT-1", "blocked")
+        assert _flow(client)["reason"] == "resolved"
     set_status(settings, "shop", "TKT-1", "blocked")
     again = _flow(client)
     assert again["reason"] == "needs_human"
@@ -150,13 +162,16 @@ def test_ft_19_4_replan_note_reaches_next_plan(
 def test_replan_a_human_asks_for_is_allowed_after_the_limit(
     client: TestClient, tmp_path: Path, settings: Settings, llm: FakeLlm
 ) -> None:
-    """The once-per-ticket replan limit covers the resolver's own judgment, not a replan a human asked for
+    """The per-ticket replan limit covers the resolver's own judgment, not a replan a human asked for
     through inbox Continue."""
     replan = {"type": "replan", "fix": "verify STEP-9 with types only", "source": "x"}
     _block_with(client, tmp_path, settings, llm, replan)
     assert _flow(client)["reason"] == "resolved"
-    set_status(settings, "shop", "TKT-1", "blocked")
-    assert _flow(client)["reason"] == "needs_human"
+    for _ in range(2):
+        set_status(settings, "shop", "TKT-1", "blocked")
+        assert _flow(client)["reason"] == "resolved"
+    set_status(settings, "shop", "TKT-1", "blocked")  # after 3 resolver runs the loop guard asks a human
+    assert client.post(STEP).json()["reason"] == "needs_human"
     item = next(i for i in client.get("/api/inbox").json() if i["kind"] == "escalation")
     started = client.post(f"/api/inbox/{item['id']}/continue", json={"response": "Replan with run: all"})
     assert started.json()["reason"] == "resolving"
@@ -380,3 +395,20 @@ def test_a_retry_note_for_another_stage_is_refused(
     _block_with(client, tmp_path, settings, llm, action)
     wait_run(client, client.post(STEP).json()["run"]["id"])
     assert client.post(STEP).json()["reason"] == "needs_human"
+
+
+def test_a_fresh_retry_rebuilds_from_clean_code(
+    client: TestClient, tmp_path: Path, settings: Settings, llm: FakeLlm
+) -> None:
+    """retry build with fresh: the worktree's uncommitted code from earlier tries is dropped first."""
+    add_cart_project(client, tmp_path)
+    set_status(settings, "shop", "TKT-1", "planned")
+    llm.script = [tool_use("write_file", {"path": "src/leftover.py", "content": "half done\n"}), final()]
+    wait_run(client, client.post(STEP).json()["run"]["id"])  # stops: the ticket stays planned
+    leftover = ticket_dir(settings, "shop", "TKT-1") / "src/leftover.py"
+    assert leftover.is_file()
+    action = {"type": "retry", "stage": "build", "fresh": True, "why": "earlier tries left a broken tree"}
+    llm.responder = resolver_responder(settings.skills_dir, _answer(action))
+    assert _flow(client)["reason"] == "resolved"
+    assert not leftover.exists()
+    assert get_status(settings, "shop", "TKT-1") == "planned"

@@ -20,15 +20,15 @@ flowchart LR
     S4{4 · Verify<br/>high model}
     S4 -->|pass: verified| S5[5 · Close<br/>light model]
     S4 -->|build failure<br/>build_tries < 2| S3
-    S4 -->|plan failure, or build failure<br/>after 2 tries: sent back<br/>Inbox hold, no resolver| H2
+    S4 -->|plan failure, or build failure<br/>after 2 tries: sent back<br/>to the resolver| R
     H2 -->|Re-plan / Retry build /<br/>Accept as is| S2
     S4 -->|spec failure<br/>blocked| R
-    S4 -->|blocked, resolver tried 2×<br/>since last plan revision / reply:<br/>inbox with report digest| H2
+    S4 -->|blocked, resolver tried 3×<br/>since last plan revision / reply:<br/>inbox with report digest| H2
     R{{Resolver<br/>high model}}
     ASK([Ask the resolver<br/>ticket details, any time]) -->|human-request:<br/>open incidents close| R
     R -->|fix: note → fix pass<br/>on the open MR ·<br/>retry build + note:<br/>one extra change, then the plan| S3
-    R -->|high confidence:<br/>retry / answer Q / edit ticket<br/>ticket not built yet| S2
-    R -->|re-plan of a built ticket:<br/>suggestion, Inbox<br/>Re-plan / Retry build| H2
+    R -->|high confidence, no approval:<br/>retry / rebuild fresh / answer Q /<br/>edit ticket / re-plan (built too)| S2
+    R -->|only a strong case:<br/>spec decision, human-only access,<br/>no evidence, loop guard| H2
     R -.->|every incident: why, sent by,<br/>diagnosis, action, result, moves| AUD[(Resolver audit<br/>page + ticket details)]
     AUD -.->|with moves, runs, review feedback:<br/>Summarize button| SUM[[Ticket summary<br/>Haiku · no tools · a few bullets]]
     R -.->|gitlab-query| GL[(GitLab<br/>issue with full spec + MR per ticket)]
