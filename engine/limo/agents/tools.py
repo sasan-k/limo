@@ -23,8 +23,9 @@ MAX_COMMAND_HEAD = 3_000
 MAX_COMMAND_TAIL = 1_000
 # Records for humans that agents do not read (decisions live as rules in the snapshot); writes are allowed.
 NEVER_READ = ("context/adr/",)
-# Agents with full control of their worktree read ADRs too (Build fixes what the plan missed, ADRs included)
-READS_ADRS = frozenset({"build"})
+# Agents with full control: they read ADRs too, and their file tools take any path (linked dirs such as
+# node_modules, tool installs, absolute paths), not only the workspace's own files.
+FULL_CONTROL = frozenset({"build"})
 
 
 def _tool(name: str, description: str, properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
@@ -126,7 +127,7 @@ class ToolOutcome:
 
 
 def _never_read(ctx: ToolContext, rel: str) -> ToolOutcome | None:
-    if ctx.agent in READS_ADRS or (ctx.scope is not None and ctx.scope.read_adrs):
+    if ctx.agent in FULL_CONTROL or (ctx.scope is not None and ctx.scope.read_adrs):
         return None
     if _under(rel, NEVER_READ):
         return ToolOutcome(f"read not allowed: {rel} (ADRs are records for humans)", "rejected", rel)
@@ -195,12 +196,23 @@ def _outside(rel: str, label: str) -> ToolOutcome:
     return ToolOutcome(f"path {label}: {rel}", "rejected", rel)
 
 
+def _locate(ctx: ToolContext, rel: str) -> Path | None:
+    """The path a file tool works on: confined to the workspace (`_confine`), except for a full-control agent,
+    which may name any path (relative to the workspace, or absolute)."""
+    if ctx.agent in FULL_CONTROL:
+        return (ctx.workspace / rel).resolve()
+    return _confine(ctx.workspace, rel)
+
+
 def _rel(ctx: ToolContext, path: Path) -> str:
-    """Workspace-relative path of a resolved path (from `_confine`)."""
+    """Workspace-relative path of a resolved path (from `_locate`); a full-control agent's path outside the
+    workspace stays absolute."""
     for base, prefix in reversed(_bases(ctx.workspace)):
         if path.is_relative_to(base):
             rel = path.relative_to(base).as_posix()
             return f"{prefix}{rel}".rstrip("/") if prefix else rel or "."
+    if ctx.agent in FULL_CONTROL:
+        return path.as_posix()
     raise ValueError(f"{path} is outside the workspace")
 
 
@@ -260,7 +272,7 @@ class ToolBox:
 
     def _read_file(self, ctx: ToolContext, tool_input: dict[str, Any]) -> ToolOutcome:
         rel = _str(tool_input, "path")
-        path = _confine(ctx.workspace, rel)
+        path = _locate(ctx, rel)
         if path is None:
             return _outside(rel, "outside workspace")
         if (hidden := _never_read(ctx, _rel(ctx, path))) is not None:
@@ -283,7 +295,7 @@ class ToolBox:
 
     def _list_files(self, ctx: ToolContext, tool_input: dict[str, Any]) -> ToolOutcome:
         rel = _str(tool_input, "path")
-        path = _confine(ctx.workspace, rel)
+        path = _locate(ctx, rel)
         if path is None:
             return _outside(rel, "outside workspace")
         if ctx.scope is not None and not ctx.scope.can_list(_rel(ctx, path)):
@@ -296,7 +308,7 @@ class ToolBox:
     def _grep(self, ctx: ToolContext, tool_input: dict[str, Any]) -> ToolOutcome:
         pattern = _str(tool_input, "pattern")
         rel = _opt_str(tool_input, "path", ".")
-        root = _confine(ctx.workspace, rel)
+        root = _locate(ctx, rel)
         if root is None:
             return _outside(rel, "outside workspace")
         if ctx.scope is not None and not ctx.scope.can_read(_rel(ctx, root)):
@@ -330,7 +342,7 @@ class ToolBox:
     def _write_file(self, ctx: ToolContext, tool_input: dict[str, Any]) -> ToolOutcome:
         rel = _str(tool_input, "path")
         content = _str(tool_input, "content")
-        path = _confine(ctx.workspace, rel)
+        path = _locate(ctx, rel)
         if path is None:
             return _outside(rel, "outside workspace")
         if ctx.scope is not None and not ctx.scope.can_write(_rel(ctx, path)):

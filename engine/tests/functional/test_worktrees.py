@@ -91,17 +91,18 @@ def test_ft_20_3_finished_ticket_worktree_is_removed_and_work_kept(
     assert (workspace / "work/requirements/RQ-1/map.yaml").is_file()
 
 
-def test_ft_20_4_paths_through_the_work_link_cannot_escape(
+def test_ft_20_4_build_reads_outside_its_worktree(
     client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
 ) -> None:
-    """FT-20.4 in a worktree, a path that climbs out through the work/ link is rejected."""
+    """FT-20.4 Build has full control: a path that climbs out of its worktree (here through the work/ link,
+    as through node_modules or to a tool install) is read, never refused."""
     add_cart_project(client, tmp_path)
     set_status(settings, "shop", "TKT-1", "planned")
     llm.script = [tool_use("read_file", {"path": "work/../../shop/src/cart.py"})]
     wait_run(client, _step(client)["run"]["id"])
     result = llm.requests[1].messages[-1]["content"][0]
-    assert result["is_error"] is True
-    assert "outside workspace" in result["content"]
+    assert result["is_error"] is False
+    assert "def total" in result["content"]
 
 
 def test_worktree_links_installed_dependencies_and_removal_keeps_them(

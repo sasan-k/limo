@@ -63,6 +63,26 @@ def test_ft_2_10_path_escape_is_rejected(client: TestClient, llm: FakeLlm, tmp_p
     assert result["content"] == "path outside workspace: ../outside.txt"
 
 
+def test_build_file_tools_take_any_path(client: TestClient, llm: FakeLlm, tmp_path: Path) -> None:
+    """Build has full control: read_file, list_files and write_file take an absolute path outside the
+    workspace (a tool install, a linked dependency dir); other agents stay confined (FT-2.10)."""
+    add_cart_project(client, tmp_path)
+    outside = tmp_path / "tool-install"
+    outside.mkdir()
+    (outside / "version.txt").write_text("1.2.3\n")
+    llm.script = [
+        tool_use("read_file", {"path": str(outside / "version.txt")}, "tu_1"),
+        tool_use("list_files", {"path": str(outside)}, "tu_2"),
+        tool_use("write_file", {"path": str(outside / "pin.txt"), "content": "2.0.0\n"}, "tu_3"),
+    ]
+    start_and_wait(client, "build")
+    results = [r.messages[-1]["content"][0] for r in llm.requests[1:4]]
+    assert [r["is_error"] for r in results] == [False, False, False]
+    assert results[0]["content"].endswith("1.2.3\n")
+    assert "version.txt" in results[1]["content"]
+    assert (outside / "pin.txt").read_text() == "2.0.0\n"
+
+
 def test_ft_2_11_missing_file_is_an_error(client: TestClient, llm: FakeLlm, tmp_path: Path) -> None:
     """FT-2.11 read_file of a missing file gives an error tool_result and an error tool call."""
     add_cart_project(client, tmp_path)

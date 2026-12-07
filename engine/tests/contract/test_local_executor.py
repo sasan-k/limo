@@ -31,3 +31,16 @@ def test_fx_runs_without_the_repo_toolchain(tmp_path: Path) -> None:
     result = LocalExecutor(path_prefix=scripts).run(["fx", "status"], tmp_path, 30.0)
 
     assert (result.code, result.stdout.strip()) == (0, "fx-ok"), result.stderr
+
+
+def test_commands_get_the_engine_environment_but_not_its_credentials(tmp_path: Path, monkeypatch) -> None:
+    """Proxies, CA certificates and tool config reach commands (installs work as in the user's shell); Limo's
+    tokens and settings do not."""
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example:3128")
+    monkeypatch.setenv("GITHUB_TOKEN", "secret")
+    monkeypatch.setenv("LIMO_DATA_DIR", "/x")
+    argv = ["sh", "-c", 'echo "$HTTPS_PROXY|${GITHUB_TOKEN:-none}|${LIMO_DATA_DIR:-none}"']
+
+    result = LocalExecutor().run(argv, tmp_path, 30.0)
+
+    assert result.stdout.strip() == "http://proxy.example:3128|none|none", result.stderr

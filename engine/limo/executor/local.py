@@ -11,6 +11,25 @@ OUTPUT_LIMIT = 20_000  # what a test or tool run keeps of its output (it is show
 # fx is Limo's own stdlib script: the target repo's toolchain has nothing to do with it.
 DIRECT = frozenset({"git", "glab", "fx"})
 PARSED = frozenset({"git", "glab"})  # output Limo parses (JSON, file lists): never cut
+# Kept from commands: Limo's own credentials and settings, and the engine's own virtualenv. Everything else of
+# the engine's environment (proxies, CA certificates, locale, mise/npm/pip config) reaches every command, so a
+# tool install or upgrade works as it does in the user's shell.
+KEPT_OUT = frozenset(
+    {
+        "ANTHROPIC_API_KEY",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "GITHUB_TOKEN",
+        "GH_TOKEN",
+        "GITLAB_TOKEN",
+        "GLAB_TOKEN",
+        "VIRTUAL_ENV",
+    }
+)
+
+
+def command_env() -> dict[str, str]:
+    """The engine's environment without what `KEPT_OUT` and `LIMO_*` name."""
+    return {k: v for k, v in os.environ.items() if k not in KEPT_OUT and not k.startswith("LIMO_")}
 
 
 class LocalExecutor:
@@ -26,7 +45,7 @@ class LocalExecutor:
         path = os.environ.get("PATH", "")
         if self._path_prefix is not None:
             path = f"{self._path_prefix}{os.pathsep}{path}"
-        base = {"PATH": path, "HOME": os.environ.get("HOME", "")}
+        base = {**command_env(), "PATH": path, "HOME": os.environ.get("HOME", "")}
         if self._trusted is not None:
             base["MISE_TRUSTED_CONFIG_PATHS"] = str(self._trusted)
         try:
