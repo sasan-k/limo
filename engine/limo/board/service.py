@@ -14,7 +14,7 @@ from limo.projects.repo import ProjectRepo
 from limo.projects.ticket_repos import planned_repo
 from limo.requirements.paths import plan_rel, requirements_dir
 from limo.requirements.ticket_doc import TicketMeta, rq_blocks, ticket_spec
-from limo.runner.repo import QueueRepo
+from limo.runner.repo import QueueRepo, StartedRepo
 from limo.runner.tickets import TicketBoard
 
 
@@ -24,7 +24,7 @@ class BoardService:
         projects: ProjectRepo,
         tickets: TicketBoard,
         runs: RunService,
-        queues: tuple[QueueRepo, MergeRequestRepo, IssueRepo, MoveRepo],
+        queues: tuple[QueueRepo, MergeRequestRepo, IssueRepo, MoveRepo, StartedRepo],
     ) -> None:
         self._projects = projects
         self._mrs = queues[1]
@@ -33,6 +33,7 @@ class BoardService:
         self._tickets = tickets
         self._runs = runs
         self._queue = queues[0]
+        self._started = queues[4]
 
     def board(self, project_name: str, requirement: str | None = None, text: str | None = None) -> Board:
         """The project's tickets; `requirement` keeps one RQ-n's, `text` those whose title, scenario
@@ -81,9 +82,11 @@ class BoardService:
 
     def ticket(self, project_name: str, ticket_id: str) -> TicketDetail:
         project = self._project(project_name)
-        ticket = next((t for t in self._board(project) if t.id == ticket_id), None)
+        tickets = self._board(project)
+        ticket = next((t for t in tickets if t.id == ticket_id), None)
         if ticket is None:
             raise NotFound("ticket_not_found", f"ticket {ticket_id} not found")
+        done = {t.id for t in tickets if t.status == "done"}
         workspace = Path(project.workspace)
         blocks = rq_blocks(workspace, ticket.requirement)
         plan = workspace / plan_rel(ticket.id)
@@ -103,6 +106,8 @@ class BoardService:
             plan=plan.read_text() if plan.is_file() else None,
             runs=self._runs.runs_for_ticket(project.id, ticket.id),
             moves=self._moves.for_ticket(project.name, ticket.id),
+            started=ticket.id in self._started.list(project.id),
+            waiting_on=[d for d in ticket.depends_on if d not in done and d != ticket.part_of],
         )
 
     def _project(self, name: str) -> Project:

@@ -1,4 +1,6 @@
 import re
+import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -224,9 +226,13 @@ def _grep_lines(file: Path, name: str, regex: re.Pattern[str]) -> list[str]:
 
 
 class ToolBox:
-    def __init__(self, executor: Executor, timeout_s: float) -> None:
+    def __init__(self, executor: Executor, timeout_s: float, exclusive: str = "") -> None:
+        """`exclusive`: a regex; run_command calls matching it wait for one another across every run (they
+        bind fixed ports, e2e servers, and would collide when tickets build side by side)."""
         self._executor = executor
         self._timeout_s = timeout_s
+        self._exclusive = re.compile(exclusive) if exclusive else None
+        self._exclusive_lock = threading.Lock()
         self._handlers: dict[str, Callable[[ToolContext, dict[str, Any]], ToolOutcome]] = {
             "read_file": self._read_file,
             "list_files": self._list_files,
@@ -340,8 +346,21 @@ class ToolBox:
         if ctx.scope is not None and (not argv or not ctx.scope.can_run(argv[0])):
             allowed = ", ".join(ctx.scope.commands or ())
             return ToolOutcome(f"command not allowed: {target} (allowed: {allowed})", "rejected", target)
+        if self._exclusive is None or not self._exclusive.search(target):
+            return self._execute(ctx, argv, target, self._timeout_s)
+        started = time.monotonic()
+        if not self._exclusive_lock.acquire(timeout=self._timeout_s / 2):
+            text = "command not run: another run is using the e2e test ports; run it again"
+            return ToolOutcome(text, "error", target)
         try:
-            result = self._executor.run(argv, ctx.workspace, self._timeout_s, env=ctx.env)
+            left = self._timeout_s - (time.monotonic() - started)
+            return self._execute(ctx, argv, target, left)
+        finally:
+            self._exclusive_lock.release()
+
+    def _execute(self, ctx: ToolContext, argv: list[str], target: str, timeout_s: float) -> ToolOutcome:
+        try:
+            result = self._executor.run(argv, ctx.workspace, timeout_s, env=ctx.env)
         except ExecutorError as e:
             return ToolOutcome(f"command failed: {e}", "error", target)
         if result.code != 0:

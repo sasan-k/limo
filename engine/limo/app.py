@@ -92,7 +92,7 @@ from limo.requirements.repo import RequirementRepo
 from limo.requirements.service import RequirementLinks, RequirementService
 from limo.runner.loop import LoopConfig, RunnerLoop
 from limo.runner.recovery import RecoveryService
-from limo.runner.repo import QueueRepo
+from limo.runner.repo import QueueRepo, StartedRepo
 from limo.runner.service import RunnerDeps, RunnerService
 from limo.runner.shipping import ShippingService, ShipStores
 from limo.runner.tickets import TicketBoard
@@ -156,7 +156,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     )
     inbox = InboxService(HoldRepo(settings.db_path))
     models = {agent: settings.model_for(agent) for agent in AGENT_NAMES}
-    tools = ToolBox(deps.executor, settings.command_timeout_s)
+    tools = ToolBox(deps.executor, settings.command_timeout_s, settings.exclusive_commands)
     activity = RunActivity()
     gateway = McpGateway(tools, RunRepo(settings.db_path), activity)
     agent_cli = AgentCliSettings(
@@ -273,6 +273,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             views=views,
             repos=project_repos,
             reviews=reviews,
+            started=StartedRepo(settings.db_path),
             wait_for_requirement_merge=settings.wait_for_requirement_merge,
             verify_stage=settings.verify_stage,
         ),
@@ -329,6 +330,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             MergeRequestRepo(settings.db_path),
             IssueRepo(settings.db_path),
             MoveRepo(settings.db_path),
+            StartedRepo(settings.db_path),
         ),
     )
     app.include_router(board_router(board_service))

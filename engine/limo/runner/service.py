@@ -24,7 +24,7 @@ from limo.projects.ticket_repos import ProjectRepos
 from limo.requirements.paths import plan_rel
 from limo.requirements.service import RequirementService
 from limo.runner.models import PollResult, StepResult
-from limo.runner.repo import QueueRepo
+from limo.runner.repo import QueueRepo, StartedRepo
 from limo.runner.shipping import ShippingService
 from limo.runner.tickets import TicketBoard, TicketRef, TicketState
 from limo.vcs.git import GitError
@@ -53,6 +53,12 @@ def _deps_done(state: TicketState, done: set[str]) -> bool:
     return all(dep in done or dep == state.part_of for dep in state.depends_on)
 
 
+def waiting_on(state: TicketState, states: list[TicketState]) -> list[str]:
+    """The tickets it depends on that are not done yet (the ticket it is a part of never counts)."""
+    done = {s.id for s in states if s.status == "done"}
+    return [dep for dep in state.depends_on if dep not in done and dep != state.part_of]
+
+
 @dataclass(frozen=True)
 class RunnerDeps:
     runs: RunService
@@ -70,6 +76,7 @@ class RunnerDeps:
     views: PlanViews
     repos: ProjectRepos
     reviews: ArtifactReviews
+    started: StartedRepo
     wait_for_requirement_merge: bool = False  # tickets wait for their RQ MR to merge
     verify_stage: bool = False  # Verify + Close after Build; off: Build → MR
 
@@ -97,6 +104,7 @@ class RunnerService:
         self._views = deps.views
         self._repos = deps.repos
         self._reviews = deps.reviews
+        self._started = deps.started
         self._wait_for_merge = deps.wait_for_requirement_merge
         self._verify = deps.verify_stage
         self._next = NEXT_AGENT if deps.verify_stage else NO_VERIFY
@@ -148,7 +156,8 @@ class RunnerService:
         if self._ship_pending(project, states):
             return StepResult(run=None, reason="shipped")
         planned = {t for t in ready if (Path(project.workspace) / plan_rel(t)).is_file()}
-        target = self._target(states, [t for t in ready if t in planned], active)
+        started = self._current_started(project, states)
+        target = self._target(states, [t for t in ready if t in planned], (active, started))
         if isinstance(target, str):
             reason = "requirement_unmerged" if target == "no_ready_ticket" and unmerged else target
             return StepResult(run=None, reason=reason)
@@ -400,12 +409,14 @@ class RunnerService:
         return False
 
     def _target(
-        self, states: list[TicketState], revisions: list[str], active: set[str]
+        self, states: list[TicketState], revisions: list[str], groups: tuple[set[str], set[str]]
     ) -> "Target | Literal['no_ready_ticket', 'ticket_limit']":
         """Continue a ticket already under way (built, verified, or planned with a build tried); else build a
         planned ticket whose dependencies are done, or re-plan a queued ticket that already has a plan
         (`revisions`), while under the active limit. First plans never start here: Plan on the Board plans
-        the planning column in one run."""
+        the planning column in one run. `groups` = (active groups, tickets a human started): a started
+        ticket builds and re-plans outside the limit and does not count toward it."""
+        active, started = groups
         target: Target | None = next(
             ((self._next[s.status], s.id, s.status) for s in states if _active(s) and s.status in self._next),
             None,
@@ -419,7 +430,14 @@ class RunnerService:
             return ("build", joining.id, "planned")
         if not builds and not revisions:
             return "no_ready_ticket"
-        if len(active) >= self._max_active:
+        own = next((s.id for s in builds if s.id in started), None)
+        if own is not None:
+            return ("build", own, "planned")
+        own = next((t for t in revisions if t in started), None)
+        if own is not None:
+            return ("plan", own, "todo")
+        by_human = {s.group for s in states if s.id in started}
+        if len(active - by_human) >= self._max_active:
             return "ticket_limit"
         if builds:
             return ("build", builds[0].id, "planned")
@@ -435,6 +453,45 @@ class RunnerService:
         self._remove_worktrees(project, finished)
         parts = {s.id for s in states if s.part_of is not None and s.part_of in queued}
         return (queued | parts) - finished
+
+    def _current_started(self, project: Project, states: list[TicketState]) -> set[str]:
+        """Tickets a human started building, until done or abandoned."""
+        started = self._started.list(project.id)
+        finished = {s.id for s in states if s.status in FINISHED}
+        if finished & started:
+            self._started.remove(project.id, finished & started)
+        return started - finished
+
+    def start_build(self, project_name: str, ticket: str) -> StepResult:
+        """Start build, by a human: a planned ticket whose dependencies are done builds now, beside the
+        runner's own ticket and outside the active limit (it stays outside until done). Without a free run
+        slot it starts once one frees."""
+        with self._lock:
+            project = self._projects.get_by_name(project_name)
+            if project is None:
+                raise NotFound("project_not_found", f"project {project_name} not found")
+            states, _ = self._board.read(Path(project.workspace), project.name)
+            state = next((s for s in states if s.id == ticket), None)
+            if state is None:
+                raise NotFound("ticket_not_found", f"{ticket} not found")
+            if state.status != "planned" or not (Path(project.workspace) / plan_rel(ticket)).is_file():
+                raise Conflict(
+                    "ticket_not_planned", f"{ticket} is {state.status}; only a planned ticket builds"
+                )
+            waiting = waiting_on(state, states)
+            if waiting:
+                raise Conflict("dependencies_not_done", f"{ticket} waits for {', '.join(waiting)} to be done")
+            if ticket in self._runs.active_tickets(project.id):
+                raise Conflict("run_active", f"{ticket} has a run under way")
+            if ticket in set(self._inbox.held_tickets(project.id)) | self._incidents.open_tickets(project.id):
+                raise Conflict("ticket_held", f"{ticket} waits in the Inbox; answer it there first")
+            self._started.add(project.id, ticket)
+            if self._runs.active_count() >= self._max_concurrent:
+                return StepResult(run=None, reason="run_active")
+            note = self._incidents.consume_note(project, ticket, "build")
+            return self._dispatch(
+                project, RunIn(agent="build", ticket=ticket, ticket_status="planned", note=note)
+            )
 
     def _remove_worktrees(self, project: Project, finished: set[str]) -> None:
         """A done or abandoned ticket's worktree is deleted; its branch stays."""

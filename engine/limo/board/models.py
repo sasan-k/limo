@@ -87,3 +87,5 @@ class TicketDetail(BaseModel):
     plan: str | None
     runs: list[Run]
     moves: list[TicketMove] = []  # its status history, newest first
+    started: bool = False  # a human started its build (Start build): it runs outside the active limit
+    waiting_on: list[str] = []  # tickets it depends on that are not done yet

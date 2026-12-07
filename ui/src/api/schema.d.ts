@@ -649,6 +649,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{name}/tickets/{ticket}/build": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Build
+         * @description Start build: a planned ticket whose dependencies are done builds now, outside the active limit.
+         */
+        post: operations["start_build_api_projects__name__tickets__ticket__build_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{name}/tickets/{ticket}/resolver": {
         parameters: {
             query?: never;
@@ -2287,7 +2307,7 @@ export interface components {
         /**
          * RunActivityView
          * @description What a run is doing now (GET /api/runs/{id}/activity): its live session (None: no agent session
-         *     open in this engine: between sessions, finished, or the engine restarted), the tool calls in flight,
+         *     open: queued, between build windows, or finished), the tool calls in flight,
          *     its processes, the latest finished tool calls, and the limits that end a quiet run.
          */
         RunActivityView: {
@@ -2437,6 +2457,16 @@ export interface components {
              * @default []
              */
             moves: components["schemas"]["TicketMove"][];
+            /**
+             * Started
+             * @default false
+             */
+            started: boolean;
+            /**
+             * Waiting On
+             * @default []
+             */
+            waiting_on: string[];
         };
         /**
          * TicketIssue
@@ -3906,6 +3936,38 @@ export interface operations {
                 "application/json": components["schemas"]["ReviewIn"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StepResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_build_api_projects__name__tickets__ticket__build_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                ticket: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

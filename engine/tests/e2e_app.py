@@ -29,7 +29,7 @@ CONTEXT = {
 
 def build_app(seed: bool = True) -> FastAPI:
     data_dir = Path(tempfile.mkdtemp(prefix="limo-e2e-"))
-    settings = Settings(data_dir=data_dir, agent_backend="api", _env_file=None)
+    settings = Settings(data_dir=data_dir, agent_backend="api", runner_on_start=False, _env_file=None)
     deps = Deps(executor=LocalExecutor(path_prefix=settings.scripts_dir), llm=FakeLlm(), host=FakeHost())
     app = create_app(settings, deps)
     if seed:

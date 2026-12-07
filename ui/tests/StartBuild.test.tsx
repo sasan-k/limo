@@ -1,0 +1,49 @@
+import { fireEvent, screen, within } from "@testing-library/react";
+import { beforeEach, expect, test, vi } from "vitest";
+
+import type { TicketDetail } from "@/api/types";
+
+import { board, detail } from "./boardFixtures";
+import { renderApp, serveApi } from "./harness";
+
+beforeEach(() => {
+  window.matchMedia = vi.fn().mockReturnValue({ matches: false });
+});
+
+async function openTicket(d: TicketDetail, extra: Record<string, unknown> = {}) {
+  const calls = serveApi({
+    current: {
+      "/api/projects": [{ name: "shop" }],
+      "/api/projects/shop/board": board("planned"),
+      "/api/projects/shop/board/TKT-1": d,
+      ...extra,
+    },
+  });
+  renderApp();
+  fireEvent.click(screen.getByRole("button", { name: "Board" }));
+  fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
+  return { calls, panel: within(await screen.findByRole("dialog", { name: "ticket TKT-1" })) };
+}
+
+test("Start build on a planned ticket starts its build now", async () => {
+  const { calls, panel } = await openTicket(detail(), {
+    "POST /api/projects/shop/tickets/TKT-1/build": { status: 200, body: { run: null, reason: "run_active" } },
+  });
+  fireEvent.click(await panel.findByRole("button", { name: "Start build" }));
+  expect(await panel.findByText("Starts once a run slot frees.")).toBeInTheDocument();
+  expect(calls.some((c) => c.method === "POST" && c.path === "/api/projects/shop/tickets/TKT-1/build")).toBe(
+    true,
+  );
+});
+
+test("Start build waits for the tickets it depends on", async () => {
+  const { panel } = await openTicket({ ...detail(), waiting_on: ["TKT-0"] });
+  expect(await panel.findByRole("button", { name: "Start build" })).toBeDisabled();
+  expect(panel.getByText("Waits for TKT-0 to be done.")).toBeInTheDocument();
+});
+
+test("a ticket started by a human says so instead of the button", async () => {
+  const { panel } = await openTicket({ ...detail(), started: true });
+  expect(await panel.findByText(/Started by you/)).toBeInTheDocument();
+  expect(panel.queryByRole("button", { name: "Start build" })).toBeNull();
+});

@@ -1,11 +1,14 @@
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import ClassVar
 
 from limo.store.db import connect
 
 
-class QueueRepo:
-    """Tickets a human queued for the runner (dropped on Planned). Only queued tickets get planned."""
+class _TicketSet:
+    """A set of a project's tickets kept in one table (project_id, ticket, created_at)."""
+
+    table: ClassVar[str]  # a constant of the subclass, never input
 
     def __init__(self, db_path: Path) -> None:
         self._db_path = db_path
@@ -14,7 +17,8 @@ class QueueRepo:
         conn = connect(self._db_path)
         try:
             rows = conn.execute(
-                "SELECT ticket FROM queued_tickets WHERE project_id = ?", (project_id,)
+                f"SELECT ticket FROM {self.table} WHERE project_id = ?",  # noqa: S608
+                (project_id,),
             ).fetchall()
         finally:
             conn.close()
@@ -24,7 +28,7 @@ class QueueRepo:
         conn = connect(self._db_path)
         try:
             conn.execute(
-                "INSERT OR IGNORE INTO queued_tickets (project_id, ticket, created_at) VALUES (?, ?, ?)",
+                f"INSERT OR IGNORE INTO {self.table} (project_id, ticket, created_at) VALUES (?, ?, ?)",  # noqa: S608
                 (project_id, ticket, datetime.now(UTC).isoformat()),
             )
             conn.commit()
@@ -35,9 +39,21 @@ class QueueRepo:
         conn = connect(self._db_path)
         try:
             conn.executemany(
-                "DELETE FROM queued_tickets WHERE project_id = ? AND ticket = ?",
+                f"DELETE FROM {self.table} WHERE project_id = ? AND ticket = ?",  # noqa: S608
                 [(project_id, t) for t in sorted(tickets)],
             )
             conn.commit()
         finally:
             conn.close()
+
+
+class QueueRepo(_TicketSet):
+    """Tickets a human queued for the runner (dropped on Planned). Only queued tickets get planned."""
+
+    table = "queued_tickets"
+
+
+class StartedRepo(_TicketSet):
+    """Tickets a human started building (Start build): outside the active ticket limit until finished."""
+
+    table = "started_tickets"

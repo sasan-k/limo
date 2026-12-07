@@ -10,6 +10,7 @@ import { ErrorNote, Loading } from "@/components/Notice";
 import { TicketAskResolver } from "@/components/TicketAskResolver";
 import { TicketFeedback } from "@/components/TicketFeedback";
 import { QueueButton } from "@/components/QueueButton";
+import { StartBuildButton } from "@/components/StartBuildButton";
 import { RichText } from "@/components/RichText";
 import { RunActivity } from "@/components/RunActivity";
 import { RunContext } from "@/components/RunContext";
@@ -66,6 +67,8 @@ function TicketActions(props: { project: string; id: string; queued: boolean; de
   const { ticket } = props.detail;
   if (ticket.status === "todo")
     return <QueueButton project={props.project} id={props.id} queued={props.queued} />;
+  if (ticket.status === "planned" && ticket.mr?.state !== "open")
+    return <StartBuildButton project={props.project} detail={props.detail} />;
   if (ticket.mr?.state !== "open") return null;
   return (
     <>

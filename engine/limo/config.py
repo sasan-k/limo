@@ -7,6 +7,8 @@ from pydantic import AliasChoices, BaseModel, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+# Commands that start servers on fixed ports (e2e): one at a time across runs (ports are machine-wide)
+EXCLUSIVE_COMMANDS = r"playwright|e2e|\bmise (?:run )?test(?![\w:-])"
 
 
 class EngineSettings(BaseModel):
@@ -34,6 +36,8 @@ class Settings(BaseSettings):
     run_timeout_s: float = 1800.0
     max_concurrent_tickets: int = Field(default=2, ge=1)  # agent runs at the same time (ADR-11)
     max_active_tickets: int = Field(default=1, ge=1)  # tickets planned, built or verified at the same time
+    # run_command calls matching this regex wait for one another (fixed e2e ports); "" turns it off
+    exclusive_commands: str = EXCLUSIVE_COMMANDS
     # Tickets wait until their requirement document's MR is merged before plan (off: planned once queued).
     wait_for_requirement_merge: bool = False
     # Verify + Close stages after Build (off: Build applies the doc updates, then the MR opens and review
