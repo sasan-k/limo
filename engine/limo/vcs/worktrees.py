@@ -105,27 +105,38 @@ class TicketWorkspaces:
             link.symlink_to(shared, target_is_directory=True)
         _take_pending_adrs(shared / PENDING_ADRS / repo.name, path / "context" / "adr")
 
-    def catch_up(self, project: Project, ticket: str, keep_conflicts: bool = False) -> bool:
-        """Merge the latest default branch into the ticket's branch when it is behind, no tracked file has
-        uncommitted changes (untracked ones, like the dependency links, do not block it) and the merge is
-        clean; else leave it as is (`keep_conflicts`: a conflicting merge stays in progress, its markers in
-        the files, for a review fix pass to resolve). The work/ link hides tracked work/ files,
-        which git would see as deleted, so they are checked out for the merge and the link put back."""
+    def catch_up(self, project: Project, ticket: str, keep_conflicts: bool = False) -> list[str]:
+        """Merge the latest default branch (fetched now; offline raises GitError) into the ticket's
+        branch when it is behind, so no stage works on old code. Uncommitted code of earlier tries (new files
+        too) is committed first; a full rebuild drops it again (see `reset`). A conflict: `keep_conflicts`
+        leaves the merge in progress, its markers in the files, for Build to resolve; else the merge is
+        aborted (the MR's check sends the conflict to Build). A merge already in progress is left to Build.
+        Returns the conflicting files. The work/ link hides tracked work/ files, which git would see as
+        deleted, so they are checked out for the merge and the link put back."""
         path = self.path(project, ticket)
+        if not path.is_dir():
+            return []
+        if self._git.merging(path):
+            return self._git.unmerged(path)
         base = self.repo(project, ticket).default_branch
-        if not path.is_dir() or not self._git.behind(path, base) or self._git.changed_tracked(path):
-            return False
+        if not self._git.behind(path, base):
+            return []
+        self._git.commit_all(path, f"Limo: work in progress before merging origin/{base}", LINKED)
         link = path / WORK
         if link.is_symlink():
             link.unlink()
         try:
             if self._git.has_tracked(path, WORK):
                 self._git.restore(path, WORK)
-            return self._git.merge_clean(path, base, keep_conflicts)
+            files = self._git.merge_clean(path, base, keep_conflicts)
+            if files:
+                log.warning("%s: conflicts merging origin/%s: %s", ticket, base, ", ".join(files))
+            return files
         finally:
             if link.is_dir() and not link.is_symlink():
                 shutil.rmtree(link)
-            link.symlink_to(Path(project.workspace) / WORK, target_is_directory=True)
+            if not link.is_symlink():
+                link.symlink_to(Path(project.workspace) / WORK, target_is_directory=True)
 
     def refresh_repos(self, project: Project) -> None:
         """Bring every repo clone of the project up to origin's default branch before a plan reads it (plans
@@ -168,11 +179,15 @@ class TicketWorkspaces:
         )
 
     def reset(self, project: Project, ticket: str) -> None:
-        """Drop the worktree's uncommitted code (left by earlier build tries) so a full rebuild starts from
-        the branch; committed work, work/, ADR records and dependency links stay."""
+        """Drop the code of earlier build tries so a full rebuild starts clean: the branch goes back to what
+        was pushed (before any push: the latest default branch merged into it), since `catch_up` commits a
+        try's code before merging; work/, ADR records and dependency links stay."""
         path = self.path(project, ticket)
         if path.is_dir():
-            self._git.reset_workspace(path, KEEP_ON_RESET)
+            self._git.fetch(path)
+            base = self.repo(project, ticket).default_branch
+            to = self._git.restart_point(path, ticket_branch(ticket), base)
+            self._git.reset_workspace(path, KEEP_ON_RESET, to)
             link_dependencies(Path(self.repo(project, ticket).workspace), path)
 
     def remove(self, project: Project, ticket: str) -> None:

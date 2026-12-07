@@ -112,13 +112,18 @@ class GitOps:
             raise GitError(removed.stderr)
         self._git(repo, "worktree", "prune")
 
-    def reset_workspace(self, workspace: Path, keep: tuple[str, ...] = ("work",)) -> None:
-        """Drop uncommitted code changes (an interrupted run's, or a failed build try's). Never touches the
-        `keep` paths (work/: requirements, plans, reports), even where the repo tracks files under them."""
+    def reset_workspace(
+        self, workspace: Path, keep: tuple[str, ...] = ("work",), to: str | None = None
+    ) -> None:
+        """Drop uncommitted code changes (an interrupted run's, or a failed build try's); `to`: also move the
+        branch back to that commit (dropping later commits). Never touches the `keep` paths (work/:
+        requirements, plans, reports), even where the repo tracks files under them."""
         excludes = tuple(f":(exclude){path}" for path in keep)
         ignores = tuple(arg for path in keep for arg in ("-e", path))
+        if self.merging(workspace):
+            self._git(workspace, "merge", "--abort")
         for args in (
-            ("reset", "-q"),
+            ("reset", "-q", *((to,) if to else ())),
             ("checkout", "--", ".", *excludes),
             ("clean", "-fd", *ignores, "--", ".", *excludes),
         ):
@@ -339,15 +344,31 @@ class GitOps:
         if restored.code != 0:
             raise GitError(restored.stderr)
 
-    def merge_clean(self, workspace: Path, base: str, keep_conflicts: bool = False) -> bool:
-        """Merge origin's `base`; on a conflict abort it and return False (`keep_conflicts`: leave the merge
-        in progress, conflict markers in the files, for a fix pass to resolve)."""
+    def merge_clean(self, workspace: Path, base: str, keep_conflicts: bool = False) -> list[str]:
+        """Merge origin's `base`; returns the conflicting files ([]: merged). On a conflict the merge is
+        aborted (`keep_conflicts`: left in progress, conflict markers in the files, for a fix pass to
+        resolve). Any other failure raises GitError."""
         merged = self._git(workspace, *self._identity(workspace), "merge", "--no-edit", f"origin/{base}")
-        if merged.code != 0:
-            if not keep_conflicts or not self.unmerged(workspace):
-                self._git(workspace, "merge", "--abort")
-            return False
-        return True
+        if merged.code == 0:
+            return []
+        files = self.unmerged(workspace)
+        if not keep_conflicts or not files:
+            self._git(workspace, "merge", "--abort")
+        if not files:
+            raise GitError(merged.stderr or merged.stdout)
+        return files
+
+    def merging(self, workspace: Path) -> bool:
+        """A merge is in progress (MERGE_HEAD set): its conflicts wait for Build."""
+        return self._has_ref(workspace, "MERGE_HEAD")
+
+    def restart_point(self, workspace: Path, branch: str, base: str) -> str | None:
+        """Where a full rebuild starts: the branch as pushed (origin's `branch`), else, before any push, the
+        latest `base` commit merged into it (nothing of earlier build tries); None if neither is known."""
+        if self._has_ref(workspace, f"origin/{branch}"):
+            return f"origin/{branch}"
+        found = self._git(workspace, "merge-base", "HEAD", f"origin/{base}")
+        return found.stdout.strip() or None if found.code == 0 else None
 
     def unmerged(self, workspace: Path) -> list[str]:
         """Files of a merge in progress that still have conflicts git has not seen resolved."""

@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from limo.config import Settings
 from limo.hosts.ports import LIMO_MARK
 from tests.builders import add_cart_project, get_status, set_status, ticket_dir, wait_run
-from tests.fakes.host import FakeHost
+from tests.fakes.host import FakeHost, FakeMr
 from tests.fakes.llm import FakeLlm, final, resolver_responder, tool_use
 
 STEP = "/api/projects/shop/step"
@@ -60,6 +60,20 @@ def test_the_reviewers_are_asked_once_the_pipeline_is_green(
     assert host.mrs[1].notes[-1].body == f"{LIMO_MARK}\n@proxima please review and approve."
     client.post(POLL)
     assert len(host.mrs[1].notes) == 1  # asked once
+
+
+@NO_VERIFY
+def test_an_mr_an_earlier_failed_ship_opened_still_asks_the_reviewers(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    """A ship that opened the MR but failed before recording it: the next ship finds it, and the reviewers
+    are still asked once the pipeline is green."""
+    host.mrs[1] = FakeMr(branch="limo/TKT-1", base="main", title="TKT-1", git_url="")
+    _ship(client, llm, settings, tmp_path)
+    assert ("open_merge_request", "limo/TKT-1") not in host.calls
+    host.mrs[1].ci = "success"
+    client.post(POLL)
+    assert host.mrs[1].reviewers == ["proxima"]
 
 
 @NO_VERIFY

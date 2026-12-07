@@ -21,8 +21,10 @@ MAX_FAILED_STDOUT = 3_000  # tail of stdout on failure: pytest, mypy and tsc pri
 # tail (test summaries) and say how to narrow it
 MAX_COMMAND_HEAD = 3_000
 MAX_COMMAND_TAIL = 1_000
-# Records for humans that no agent ever reads (decisions live as rules in the snapshot); writes are allowed.
+# Records for humans that agents do not read (decisions live as rules in the snapshot); writes are allowed.
 NEVER_READ = ("context/adr/",)
+# Agents with full control of their worktree read ADRs too (Build fixes what the plan missed, ADRs included)
+READS_ADRS = frozenset({"build"})
 
 
 def _tool(name: str, description: str, properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
@@ -124,7 +126,9 @@ class ToolOutcome:
 
 
 def _never_read(ctx: ToolContext, rel: str) -> ToolOutcome | None:
-    if _under(rel, NEVER_READ) and not (ctx.scope is not None and ctx.scope.read_adrs):
+    if ctx.agent in READS_ADRS or (ctx.scope is not None and ctx.scope.read_adrs):
+        return None
+    if _under(rel, NEVER_READ):
         return ToolOutcome(f"read not allowed: {rel} (ADRs are records for humans)", "rejected", rel)
     return None
 

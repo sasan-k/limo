@@ -9,7 +9,7 @@ argument-hint: TKT-n
 - `work/requirements/RQ-n/map.yaml` (ticket; `fx tickets work` names its RQ-n) · `fx status work TKT-n` (tries) · `context/INDEX.md` Commands
 - `work/plans/TKT-n.md` — Design, Quality, Functional tests, Steps
 - Latest `work/reports/TKT-n-build-*.md` (result, Files changed)
-- Review only: `context/code-rules.md`, `context/security.md`; diff of Files changed (`git diff -- <files>` or read them)
+- Review only: `context/code-rules.md`, `context/security.md`; diff of Files changed (`git diff origin/<default branch> -- <files>`: committed and uncommitted, or read them)
 - Tools: issue independent reads, lists and searches together in one turn; read line ranges when you
   know where to look. Every tool result stays in your context for every later turn.
 
@@ -17,7 +17,7 @@ argument-hint: TKT-n
 1. Build report `stopped` → skip to 6 with it as the failure.
 2. **Tests:** ticket's functional tests (test-one per FT file), then full suite. A full-suite failure is
    **pre-existing** (not this ticket's) when neither the failing test file nor any file its error/traceback
-   passes through is in this ticket's diff (`git diff --name-only <default branch>...HEAD`). List those under
+   passes through is in this ticket's diff (`git diff --name-only origin/<default branch>`). List those under
    `Pre-existing failures` in the report with a ≤ 3-line excerpt; they are not findings and never affect routing.
 3. **Gates:** every command in code-rules.md › Quality gates, scoped to Files changed where supported.
 4. **Trace:** `fx trace-check work TKT-n --repo .`

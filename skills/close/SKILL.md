@@ -8,7 +8,7 @@ argument-hint: TKT-n [abandon]
 ## Input
 - `work/plans/TKT-n.md` — Design + Doc updates (+ `doc updates:` of any `## Fix <k>`; lines already applied are skipped)
 - All `work/reports/TKT-n-build-*.md` → union of **Files changed** (the diff scope; retries add files)
-- Those files' changes: `git diff -- <files>` if the project uses git, else read the files
+- Those files' changes: `git diff origin/<default branch> -- <files>` (the engine may have committed them) if the project uses git, else read the files
 - Only the `context/` files named in section 6
 - Tools: issue independent reads, lists and searches together in one turn; read line ranges when you
   know where to look. Every tool result stays in your context for every later turn.

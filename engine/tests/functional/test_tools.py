@@ -199,7 +199,7 @@ def test_step_file_reads_whole_and_ranges_stay_in_pack(
 def test_no_agent_reads_adr_records(
     client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
 ) -> None:
-    """ADRs are records for humans: read_file and grep never return them, for any agent."""
+    """ADRs are records for humans: read_file and grep never return them, for any agent but Build."""
     add_cart_project(client, tmp_path)
     write_workspace_file(settings, "shop", "context/adr/ADR-1.md", "# ADR-1: SQLite\nstatus: accepted\n")
     write_workspace_file(settings, "shop", "context/data.md", "# Data\n- SQLite, plain SQL\n")
@@ -216,6 +216,22 @@ def test_no_agent_reads_adr_records(
     calls = client.get(f"/api/runs/{run['id']}/tool-calls").json()
     calls = [c for c in calls if c["name"] != "preload"]  # plan runs log their preloads first
     assert [c["status"] for c in calls] == ["rejected", "ok", "rejected"]
+
+
+def test_build_reads_adr_records(
+    client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
+) -> None:
+    """Build has full control of its worktree: it reads ADRs and grep finds them."""
+    add_cart_project(client, tmp_path)
+    write_workspace_file(settings, "shop", "context/adr/ADR-1.md", "# ADR-1: SQLite\nstatus: accepted\n")
+    llm.script = [
+        tool_use("read_file", {"path": "context/adr/ADR-1.md"}, "tu_1"),
+        tool_use("grep", {"pattern": "SQLite", "path": "context/adr"}, "tu_2"),
+    ]
+    start_and_wait(client, "build")
+    results = [r.messages[-1]["content"][0] for r in llm.requests[1:3]]
+    assert "# ADR-1: SQLite" in results[0]["content"]
+    assert results[1]["content"] == "context/adr/ADR-1.md:1: # ADR-1: SQLite"
 
 
 def test_project_copy_of_fx_runs_as_factory_fx(

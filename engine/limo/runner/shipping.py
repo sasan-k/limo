@@ -141,7 +141,7 @@ class ShippingService:
         try:
             workspace = self._worktrees.ensure(project, ticket)
             left = self._git.has_markers(workspace, self._git.changed_tracked(workspace))
-            if left and mr is not None:  # a conflict fix pass left markers: it runs again
+            if left:  # a build left conflict markers: it runs again, nothing is pushed
                 where = TicketRef(Path(project.workspace), project.name, ticket)
                 reason = f"Conflict markers left in {', '.join(left)}: Build resolves them"
                 self._board.set_status(where, "planned", reason)
@@ -168,12 +168,12 @@ class ShippingService:
         except HostError as e:
             raise ExternalError("host_error", "repo host call failed") from e
         self._mrs.add(NewMr(project.id, ticket, branch), ref)
-        if not opened:
-            return
         mr = self._mrs.open_for_ticket(project.id, ticket)
-        if mr is not None:
+        if mr is not None:  # also for an MR an earlier, failed ship opened: its reviewers were never asked
             self._mrs.set_ask_pending(mr.id, "new")
         self._describe(project, ticket, ref.number)
+        if not opened:
+            return
         if waiting:
             if mr is not None:
                 self._mrs.set_auto_merge_pending(mr.id, True)

@@ -38,6 +38,11 @@ plain text, in plain words (what and why, not tool names), at these moments:
 - `⛔ <why you stop>` when you stop
 Nothing else needs narrating; never repeat a line.
 
+## Merge conflicts (before anything else)
+The engine merges the latest default branch into your branch before every run. When it conflicts, the merge is
+left in progress (`git status` lists the unmerged files): in each, resolve every conflict keeping both sides'
+intent; leave no marker line; do not commit or abort the merge. Then go on with the task.
+
 ## Steps
 Run the steps the plan's `run:` names — `all`: every STEP under Steps; `from-STEP-<n>`: STEP-n and the ones after it
 (earlier steps already passed; trust their files); `fix-<k>`: only the steps under `## Fix <k>`.
@@ -60,8 +65,8 @@ After the last step:
 3. A failure here → stop with the last step = `final check`.
 4. **Doc updates** (the plan's `## Doc updates`; skip `none` lines): apply each to its `context/` file as a
    minimal edit (touch only the lines it concerns; never rewrite a file). Then for each ADR the plan added:
-   `fx adr context ADR-n accepted` (superseded ones: `fx adr context ADR-m "superseded by ADR-n"`). Never
-   read ADRs. These ship in the ticket's MR with the code.
+   `fx adr context ADR-n accepted` (superseded ones: `fx adr context ADR-m "superseded by ADR-n"`). You may
+   read and fix ADRs when a step needs it. These ship in the ticket's MR with the code.
 
 ## Note (task has `note:` and no `review=`)
 The resolver, or a human through it, gives changes to make, outside the plan if needed (e.g. bump a tool pin in
@@ -79,9 +84,8 @@ Its `why:`, `evidence:`, `human asked:` and `from:` lines say why: context for y
 The MR is open; the `note:` lists the reviewers' new comments (`- @login: comment`) and the engine's own
 findings (`- Merge conflicts with origin/<base> in: …`, `- The pipeline failed on …`). The engine pushes your
 fix to the same MR and asks them to review again once the pipeline is green.
-0. Merge conflicts: the merge of the default branch is already in progress (`git status` lists the files). In
-   each, resolve every conflict keeping both sides' intent; leave no marker line; do not commit or abort the
-   merge. A failed pipeline: reproduce it locally (lint, build, the failing tests) and fix the cause.
+0. Merge conflicts: resolve them first (see **Merge conflicts**). A failed pipeline: reproduce it locally
+   (lint, build, the failing tests) and fix the cause.
 1. Read the plan's Design, the latest build report's Files changed, and the files the comments point to.
 2. Change only what a comment asks for (code, tests, or `context/` docs); nothing else. A comment you
    cannot meet without a design change, or that is unclear: do not guess, list it under `Not done` in the report.

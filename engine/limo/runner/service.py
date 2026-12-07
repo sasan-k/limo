@@ -202,8 +202,7 @@ class RunnerService:
             self._prepare_view(project, ticket)
         else:
             fresh = data.agent == "build" and data.args is None and full_rebuild(project, ticket)
-            review_fix = data.agent == "build" and (data.args or "").startswith("review=")
-            self._start_branch(project, ticket, fresh=fresh, keep_conflicts=review_fix)
+            self._start_branch(project, ticket, fresh=fresh, keep_conflicts=data.agent == "build")
         return StepResult(run=self._runs.start(project.name, data), reason="started")
 
     def plan_batch(self, project_name: str) -> Run:
@@ -505,10 +504,10 @@ class RunnerService:
     def _start_branch(
         self, project: Project, ticket: str, fresh: bool = False, keep_conflicts: bool = False
     ) -> None:
-        """The ticket's own worktree (created on its first stage); `fresh` drops uncommitted code first.
-        Every stage starts on the latest default branch when it merges cleanly: a re-plan or build on an old
-        branch reads stale code and conflicts at merge. A review fix pass (`keep_conflicts`) starts with a
-        conflicting merge in progress, its markers in the files, for the agent to resolve."""
+        """The ticket's own worktree (created on its first stage); `fresh` drops earlier tries' code first.
+        Every stage starts on the latest default branch: a stage on an old branch reads stale code and
+        conflicts at merge. Build (`keep_conflicts`) starts with a conflicting merge in progress, its markers
+        in the files, to resolve first; other stages abort it (the MR's check sends it to Build)."""
         try:
             self._worktrees.ensure(project, ticket)
             if fresh:

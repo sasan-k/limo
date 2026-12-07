@@ -180,7 +180,8 @@ def test_ticket_branch_catches_up_with_main_before_a_stage(
     client: TestClient, settings: Settings, tmp_path: Path
 ) -> None:
     """A ticket branch made before other tickets merged is brought up to main when it merges cleanly,
-    work/ files included, and keeps its shared work/ link; a conflicting merge leaves the branch as it was."""
+    work/ files included, and keeps its shared work/ link; a conflicting merge (not kept for Build) is
+    aborted, the branch left as it was, and its files returned."""
     add_cart_project(client, tmp_path)
     project = ProjectRepo(settings.db_path).get_by_name("shop")
     assert project is not None
@@ -189,17 +190,62 @@ def test_ticket_branch_catches_up_with_main_before_a_stage(
     (tree / "ui").mkdir(exist_ok=True)
     (tree / "ui/node_modules").symlink_to(tmp_path, target_is_directory=True)  # like a dependency link
     _push_to_main(tmp_path, {"src/payment.py": "SECRET = 2\n", "work/plans/TKT-9.md": "other plan\n"})
-    assert trees.catch_up(project, "TKT-1")
+    assert trees.catch_up(project, "TKT-1") == []
     assert (tree / "src/payment.py").read_text() == "SECRET = 2\n"
     assert (tree / "work").is_symlink()
-    assert not trees.catch_up(project, "TKT-1")  # up to date
+    head = _git(tree, "rev-parse", "HEAD")
+    assert trees.catch_up(project, "TKT-1") == []  # up to date
+    assert _git(tree, "rev-parse", "HEAD") == head
     (tree / "src/cart.py").write_text("mine\n")
     _git(tree, "-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qam", "ticket work")
     _push_to_main(tmp_path, {"src/cart.py": "theirs\n"})
     head = _git(tree, "rev-parse", "HEAD")
-    assert not trees.catch_up(project, "TKT-1")
+    assert trees.catch_up(project, "TKT-1") == ["src/cart.py"]
     assert _git(tree, "rev-parse", "HEAD") == head
     assert (tree / "src/cart.py").read_text() == "mine\n"
+    assert (tree / "work").is_symlink()
+
+
+def test_uncommitted_code_never_keeps_a_branch_behind_main(
+    client: TestClient, settings: Settings, tmp_path: Path
+) -> None:
+    """Uncommitted code of an earlier build try is committed so main still merges in; a full rebuild's reset
+    drops that commit again (before any push: back to the main it merged), keeping main's code."""
+    add_cart_project(client, tmp_path)
+    project = ProjectRepo(settings.db_path).get_by_name("shop")
+    assert project is not None
+    trees = _worktrees(settings)
+    tree = trees.ensure(project, "TKT-1")
+    (tree / "src/cart.py").write_text("try 1\n")
+    _push_to_main(tmp_path, {"src/payment.py": "SECRET = 2\n"})
+    assert trees.catch_up(project, "TKT-1") == []
+    assert (tree / "src/payment.py").read_text() == "SECRET = 2\n"
+    assert (tree / "src/cart.py").read_text() == "try 1\n"
+    assert (
+        _git(tree, "status", "--porcelain", "--untracked-files=no", "--", ".", ":(exclude)work").strip() == ""
+    )
+    trees.reset(project, "TKT-1")
+    assert (tree / "src/payment.py").read_text() == "SECRET = 2\n"
+    assert "try 1" not in (tree / "src/cart.py").read_text()
+    assert (tree / "work").is_symlink()
+
+
+def test_conflicts_with_main_are_left_for_build(
+    client: TestClient, settings: Settings, tmp_path: Path
+) -> None:
+    """Kept for Build, a conflicting merge stays in progress with its markers; a later catch-up leaves it."""
+    add_cart_project(client, tmp_path)
+    project = ProjectRepo(settings.db_path).get_by_name("shop")
+    assert project is not None
+    trees = _worktrees(settings)
+    tree = trees.ensure(project, "TKT-1")
+    (tree / "src/cart.py").write_text("mine\n")  # uncommitted: committed first, then it conflicts
+    _push_to_main(tmp_path, {"src/cart.py": "theirs\n"})
+    assert trees.catch_up(project, "TKT-1", keep_conflicts=True) == ["src/cart.py"]
+    assert "<<<<<<<" in (tree / "src/cart.py").read_text()
+    _push_to_main(tmp_path, {"src/payment.py": "SECRET = 3\n"})
+    assert trees.catch_up(project, "TKT-1", keep_conflicts=True) == ["src/cart.py"]
+    assert "<<<<<<<" in (tree / "src/cart.py").read_text()
     assert (tree / "work").is_symlink()
 
 
