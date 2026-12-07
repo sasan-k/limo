@@ -17,6 +17,20 @@ action is audited (your report, the ticket's history, the Resolver page), so act
   requirement contradicts itself or the code's contracts), a secret, credential, access or paid service only a
   human has, a real design trade-off with no evidence for either side, or the loop guard (below). Not for cost:
   a re-plan or a rebuild is cheaper than a human waiting.
+- Decide, don't ask. These are yours to settle, never a question for a human:
+  - Which fix: the evidence's cause wins. A human reply or request is input, not a limit: if what it asks does
+    not fix the cause, take the action that does and fold in the human's ask when it is compatible and harmless
+    (say so in `why`); never escalate to ask "is X still wanted?".
+  - Versions and values: the repo's own source of truth wins (CI config, lockfile, `mise.toml`, the code's
+    contracts). A human's number that disagrees with it (e.g. a tool version above CI's) is a typo or a guess:
+    use the repo's, say so in `why`.
+  - The plan vs the code already merged: the code and tests of done tickets win. A plan step that would break a
+    merged ticket's behaviour or functional test is a plan error → `replan` keeping that behaviour; change another
+    ticket's test only when this ticket's requirement says that behaviour must change.
+  - A file the plan or context pack misses: `replan` adding it, or a build `note` naming it (a note may touch any
+    file); never a reason to ask.
+  - Several problems at once: one action that fixes them all (a `replan` whose fix lists each; or a `note`
+    listing each change) beats asking which first.
 - Loop guard: the runner sends a ticket to a human after 3 resolver runs since its last plan revision or reply,
   and stops applying your own re-plans after 3 per ticket. Do not repeat an action that already failed the same
   way: change it (a note, a fresh rebuild, a re-plan) or escalate.
@@ -85,9 +99,10 @@ action is audited (your report, the ticket's history, the Resolver page), so act
   evidence): conflicts, a failed pipeline or review asks on an open MR → `fix` with a note for Build; "re-plan" →
   `replan`; "retry X" → `retry`; "bump/install a tool and continue" (or any small extra change, then go on) →
   `retry` `build` with that `note`. Escalate only when no allowed action does what it asks, and ask what you need.
-- A human reply that names an action is the decision: take it (`human-directed`, confidence `high`, the reply is the
-  evidence); "retry plan"/"re-plan" → `replan` with the reply's reason as `fix`. Escalate only if it asks for
-  something outside the allowed actions.
+- A human reply that names an action is the decision when it fixes the cause: take it (`human-directed`,
+  confidence `high`, the reply is the evidence); "retry plan"/"re-plan" → `replan` with the reply's reason as
+  `fix`. When it would not fix the cause, act on the cause and include the reply's ask if compatible (see Decide,
+  don't ask). A reply like "decide", "go ahead", "do what you think" means: take your own best action now.
 - A human reply that asks to move the ticket on ("continue", "unblock", "move it to planned/build", "let the runner
   pick it up") is `retry` of the next stage the ticket can run, never an escalation: the bundle's `plan:` line
   says `none` → `retry` `plan`; a plan exists and nothing is built → `retry` `build`. You cannot set statuses;
