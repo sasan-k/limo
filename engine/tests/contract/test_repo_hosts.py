@@ -78,7 +78,7 @@ def _register_status(respx_mock, host_kind: str, scenario: str) -> None:
     respx_mock.get(f"{GL_PROJECT}/merge_requests/7/approvals").mock(
         return_value=httpx.Response(200, json=fx("gitlab", APPROVALS[scenario]))
     )
-    respx_mock.get(f"{GL_PROJECT}/merge_requests/7/notes?sort=asc&per_page=100").mock(
+    respx_mock.get(f"{GL_PROJECT}/merge_requests/7/notes?sort=asc&per_page=100&page=1").mock(
         return_value=httpx.Response(200, json=fx("gitlab", NOTES[scenario]))
     )
     respx_mock.get(f"{GL}/user").mock(return_value=httpx.Response(200, json=fx("gitlab", "user")))
@@ -228,7 +228,7 @@ def test_ft_18_6_comment_and_list_mark_own_comments(respx_mock, host_kind):
         post = respx_mock.post(f"{GL_PROJECT}/issues/3/notes").mock(
             return_value=httpx.Response(201, json=fx("gitlab", "empty"))
         )
-        respx_mock.get(f"{GL_PROJECT}/issues/3/notes?sort=asc&per_page=100").mock(
+        respx_mock.get(f"{GL_PROJECT}/issues/3/notes?sort=asc&per_page=100&page=1").mock(
             return_value=httpx.Response(200, json=fx("gitlab", "notes"))
         )
 
@@ -263,7 +263,7 @@ def test_ft_18_7_external_failures_raise_host_error_without_token(respx_mock, ho
         )
         respx_mock.post(f"{GL_PROJECT}/issues").mock(return_value=httpx.Response(500, json={}))
         respx_mock.post(f"{GL_PROJECT}/issues/3/notes").mock(side_effect=httpx.ConnectError("boom"))
-        respx_mock.get(f"{GL_PROJECT}/issues/3/notes?sort=asc&per_page=100").mock(
+        respx_mock.get(f"{GL_PROJECT}/issues/3/notes?sort=asc&per_page=100&page=1").mock(
             side_effect=httpx.ConnectError("boom")
         )
         respx_mock.get(f"{GL}/user").mock(return_value=httpx.Response(200, json=fx("gitlab", "user")))
@@ -395,7 +395,7 @@ def test_gitlab_mr_comments_keep_every_human_note_but_none_of_limos(respx_mock):
         },
         {"id": 4, "body": "api.md misses /orders", "system": False, "author": {"username": "bob"}},
     ]
-    respx_mock.get(f"{GL_PROJECT}/merge_requests/7/notes?sort=asc&per_page=100").mock(
+    respx_mock.get(f"{GL_PROJECT}/merge_requests/7/notes?sort=asc&per_page=100&page=1").mock(
         return_value=httpx.Response(200, json=notes)
     )
     post = respx_mock.post(f"{GL_PROJECT}/merge_requests/7/notes").mock(
@@ -507,3 +507,21 @@ def test_github_update_merge_request_sets_body_labels_and_assignee(respx_mock):
     assert body_of(patch) == {"body": "Snapshot"}
     assert body_of(labels) == {"labels": ["docs"]}
     assert body_of(assignees) == {"assignees": ["ann"]}
+
+
+def test_gitlab_reads_every_page_of_mr_notes(respx_mock):
+    """A long MR: the newest comment is on the second page of notes and is still read."""
+
+    def note(i: int, body: str) -> dict[str, object]:
+        return {"id": i, "body": body, "system": False, "author": {"username": "rev"}}
+
+    path = f"{GL_PROJECT}/merge_requests/7/notes?sort=asc&per_page=100"
+    respx_mock.get(f"{path}&page=1").mock(
+        return_value=httpx.Response(200, json=[note(i, f"old {i}") for i in range(100)])
+    )
+    respx_mock.get(f"{path}&page=2").mock(
+        return_value=httpx.Response(200, json=[note(100, "there are conflicting files")])
+    )
+    comments = make_host("gitlab").merge_request_comments(project_for("gitlab"), 7)
+    assert len(comments) == 101
+    assert comments[-1].body == "there are conflicting files"

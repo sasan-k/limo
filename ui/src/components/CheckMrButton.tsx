@@ -9,7 +9,11 @@ type PollResult = components["schemas"]["PollResult"];
 
 function outcome(result: PollResult, id: string): string {
   if (result.merged.includes(id)) return "Merged: the ticket is done.";
-  if (result.changes_requested.includes(id)) return "New review comments: Build will fix them.";
+  if (result.commented?.includes(id)) return "New review comments: Build will fix them.";
+  if (result.changes_requested.includes(id))
+    return "Conflicts with the default branch or a failed pipeline: Build will fix them.";
+  if (result.waiting?.includes(id))
+    return "A run of this ticket is under way: its comments are read once it ends.";
   return "No new comments or approval yet.";
 }
 

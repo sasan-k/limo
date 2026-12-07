@@ -31,6 +31,8 @@ class ReviewIn(BaseModel):
 class PollResult(BaseModel):
     merged: list[str]
     changes_requested: list[str]
+    commented: list[str] = []  # of those, the ones with new MR comments (a human spoke: escalations close)
+    waiting: list[str] = []  # not read now: a run of the ticket is under way
 
 
 class RunnerSwitch(BaseModel):

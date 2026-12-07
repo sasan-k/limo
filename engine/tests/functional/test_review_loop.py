@@ -91,14 +91,33 @@ def test_review_comments_go_to_a_build_fix_pass_and_the_reviewers_are_asked_agai
 
 
 @NO_VERIFY
-def test_comments_during_a_fix_pass_wait_for_the_next_check(
+def test_comments_while_a_fix_is_due_join_it(
     client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
 ) -> None:
+    """A second comment before the fix pass ran: the next fix pass answers both."""
     _build_and_ship(client, llm, settings, tmp_path)
     host.request_changes(1, "first", author="ann")
     client.post(POLL)
-    host.request_changes(1, "second", author="ann")
-    assert client.post(POLL).json()["changes_requested"] == []  # TKT-1 is planned: its fix is under way
+    host.request_changes(1, "second", author="bob")
+    assert client.post(POLL).json()["changes_requested"] == ["TKT-1"]
+    llm.script = _built()
+    run = client.post(STEP).json()["run"]
+    assert run["args"] == "review=2"
+    assert "- @ann: first" in run["note"] and "- @bob: second" in run["note"]
+
+
+@NO_VERIFY
+def test_a_comment_on_a_ticket_out_of_review_still_goes_to_build(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    """The ticket sits in Verify (built) or Build with its MR open, e.g. after an escalation: a reviewer's
+    comment is read, not reported as 'no new comments'."""
+    _build_and_ship(client, llm, settings, tmp_path)
+    set_status(settings, "shop", "TKT-1", "built")
+    host.request_changes(1, "there are conflicting files", author="rev")
+    result = client.post(POLL).json()
+    assert result["changes_requested"] == ["TKT-1"] and result["commented"] == ["TKT-1"]
+    assert get_status(settings, "shop", "TKT-1") == "planned"
 
 
 def test_doc_updates_name_the_context_files_build_edits() -> None:

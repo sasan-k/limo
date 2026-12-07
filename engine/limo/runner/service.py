@@ -341,7 +341,9 @@ class RunnerService:
         project = self._projects.get_by_name(project_name)
         if project is None:
             raise NotFound("project_not_found", f"project {project_name} not found")
-        result = self._shipping.poll(project)
+        result = self._shipping.poll(project, frozenset(self._runs.active_tickets(project.id)))
+        for ticket in result.commented:  # a reviewer spoke: the fix pass runs instead of the escalation
+            self._incidents.close_for_ticket(project.id, ticket, "new MR comments sent to Build")
         self._reviews.poll(project)
         states, _ = self._board.read(Path(project.workspace), project.name)
         done = {s.id for s in states if s.status == "done"}

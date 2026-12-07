@@ -94,7 +94,7 @@ def test_ft_7_4_unapproved_mr_changes_nothing(client, llm, settings, host, tmp_p
     add_cart_project(client, tmp_path)
     _ship(client, llm, settings)
     r = client.post(P)
-    assert r.json() == {"merged": [], "changes_requested": []}
+    assert r.json() == {"merged": [], "changes_requested": [], "commented": [], "waiting": []}
     assert get_status(settings, "shop", "TKT-1") == "review"
 
 
@@ -205,7 +205,7 @@ def test_ft_7_13_poll_with_nothing_shipped(client, llm, settings, host, tmp_path
     """FT-7.13 OP-2:boundary"""
     add_cart_project(client, tmp_path)
     r = client.post(P)
-    assert r.json() == {"merged": [], "changes_requested": []}
+    assert r.json() == {"merged": [], "changes_requested": [], "commented": [], "waiting": []}
 
 
 def test_ft_7_14_poll_host_failure(client, llm, settings, host, tmp_path):

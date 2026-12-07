@@ -20,6 +20,7 @@ _LIMO_PREFIX = "agent:"  # issue status label
 _OLD_PREFIX = "limo:"  # the label prefix before 2026-12-06, removed on the next status change
 _DEVELOPER = 30  # GitLab access level that may push branches and open merge requests
 NOTES = "notes?sort=asc&per_page=100"  # GitLab's default page is 20 notes: later ones would be missed
+PAGES = 50  # at most 5000 notes read
 _CI_DONE = {
     "success": "success",
     "skipped": "success",
@@ -41,6 +42,17 @@ class GitLabHost(HttpHost):
         """The configured API URL (LIMO_GITLAB_API_URL), else the API of the server in the repo's git URL:
         a self-hosted GitLab needs no setting."""
         return "" if self._client.base_url.host else f"https://{repo_host(project.git_url)}/api/v4"
+
+    def _notes(self, path: str) -> list[dict[str, Any]]:
+        """Every note at `path` (oldest first), page by page: a long MR has more than one page, and its
+        newest comments are on the last."""
+        found: list[dict[str, Any]] = []
+        for page in range(1, PAGES + 1):
+            batch = self._request("GET", f"{path}&page={page}") or []
+            found += batch
+            if len(batch) < 100:  # noqa: PLR2004 - the page size in NOTES
+                break
+        return found
 
     def _project(self, project: HostProject) -> str:
         return f"{self._api(project)}/projects/{quote(self._repo(project), safe='')}"
@@ -75,7 +87,7 @@ class GitLabHost(HttpHost):
         base = f"{self._project(project)}/merge_requests/{number}"
         mr = self._request("GET", base)
         approvals = self._request("GET", f"{base}/approvals")
-        notes = self._request("GET", f"{base}/{NOTES}")  # the user's own comments too: Limo may act as them
+        notes = self._notes(f"{base}/{NOTES}")  # the user's own comments too: Limo may act as them
         state: Literal["open", "merged", "closed"]
         if mr["state"] == "merged":
             state = "merged"
@@ -111,7 +123,7 @@ class GitLabHost(HttpHost):
         )
 
     def merge_request_comments(self, project: HostProject, number: int) -> list[ReviewComment]:
-        notes = self._request("GET", f"{self._project(project)}/merge_requests/{number}/{NOTES}")
+        notes = self._notes(f"{self._project(project)}/merge_requests/{number}/{NOTES}")
         return [
             ReviewComment(str(note["id"]), note["body"], note["author"]["username"])
             for note in notes
@@ -182,8 +194,7 @@ class GitLabHost(HttpHost):
         self._request("POST", f"{self._project(project)}/issues/{number}/notes", {"body": body})
 
     def issue_comments(self, project: HostProject, number: int) -> list[IssueComment]:
-        path = f"{self._project(project)}/issues/{number}/{NOTES}"
-        notes = self._request("GET", path)
+        notes = self._notes(f"{self._project(project)}/issues/{number}/{NOTES}")
         me = self._me(self._api(project))
         return [
             IssueComment(str(note["id"]), note["body"], note["author"]["username"] == me)

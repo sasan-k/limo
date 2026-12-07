@@ -83,7 +83,7 @@ def test_ft_31_3_status_reads_the_users_own_notes_but_not_limos() -> None:
         {
             ("GET", base): (200, {"state": "opened"}),
             ("GET", f"{base}/approvals"): (200, {"approved": False}),
-            ("GET", f"{base}/notes?sort=asc&per_page=100"): (200, notes),
+            ("GET", f"{base}/notes?sort=asc&per_page=100&page=1"): (200, notes),
         }
     )
     status = host(glab).merge_request_status(PROJECT, 7)

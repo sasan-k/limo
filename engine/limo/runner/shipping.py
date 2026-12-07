@@ -30,16 +30,18 @@ log = logging.getLogger(__name__)
 
 
 ANSWER_SHOWN = 4000  # the fix pass's answers quoted on the MR
+FINISHED = ("done", "abandoned")
 REVIEW_AUTHOR = re.compile(r"^- @([\w.-]+): ", re.M)
 
 
-def _write_review(workspace: Path, ticket: str, comments: list[ReviewComment]) -> None:
-    """`work/reports/TKT-n-review-<k>.md`: one `- @author: body` line per new MR comment."""
+def _write_review(workspace: Path, ticket: str, comments: list[ReviewComment], carried: str = "") -> None:
+    """`work/reports/TKT-n-review-<k>.md`: one `- @author: body` line per new MR comment, after `carried`
+    (the lines of a review whose fix was not pushed yet: the next fix pass answers both)."""
     reports = reports_dir(workspace)
     reports.mkdir(parents=True, exist_ok=True)
     k = len(list(reports.glob(f"{ticket}-review-*.md"))) + 1
     lines = "".join(f"- @{c.author}: {c.body}\n" if c.author else f"- {c.body}\n" for c in comments)
-    (reports / f"{ticket}-review-{k}.md").write_text(lines)
+    (reports / f"{ticket}-review-{k}.md").write_text(carried + lines)
 
 
 def latest_review(workspace: Path, ticket: str) -> tuple[int, str] | None:
@@ -243,53 +245,71 @@ class ShippingService:
                 self._auto_merge(host_project, mr.ticket, mr.number)
                 self._mrs.set_auto_merge_pending(mr.id, False)
 
-    def poll(self, project: Project) -> PollResult:
+    def poll(self, project: Project, busy: frozenset[str] = frozenset()) -> PollResult:
         """Merged MRs → done; new review comments, a conflict with the default branch or a failed pipeline →
-        a Build fix pass (status planned) with them; a green (or no) pipeline → the reviewers are asked."""
-        workspace = Path(project.workspace)
-        states, _ = self._board.read(workspace, project.name)
+        a Build fix pass (status planned) with them; a green (or no) pipeline → the reviewers are asked.
+        Comments are read in any status but while a run of the ticket is under way (`busy`): one left in
+        Build or Verify by a stopped run or an escalation still gets them, merged with the fix still due.
+        Conflicts and CI are checked only in review."""
+        states, _ = self._board.read(Path(project.workspace), project.name)
         statuses = {s.id: s.status for s in states}
-        merged: list[str] = []
-        changes_requested: list[str] = []
+        result = PollResult(merged=[], changes_requested=[], commented=[], waiting=[])
         for mr in self._mrs.open_for(project.id):
             host_project, _ = self._host_project(project, mr.ticket)
             try:
                 status = self._host.merge_request_status(host_project, mr.number)
             except HostError as e:
                 raise ExternalError("host_error", "repo host call failed") from e
-            ref = TicketRef(workspace, project.name, mr.ticket)
-            if status.state != "merged" and statuses.get(mr.ticket) != "review":
-                continue  # a fix pass is under way: its comments wait for the next check
-            if status.state == "merged":
-                self._mrs.set_state(mr.id, "merged")
-                self._board.set_status(ref, "done", f"MR !{mr.number} merged")
-                merged.append(mr.ticket)
+            if status.state != "merged" and mr.ticket in busy:
+                result.waiting.append(mr.ticket)  # its comments wait for the next check
                 continue
-            new = new_since(status.change_requests, mr.last_review_id)
-            if new:
-                _write_review(workspace, mr.ticket, new)
-                authors = ", ".join(sorted({f"@{c.author}" for c in new if c.author})) or "a reviewer"
-                reason = f"New comments on MR !{mr.number} from {authors}: Build fixes them"
-                self._board.set_status(ref, "planned", reason)
-                self._mrs.set_review(mr.id, new[-1].id, True)
-                changes_requested.append(mr.ticket)
+            if status.state != "merged" and statuses.get(mr.ticket) in FINISHED:
                 continue
-            problems, reason = self._problems(project, mr, status)
-            if problems:
-                _write_review(workspace, mr.ticket, [ReviewComment("", p) for p in problems])
-                self._board.set_status(ref, "planned", f"MR !{mr.number}: {reason}: Build fixes it")
-                self._mrs.set_needs_push(mr.id, True)
-                self._mrs.set_checked(mr.id, status.head_sha)
-                changes_requested.append(mr.ticket)
-                continue
-            if status.ci == "running":
-                continue  # the reviewers are asked once it is green
-            if mr.ask_pending:
-                self._ask(project, mr)
-                self._mrs.set_ask_pending(mr.id, "")
-            if status.head_sha != mr.checked_sha:
-                self._mrs.set_checked(mr.id, status.head_sha)
-        return PollResult(merged=merged, changes_requested=changes_requested)
+            outcome = self._check(project, mr, status, statuses.get(mr.ticket))
+            if outcome == "merged":
+                result.merged.append(mr.ticket)
+            elif outcome:
+                result.changes_requested.append(mr.ticket)
+            if outcome == "commented":
+                result.commented.append(mr.ticket)
+        return result
+
+    def _check(self, project: Project, mr: MrRecord, status: MrStatus, ticket_status: str | None) -> str:
+        """One open MR: 'merged', 'commented' (new comments → fix pass), 'problems' (conflicts or a red
+        pipeline → fix pass) or '' (nothing to do; the reviewers asked once the pipeline is green)."""
+        workspace = Path(project.workspace)
+        ref = TicketRef(workspace, project.name, mr.ticket)
+        if status.state == "merged":
+            self._mrs.set_state(mr.id, "merged")
+            self._board.set_status(ref, "done", f"MR !{mr.number} merged")
+            return "merged"
+        new = new_since(status.change_requests, mr.last_review_id)
+        if new:
+            pending = latest_review(workspace, mr.ticket) if mr.needs_push else None
+            _write_review(workspace, mr.ticket, new, pending[1] if pending else "")
+            authors = ", ".join(sorted({f"@{c.author}" for c in new if c.author})) or "a reviewer"
+            self._board.set_status(
+                ref, "planned", f"New comments on MR !{mr.number} from {authors}: Build fixes them"
+            )
+            self._mrs.set_review(mr.id, new[-1].id, True)
+            return "commented"
+        if ticket_status != "review":
+            return ""  # back in Build or Verify: conflicts and CI are checked once its fix is pushed
+        problems, reason = self._problems(project, mr, status)
+        if problems:
+            _write_review(workspace, mr.ticket, [ReviewComment("", p) for p in problems])
+            self._board.set_status(ref, "planned", f"MR !{mr.number}: {reason}: Build fixes it")
+            self._mrs.set_needs_push(mr.id, True)
+            self._mrs.set_checked(mr.id, status.head_sha)
+            return "problems"
+        if status.ci == "running":
+            return ""  # the reviewers are asked once it is green
+        if mr.ask_pending:
+            self._ask(project, mr)
+            self._mrs.set_ask_pending(mr.id, "")
+        if status.head_sha != mr.checked_sha:
+            self._mrs.set_checked(mr.id, status.head_sha)
+        return ""
 
     def _problems(self, project: Project, mr: MrRecord, status: MrStatus) -> tuple[list[str], str]:
         """What keeps the MR from merging that a fix pass can repair: files that conflict with the latest

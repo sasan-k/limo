@@ -1787,6 +1787,16 @@ export interface components {
             merged: string[];
             /** Changes Requested */
             changes_requested: string[];
+            /**
+             * Commented
+             * @default []
+             */
+            commented?: string[];
+            /**
+             * Waiting
+             * @default []
+             */
+            waiting?: string[];
         };
         /** Price */
         Price: {
