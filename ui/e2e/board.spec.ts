@@ -14,6 +14,7 @@ test("FT-13.11 board, ticket details and inbox render in light and dark with AA 
     expect((await new AxeBuilder({ page }).withRules(["color-contrast"]).analyze()).violations).toEqual([]);
     await page.getByTestId("ticket-TKT-2").click();
     const panel = page.getByRole("dialog", { name: "ticket TKT-2" });
+    await panel.getByRole("region", { name: "scenarios" }).getByText("Scenarios").click();
     await expect(panel.getByText(/Scenario: Cart total includes tax/)).toBeVisible();
     expect((await new AxeBuilder({ page }).withRules(["color-contrast"]).analyze()).violations).toEqual([]);
     await panel.getByRole("button", { name: "Close" }).click();
@@ -78,4 +79,16 @@ test("FT-207.7 board filter is remembered across reload and cleared by Clear", a
   await expect(page.getByLabel("Requirement")).toHaveValue("All");
   await expect(page.getByLabel("Search")).toHaveValue("");
   await expect(page.getByTestId("ticket-TKT-1")).toBeVisible();
+});
+
+test("ticket details close on a press outside the panel", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("navigation", { name: "pages" }).getByRole("button", { name: "Board" }).click();
+  await page.getByTestId("ticket-TKT-2").click();
+  const panel = page.getByRole("dialog", { name: "ticket TKT-2" });
+  await expect(panel).toBeVisible();
+  await panel.click({ position: { x: 20, y: 200 } });
+  await expect(panel).toBeVisible();
+  await page.getByRole("region", { name: "todo" }).click({ position: { x: 5, y: 5 } });
+  await expect(panel).toBeHidden();
 });

@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { CircleDot, ExternalLink, GitPullRequest, X } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import type { RefObject } from "react";
 
 import { getJson } from "@/api/client";
 import type { Run, TicketDetail } from "@/api/types";
@@ -217,7 +218,19 @@ function useEscape(onClose: () => void): void {
   }, [onClose]);
 }
 
-/** One ticket's details beside the board: state, cost and tokens (total, by kind, by agent), scenarios, plan and runs. Escape or Close dismisses it.
+/** Calls `onClose` on a press anywhere outside `ref` (a press on another ticket then opens that one). */
+function useOutsidePress(ref: RefObject<HTMLElement | null>, onClose: () => void): void {
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => {
+      const el = ref.current;
+      if (el && e.target instanceof Node && !el.contains(e.target)) onClose();
+    };
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [ref, onClose]);
+}
+
+/** One ticket's details beside the board: state, cost and tokens (total, by kind, by agent), scenarios, plan and runs. Escape, Close or a press outside it dismisses it.
  * A todo ticket gets a Queue to plan button (`queued`: it is on the runner's queue). */
 export function TicketView(props: { project: string; id: string; queued: boolean; onClose: () => void }) {
   const { project, id, onClose } = props;
@@ -227,9 +240,12 @@ export function TicketView(props: { project: string; id: string; queued: boolean
       getJson<TicketDetail>(`/api/projects/${encodeURIComponent(project)}/board/${encodeURIComponent(id)}`),
   });
   useEscape(onClose);
+  const panel = useRef<HTMLElement>(null);
+  useOutsidePress(panel, onClose);
   const d = detail.data;
   return (
     <aside
+      ref={panel}
       role="dialog"
       aria-label={`ticket ${id}`}
       className="bg-background fixed inset-y-0 right-0 z-10 flex w-full md:w-[60vw] flex-col gap-5 overflow-y-auto border-l border-border p-6 shadow-xl"
