@@ -11,6 +11,7 @@ import { TicketAskResolver } from "@/components/TicketAskResolver";
 import { TicketFeedback } from "@/components/TicketFeedback";
 import { QueueButton } from "@/components/QueueButton";
 import { RichText } from "@/components/RichText";
+import { RunActivity } from "@/components/RunActivity";
 import { RunContext } from "@/components/RunContext";
 import { TicketResolver } from "@/components/ResolverAuditEntry";
 import { RunMeta } from "@/components/RunMeta";
@@ -266,6 +267,7 @@ export function TicketView(props: { project: string; id: string; queued: boolean
       {detail.isPending && <Loading label={`Loading ${id}`} />}
       {detail.isError && <ErrorNote message={detail.error.message} />}
       {d && <TicketActions project={project} id={id} queued={props.queued} detail={d} />}
+      {d && <RunActivity runs={d.runs} />}
       {d && <TicketAskResolver project={project} id={id} status={d.ticket.status} />}
       {d && <Body project={project} detail={d} />}
     </aside>

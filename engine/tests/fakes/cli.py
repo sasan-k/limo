@@ -26,7 +26,7 @@ class SeenRun:
 class FakeCli:
     """Fake local `claude -p` (ADR-14): records each request with its MCP config and system prompt,
     can hold the run open (`hold`) until `release` is set so a test can call the run's MCP endpoint,
-    then returns `result` or raises `fail_with`."""
+    then returns `result` or raises `fail_with`. It streams `events` (stream-json) before holding."""
 
     def __init__(self) -> None:
         self.seen: list[SeenRun] = []
@@ -35,12 +35,14 @@ class FakeCli:
         self.hold = False
         self.started = threading.Event()
         self.release = threading.Event()
+        self.events: list[dict[str, Any]] = [{"type": "assistant"}]
 
     def run(self, request: CliRequest, on_event: Any) -> CliResult:
         mode = request.mcp_config_file.stat().st_mode & 0o777
         mcp = json.loads(request.mcp_config_file.read_text())
         self.seen.append(SeenRun(request, mcp, mode, request.system_prompt_file.read_text()))
-        on_event({"type": "assistant"})
+        for event in self.events:
+            on_event(event)
         self.started.set()
         if self.hold:
             self.release.wait(10)

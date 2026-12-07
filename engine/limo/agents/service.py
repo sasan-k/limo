@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from limo.agents.activity import RunActivity
 from limo.agents.architecture_context import (
     architecture_preloads,
     architecture_scope,
@@ -17,7 +18,7 @@ from limo.agents.architecture_context import (
 from limo.agents.build_windows import Window, progress_rel, window_passed, windows
 from limo.agents.cli_runner import CliRunner
 from limo.agents.context_pack import doc_files, parse_context_pack, step_files
-from limo.agents.models import Run, RunIn, ToolCall
+from limo.agents.models import Run, RunActivityView, RunIn, ToolCall
 from limo.agents.plan_context import BATCH, batch_preloads, batch_task, plan_preloads, view_task
 from limo.agents.ports import StageGate
 from limo.agents.preload import Preload, preload_task
@@ -136,6 +137,8 @@ class RunConfig:
     views_root: Path | None = None  # multi-repo plan views (limo.vcs.views); None: never
     workers: int = 1  # runs at the same time (max_concurrent_tickets)
     architecture_root: Path | None = None  # architecture worktrees; None: the repo's workspace
+    command_timeout_s: float = 600.0  # shown on a run's activity: when a quiet command is killed
+    run_timeout_s: float = 1800.0  # shown on a run's activity: when a quiet session is killed
 
 
 @dataclass(frozen=True)
@@ -144,6 +147,7 @@ class Backends:
 
     llm: LlmClient
     cli: CliRunner | None = None
+    activity: RunActivity = field(default_factory=RunActivity)  # what a run is doing now (live view)
 
 
 class RunService:
@@ -153,6 +157,7 @@ class RunService:
         self._stores = stores
         self._llm = backends.llm
         self._cli = backends.cli
+        self._activity = backends.activity
         self._tools = tools
         self._config = config
         self._events = events
@@ -233,6 +238,26 @@ class RunService:
         tokens, cost = self._stores.cost.run_summary(run_id)
         calls = self._stores.runs.tool_call_count(run_id)
         return run.model_copy(update={"tokens": tokens, "cost": cost, "tool_calls": calls})
+
+    def activity(self, run_id: str) -> RunActivityView:
+        """What the run is doing now: its live session's latest events, tool calls in flight, processes,
+        latest finished tool calls and the timeouts that end a quiet run."""
+        run = self.get(run_id)
+        live = self._activity.view(run_id) if run.status in ("queued", "running") else None
+        return RunActivityView(
+            run_id=run.id,
+            status=run.status,
+            created_at=run.created_at,
+            now=datetime.now(UTC).isoformat(),
+            session_started_at=live.started_at if live else None,
+            last_event_at=live.last_event_at if live else None,
+            events=live.events if live else [],
+            in_flight=live.calls if live else [],
+            processes=live.processes if live else [],
+            last_calls=self._stores.runs.last_tool_calls(run_id, 10),
+            command_timeout_s=self._config.command_timeout_s,
+            run_timeout_s=self._config.run_timeout_s,
+        )
 
     def tool_calls(self, run_id: str) -> list[ToolCall]:
         self.get(run_id)
@@ -371,9 +396,13 @@ class RunService:
         return Path(self._stores.repos.get(project, name).workspace)
 
     def _session(self, run: Run, ctx: ToolContext, ref: CallRef, task: str, n: int) -> _Outcome:
-        if self._config.backend == "claude-cli" and self._cli is not None:
-            return self._cli_session(run, ctx, ref, task, n)
-        return self._loop(run, ctx, ref, task, n)
+        self._activity.session_started(run.id, ctx.workspace)
+        try:
+            if self._config.backend == "claude-cli" and self._cli is not None:
+                return self._cli_session(run, ctx, ref, task, n)
+            return self._loop(run, ctx, ref, task, n)
+        finally:
+            self._activity.session_ended(run.id)
 
     def _windowed(self, run: Run, ctx: ToolContext, ref: CallRef, task: str, wins: list[Window]) -> _Outcome:
         """A fresh session per window of plan steps; the next starts only if this one passed its last step."""
@@ -409,6 +438,7 @@ class RunService:
         audit = self._audit(run, task, n)
 
         def on_event(event: dict[str, Any]) -> None:
+            self._activity.event(run.id, event)
             if audit is not None:
                 audit.write(event)
             if event.get("type") == "assistant":
@@ -473,7 +503,11 @@ class RunService:
         return _Outcome(False, None, f"budget: {reason}")
 
     def _tool_result(self, run: Run, ctx: ToolContext, use: dict[str, Any], seq: int) -> dict[str, Any]:
-        outcome: ToolOutcome = self._tools.call(ctx, use["name"], use["input"])
+        call_id = self._activity.tool_started(run.id, use["name"], use["input"])
+        try:
+            outcome: ToolOutcome = self._tools.call(ctx, use["name"], use["input"])
+        finally:
+            self._activity.tool_finished(run.id, call_id)
         call = ToolCall(
             seq=seq,
             name=use["name"],

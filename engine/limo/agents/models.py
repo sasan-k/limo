@@ -62,3 +62,44 @@ class ToolCall(BaseModel):
     target: str
     status: Literal["ok", "error", "rejected"]
     summary: str
+
+
+class FinishedCall(ToolCall):
+    at: str  # when it finished (when it was recorded)
+
+
+class ActivityEvent(BaseModel):
+    at: str
+    kind: str  # says, thinks, calls, result, error, turn, system, done
+    text: str
+
+
+class InFlightCall(BaseModel):
+    name: str
+    target: str
+    started_at: str
+
+
+class RunProcess(BaseModel):
+    pid: int
+    elapsed_s: int
+    command: str
+
+
+class RunActivityView(BaseModel):
+    """What a run is doing now (GET /api/runs/{id}/activity): its live session (None: no agent session
+    open: queued, between build windows, or finished), the tool calls in flight,
+    its processes, the latest finished tool calls, and the limits that end a quiet run."""
+
+    run_id: str
+    status: RunStatus
+    created_at: str
+    now: str
+    session_started_at: str | None
+    last_event_at: str | None
+    events: list[ActivityEvent]
+    in_flight: list[InFlightCall]
+    processes: list[RunProcess]
+    last_calls: list[FinishedCall]
+    command_timeout_s: float
+    run_timeout_s: float

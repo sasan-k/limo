@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from pathlib import Path
 
-from limo.agents.models import Run, RunStatus, ToolCall
+from limo.agents.models import FinishedCall, Run, RunStatus, ToolCall
 from limo.store.db import connect
 
 _BY_REQUIREMENT = (
@@ -237,6 +237,19 @@ class RunRepo:
         finally:
             conn.close()
         return [ToolCall(**dict(row)) for row in rows]
+
+    def last_tool_calls(self, run_id: str, n: int) -> list[FinishedCall]:
+        """The run's latest `n` recorded tool calls, oldest first, with when each was recorded."""
+        conn = connect(self._db_path)
+        try:
+            rows = conn.execute(
+                "SELECT seq, name, target, status, summary, created_at AS at FROM tool_calls"
+                " WHERE run_id = ? ORDER BY id DESC LIMIT ?",
+                (run_id, n),
+            ).fetchall()
+        finally:
+            conn.close()
+        return [FinishedCall(**dict(row)) for row in reversed(rows)]
 
     def tool_call_count(self, run_id: str) -> int:
         conn = connect(self._db_path)

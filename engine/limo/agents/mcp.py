@@ -4,6 +4,7 @@ import threading
 from dataclasses import dataclass
 from typing import Any
 
+from limo.agents.activity import RunActivity
 from limo.agents.models import ToolCall
 from limo.agents.repo import RunRepo
 from limo.agents.tools import ToolBox, ToolContext
@@ -32,9 +33,10 @@ class McpGateway:
     """Per-run MCP tool server (ADR-14): serves only the run's allowlisted tools behind a run token.
     Every call goes through ToolBox (same limits as the API backend) and is recorded in tool_calls."""
 
-    def __init__(self, tools: ToolBox, runs: RunRepo) -> None:
+    def __init__(self, tools: ToolBox, runs: RunRepo, activity: RunActivity | None = None) -> None:
         self._tools = tools
         self._runs = runs
+        self._activity = activity or RunActivity()
         self._lock = threading.Lock()
         self._sessions: dict[str, _Session] = {}
 
@@ -95,7 +97,11 @@ class McpGateway:
         arguments = args.get("arguments", {})
         if not isinstance(name, str) or not isinstance(arguments, dict):
             raise _RpcError(INVALID_PARAMS, "tools/call needs a name and an arguments object")
-        outcome = self._tools.call(session.ctx, name, arguments)
+        call_id = self._activity.tool_started(run_id, name, arguments)
+        try:
+            outcome = self._tools.call(session.ctx, name, arguments)
+        finally:
+            self._activity.tool_finished(run_id, call_id)
         with self._lock:
             session.seq += 1
             seq = session.seq

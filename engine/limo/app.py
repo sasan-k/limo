@@ -6,6 +6,7 @@ from pathlib import Path
 
 from fastapi import FastAPI
 
+from limo.agents.activity import RunActivity
 from limo.agents.agent_cli import AgentCliRepo, AgentCliSettings
 from limo.agents.agent_service import AgentService
 from limo.agents.cli_runner import CliConfig, CliRunner
@@ -156,7 +157,8 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     inbox = InboxService(HoldRepo(settings.db_path))
     models = {agent: settings.model_for(agent) for agent in AGENT_NAMES}
     tools = ToolBox(deps.executor, settings.command_timeout_s)
-    gateway = McpGateway(tools, RunRepo(settings.db_path))
+    activity = RunActivity()
+    gateway = McpGateway(tools, RunRepo(settings.db_path), activity)
     agent_cli = AgentCliSettings(
         AgentCliRepo(settings.db_path),
         settings.claude_auth,
@@ -190,7 +192,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             audit,
             project_repos,
         ),
-        Backends(deps.llm, cli),
+        Backends(deps.llm, cli, activity),
         tools,
         RunConfig(
             settings.skills_dir,
@@ -203,6 +205,8 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             views_root=settings.views_dir,
             workers=settings.max_concurrent_tickets,
             architecture_root=settings.architecture_dir,
+            command_timeout_s=settings.command_timeout_s,
+            run_timeout_s=settings.run_timeout_s,
         ),
         events,
     )

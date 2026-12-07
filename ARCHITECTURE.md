@@ -122,7 +122,7 @@ stateDiagram-v2
 flowchart LR
     subgraph APP["factory repo = the app (clone and run)"]
         AG[agents/&lt;name&gt;/prompt.md<br/>+ refs/ templates]
-        UI[ui/ — style guide context/ui.md · Radix Colors<br/>home dashboard (banner: every repo with its default branch) · sidebar shell + total cost + engine commit (Restart engine when stale) · project picker · runner switch<br/>agent cards in agent hues: working now · model picker · runs list (agent, ticket, result, cost) · one ticket board + ticket details (per run: Context report) · drag to queue for planning<br/>Plan: intake · RQ list · Create tickets · spec log · RQ branch: Create MR / Push again<br/>Architecture: 3 run buttons · context/ docs (open branch, else default) · git history · run log · Create MR / Push again · Review feedback + Apply feedback · Needs you (Done)<br/>prompt editor<br/>inbox: escalations (real errors · Retry stage) · budgets · spec questions · approvals (approve / reject with note) · review to-dos (Done)<br/>top bar: working badge (glows info blue while an agent runs → Agents) · runner switch + Approval mode (Auto / Manual)<br/>cost: per requirement · filters<br/>settings: projects · add project / add repo with Test first · per repo: test connection · sync · default branch · commit author · reviewers · remove · agent models · context audit · budgets · engine (read-only)<br/>Architecture: repo picker (each repo its own context/) · board: repo chip · part of TKT-n<br/>pipelines: per-ticket stage strip · node drawer]
+        UI[ui/ — style guide context/ui.md · Radix Colors<br/>home dashboard (banner: every repo with its default branch) · sidebar shell + total cost + engine commit (Restart engine when stale) · project picker · runner switch<br/>agent cards in agent hues: working now · model picker · runs list (agent, ticket, result, cost) · one ticket board + ticket details (per run: Context report · run under way: What is it doing?) · drag to queue for planning<br/>Plan: intake · RQ list · Create tickets · spec log · RQ branch: Create MR / Push again<br/>Architecture: 3 run buttons · context/ docs (open branch, else default) · git history · run log · Create MR / Push again · Review feedback + Apply feedback · Needs you (Done)<br/>prompt editor<br/>inbox: escalations (real errors · Retry stage) · budgets · spec questions · approvals (approve / reject with note) · review to-dos (Done)<br/>top bar: working badge (glows info blue while an agent runs → Agents) · runner switch + Approval mode (Auto / Manual)<br/>cost: per requirement · filters<br/>settings: projects · add project / add repo with Test first · per repo: test connection · sync · default branch · commit author · reviewers · remove · agent models · context audit · budgets · engine (read-only)<br/>Architecture: repo picker (each repo its own context/) · board: repo chip · part of TKT-n<br/>pipelines: per-ticket stage strip · node drawer]
         subgraph ENG["engine/ (Python)"]
             RUN[Runner<br/>ships ticket MRs code only (plans + reports stay local)<br/>ship: merge main when clean · push · rewrite MR description (Problem · Solution · Closes #N)<br/>poll: conflicts (merge-tree) + red CI → fix pass · green CI → ask reviewers<br/>never writes a first plan: Plan on the Board = one batch plan run (repo clones fast-forwarded to main first)<br/>builds a planned ticket once its deps are done<br/>one stage per active ticket without a run, up to max_concurrent (default 2)<br/>a ticket and its parts = one active ticket<br/>dispatch by ticket status · re-plans only queued tickets · active-ticket cap · stuck guard<br/>manual mode: approval after each stage<br/>writes ticket_events<br/>never starts spec/architecture]
             RQS[Requirements<br/>RQ-n status · Create tickets<br/>files → limo/RQ-n after each step · Create MR]
@@ -131,6 +131,7 @@ flowchart LR
             APR[Approvals<br/>ApprovalGate holds a stage result as awaiting_approval · approvals table<br/>approve → result status · reject → rerun stage with note · limit → escalate]
             AUD[Context audit — off by default<br/>switch: /api/context-audit · mise run audit:on/off<br/>transcript per run · report: context per turn, reads × turns re-sent, repeats]
             MCP[Per-run MCP endpoint<br/>run token · allowlist]
+            ACT[Run activity — in memory, live only<br/>session events in words · tool calls in flight<br/>the run's processes from /proc · GET /api/runs/id/activity]
             TOOLS[Tools per agent<br/>allowlist enforced]
             FX[fx<br/>checks · status flips]
             RH[RepoHost<br/>GitLab · GitHub<br/>GitLab: glab api (glab's login) or REST + GITLAB_TOKEN<br/>server from the repo's git URL]
@@ -152,6 +153,9 @@ flowchart LR
     RT -->|run succeeded: Manual mode gate| APR
     RUN -->|approve · reject · rerun| APR
     RT -->|while on: every session event| AUD
+    RT -->|session open/close · every event| ACT
+    MCP -->|call start/end| ACT
+    UI -->|What is it doing?: poll 5 s| ACT
     AUD -->|.factory/transcripts/run.jsonl| TR[(Transcripts)]
     RUN -->|stuck: incident| RT
     RT -->|system = prompt.md| AG

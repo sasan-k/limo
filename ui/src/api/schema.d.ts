@@ -490,6 +490,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/{run_id}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Activity */
+        get: operations["get_activity_api_runs__run_id__activity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs/{run_id}/report": {
         parameters: {
             query?: never;
@@ -626,6 +643,26 @@ export interface paths {
          * @description Feedback for a ticket in review, typed in Limo: Build fixes it on the same MR.
          */
         post: operations["add_review_api_projects__name__tickets__ticket__review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{name}/tickets/{ticket}/resolver": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask Resolver
+         * @description Ask the resolver about a ticket, any time: it acts on the request or asks back in the Inbox.
+         */
+        post: operations["ask_resolver_api_projects__name__tickets__ticket__resolver_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1192,6 +1229,15 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** ActivityEvent */
+        ActivityEvent: {
+            /** At */
+            at: string;
+            /** Kind */
+            kind: string;
+            /** Text */
+            text: string;
+        };
         /** Agent */
         Agent: {
             /** Name */
@@ -1648,10 +1694,37 @@ export interface components {
             /** Stale */
             stale: boolean;
         };
+        /** FinishedCall */
+        FinishedCall: {
+            /** Seq */
+            seq: number;
+            /** Name */
+            name: string;
+            /** Target */
+            target: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "error" | "rejected";
+            /** Summary */
+            summary: string;
+            /** At */
+            at: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** InFlightCall */
+        InFlightCall: {
+            /** Name */
+            name: string;
+            /** Target */
+            target: string;
+            /** Started At */
+            started_at: string;
         };
         /**
          * InboxItem
@@ -1791,12 +1864,12 @@ export interface components {
              * Commented
              * @default []
              */
-            commented?: string[];
+            commented: string[];
             /**
              * Waiting
              * @default []
              */
-            waiting?: string[];
+            waiting: string[];
         };
         /** Price */
         Price: {
@@ -2211,6 +2284,41 @@ export interface components {
             /** Tool Calls */
             tool_calls?: number | null;
         };
+        /**
+         * RunActivityView
+         * @description What a run is doing now (GET /api/runs/{id}/activity): its live session (None: no agent session
+         *     open in this engine: between sessions, finished, or the engine restarted), the tool calls in flight,
+         *     its processes, the latest finished tool calls, and the limits that end a quiet run.
+         */
+        RunActivityView: {
+            /** Run Id */
+            run_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "failed" | "interrupted";
+            /** Created At */
+            created_at: string;
+            /** Now */
+            now: string;
+            /** Session Started At */
+            session_started_at: string | null;
+            /** Last Event At */
+            last_event_at: string | null;
+            /** Events */
+            events: components["schemas"]["ActivityEvent"][];
+            /** In Flight */
+            in_flight: components["schemas"]["InFlightCall"][];
+            /** Processes */
+            processes: components["schemas"]["RunProcess"][];
+            /** Last Calls */
+            last_calls: components["schemas"]["FinishedCall"][];
+            /** Command Timeout S */
+            command_timeout_s: number;
+            /** Run Timeout S */
+            run_timeout_s: number;
+        };
         /** RunIn */
         RunIn: {
             /**
@@ -2228,6 +2336,15 @@ export interface components {
             ticket_status?: string | null;
             /** Note */
             note?: string | null;
+        };
+        /** RunProcess */
+        RunProcess: {
+            /** Pid */
+            pid: number;
+            /** Elapsed S */
+            elapsed_s: number;
+            /** Command */
+            command: string;
         };
         /** RunnerSwitch */
         RunnerSwitch: {
@@ -3544,6 +3661,37 @@ export interface operations {
             };
         };
     };
+    get_activity_api_runs__run_id__activity_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunActivityView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_report_api_runs__run_id__report_get: {
         parameters: {
             query?: never;
@@ -3744,6 +3892,42 @@ export interface operations {
         };
     };
     add_review_api_projects__name__tickets__ticket__review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                ticket: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StepResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ask_resolver_api_projects__name__tickets__ticket__resolver_post: {
         parameters: {
             query?: never;
             header?: never;

@@ -51,3 +51,4 @@ export type ArtifactReview = components["schemas"]["ArtifactReview"];
 export type ReviewNote = components["schemas"]["ReviewNote"];
 export type TicketSummary = components["schemas"]["TicketSummary"];
 export type IssueSync = components["schemas"]["IssueSync"];
+export type RunActivityView = components["schemas"]["RunActivityView"];
