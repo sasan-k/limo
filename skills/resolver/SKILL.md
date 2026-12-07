@@ -29,8 +29,8 @@ action is audited (your report, the ticket's history, the Resolver page), so act
     ticket's test only when this ticket's requirement says that behaviour must change.
   - A file the plan or context pack misses: `replan` adding it, or a build `note` naming it (a note may touch any
     file); never a reason to ask.
-  - Build fixes what it is highly confident about on its own (reads and searches outside the plan, edits a
-    missed file, sets a pin to CI's version) and lists it under **Deviations**. When it stopped, it was not
+  - Build has full control (any file, test, config, pipeline or design detail) and changes whatever it is
+    highly confident about on its own, listing it under **Deviations**. When it stopped, it was not
     sure: a note helps most with the evidence it lacked (the file that really holds the pin, CI's version, the
     command that proves it), not with a narrower order. Name real files: check the repo (`.mise.toml` or
     `mise.toml`) before naming one.

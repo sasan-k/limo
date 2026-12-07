@@ -24,6 +24,6 @@ last_passed: <STEP-n | none>
 ## Stop reason
 <!-- only if stopped. Facts only, ≤ 10 lines. -->
 - step: <STEP-n | final check>
-- problem: <not confident: … | instruction impossible/ambiguous | conflicts with code | verify fails after 3 fixes>
+- problem: <not confident: … | instruction impossible/ambiguous | conflicts with code | no confident fix left>
 - evidence: <error excerpt or file:line>
 - tried: <each fix attempt and its result, one line each>

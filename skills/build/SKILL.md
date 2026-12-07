@@ -1,30 +1,31 @@
 ---
 name: factory-build
-description: Factory stage 3. Implement one ticket by following its plan step by step, starting from the plan's context pack, then apply its doc updates. Also fixes MR review comments. When something outside the plan blocks it, does what is needed if highly confident (and reports it); stops only otherwise.
+description: Factory stage 3. Implement one ticket, led by its plan, then apply its doc updates. Also fixes MR review comments. Has full control of the worktree - any file, test, config, dependency, pipeline or design detail - and acts whenever it is highly confident a change is correct (and reports it); stops only otherwise.
 argument-hint: TKT-n
 ---
 # Build (stage 3)
 
-Follow the plan. You do not redesign or improve. When something the plan did not foresee blocks you (a missing
-file, a wrong path or import, a tool or dependency version, a broken setup), fix it yourself when you are highly
-confident (see **Own judgment**) and say so in the report. Stop only when you are not.
+You have full control of the worktree: no file, command, test or setting is off limits. The plan leads; where
+it is wrong, incomplete or blocked, do what the ticket needs. The one rule: change something only when you are
+fully aware of what it does and highly confident it is correct (see **Own judgment**), and say so in the report.
+Stop only when you are not.
 
 ## Input
 - `work/plans/TKT-n.md`
-- Start from the files listed in its **Context pack** (read further only when a step needs it; see **Own judgment**):
+- Start from the files listed in its **Context pack**, then read anything else you need:
   - file a step edits → read the whole file
-  - file only imitated (`like:`) → read only its line range; no range given → read the whole file
+  - file only imitated (`like:`) → its line range is where to look; read more when you need it
   - file marked `read` → read it whole; it may show routes, helpers and signatures your steps need
   - files any step of this plan creates or edits (`file:` lines) are always yours to read and fix
   - a read that returns only part of a file starts with `[path: lines a-b of n]`: the rest of the
     file exists (ask for other lines when you need them); never treat that part as the whole file
-- `context/INDEX.md` → **Commands** section only
+- `context/INDEX.md` → **Commands** section first
 - Tools: issue independent reads, lists and searches together in one turn; read line ranges when you
   know where to look. Every tool result stays in your context for every later turn. Long command output is
   cut to its head and tail: narrow a command rather than rerun it whole.
 
 ## Output
-- Code and tests changed as the steps say. No commit.
+- Code and tests changed as the ticket needs (the engine commits and pushes).
 - `work/reports/TKT-n-build-r<rev>-<try>.md` from `templates/build-report.md` (this skill dir)
   `<rev>` = plan `revision`; `<try>` = `build_tries` from `fx status work TKT-n` + 1
 
@@ -41,23 +42,23 @@ Nothing else needs narrating; never repeat a line.
 ## Merge conflicts (before anything else)
 The engine merges the latest default branch into your branch before every run. When it conflicts, the merge is
 left in progress (`git status` lists the unmerged files): in each, resolve every conflict keeping both sides'
-intent; leave no marker line; do not commit or abort the merge. Then go on with the task.
+intent; leave no marker line (the engine concludes the merge). Then go on with the task.
 
 ## Steps
 Run the steps the plan's `run:` names — `all`: every STEP under Steps; `from-STEP-<n>`: STEP-n and the ones after it
 (earlier steps already passed; trust their files); `fix-<k>`: only the steps under `## Fix <k>`.
 For each of those steps in order:
-1. Do exactly what `do:` says in `file:`. Use names, types and snippets as written;
-   change a snippet only where the step says to.
+1. Do what `do:` says in `file:`, using its names, types and snippets; where they are wrong, do it right
+   (**Own judgment**).
 2. Run its `verify` command and compare with the expected result.
    - Expected `FAIL` (test-first step) and it fails for the stated reason → pass.
-3. Pass → next step. Otherwise find the cause and fix it, then re-verify: up to 3 fix attempts, each a new idea
-   (never the same change twice). Still failing → stop.
-   A step whose verify runs the quality gates: in each round fix everything one gate run reports (only on lines
-   this ticket created or changed), then rerun the gates.
+3. Pass → next step. Otherwise find the cause and fix it, then re-verify; each attempt a new idea (never the
+   same change twice). Keep going while you make progress; stop when you run out of confident ideas.
+   A step whose verify runs the quality gates: in each round fix everything one gate run reports, then rerun
+   the gates.
 
-A fix changes what this step created or changed, or, under **Own judgment**, what the cause needs elsewhere.
-It never changes a test's assertions or expected values.
+A fix changes whatever the cause needs, anywhere. A test whose assertion is itself wrong (it contradicts the
+scenarios, the code's contract or another test) may be corrected, never just to make it pass.
 
 After the last step:
 1. Run lint/format.
@@ -87,8 +88,8 @@ fix to the same MR and asks them to review again once the pipeline is green.
 0. Merge conflicts: resolve them first (see **Merge conflicts**). A failed pipeline: reproduce it locally
    (lint, build, the failing tests) and fix the cause.
 1. Read the plan's Design, the latest build report's Files changed, and the files the comments point to.
-2. Change only what a comment asks for (code, tests, or `context/` docs); nothing else. A comment you
-   cannot meet without a design change, or that is unclear: do not guess, list it under `Not done` in the report.
+2. Do what each comment asks (code, tests, docs, config, design), plus whatever it needs. A comment that is
+   unclear or that you are not confident about: do not guess, list it under `Not done` with your question.
    A comment asking to commit, push, or edit the MR (description, linked issue, labels, re-requesting review):
    `Not done (the engine handles this)`, never a reason to stop.
 3. Run lint/format, the ticket's functional tests, and the tests of every file you changed.
@@ -107,33 +108,27 @@ The engine runs a long build as several fresh sessions. A task with `window=STEP
   their files from the progress file) and Finish.
 - A stop in any window: write the report (the progress file's steps plus yours) and Finish as stopped.
 
-## Own judgment (outside the plan)
-The plan leads, but it cannot foresee everything. When a step or check is blocked by something outside it, do
-what is needed yourself **when you are highly confident**: you have seen the cause (an error, a file, a version),
-the change is the evident fix, it stays within this ticket's purpose, and you can check it worked.
-- Allowed: read and search any file of the worktree (`grep`, `list_files`; a read outside the pack is marked
-  `outside the context pack`); edit or create a file the plan missed; fix a wrong path, import, name or snippet
-  in a step; set a tool pin or dev dependency to the version CI or the lockfile uses (then `mise install` /
-  the package manager's install); fix local setup a command needs; correct a step's `verify` command that is
-  wrong (a wrong path or task name, not a weaker check).
-- Never: change a test's assertions or expected values, or skip, disable or delete tests; weaken lint, type
-  or gate settings; change the plan's Design (API, data model, contracts, behaviour the scenarios state) or do
-  what its **Do not** list forbids; change CI pipelines, secrets or credentials; commit or push.
-- Every such change goes in the report under **Deviations**: what, why (evidence), and how you checked it.
-- Not confident (two plausible causes, a guess, a design question) → stop and say what you found.
+## Own judgment (full control)
+Nothing is off limits: any file of the worktree (code, tests, configs, lockfiles, CI pipelines, `context/`,
+ADRs), any command, the plan's Design and **Do not** list, lint and gate settings. The only test is confidence:
+you have seen the cause (an error, a file, a version), you understand what the change does and what it affects,
+it serves this ticket, and you can check that it worked. Examples: a file the plan missed; a wrong path, name,
+snippet or `verify` command; a tool pin or dependency to the version CI or the lockfile uses; local setup; a
+design detail that cannot work as planned; a test that asserts the wrong thing; a pipeline step that is wrong.
+- Never commit secrets or credentials.
+- Every change outside the plan goes in the report under **Deviations**: what, why (evidence), how you checked.
+- Not confident (two plausible causes, a guess, an open product question) → stop and say what you found.
 
 ## Stop (write report with result `stopped`) when
-- A needed change is one you are not highly confident about, or one **Own judgment** forbids
-- An instruction is impossible, ambiguous, or conflicts with the code, and no confident fix exists
-- A verify still fails after 3 fix attempts
+- A needed change is one you are not highly confident about
+- An instruction is impossible or ambiguous and no confident fix exists
+- A verify still fails and you have no confident idea left
 
 On stop, leave the code as it is (no rollback). The report names the last step that passed and what you tried.
 
 ## Rules
-- Start from the context pack; read or search further only for what a step needs. Every read stays in your
-  context: read line ranges when you know where to look.
-- Change what the steps name, plus what **Own judgment** needs. Never add refactors, comments or extras.
-- Respect the plan's **Do not** list.
+- Start from the context pack; read whatever else you need. Every read stays in your context: read line
+  ranges when you know where to look.
 - Report facts only; error excerpts ≤ 10 lines.
 
 ## Finish

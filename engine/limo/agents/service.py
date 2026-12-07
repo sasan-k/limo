@@ -369,7 +369,8 @@ class RunService:
         return setup
 
     def _build_setup(self, ticket: str, setup: "_Setup") -> "_Setup | str":
-        """Build reads only its plan's context pack and the files its steps edit, window by window."""
+        """Build reads anything: a context-pack file read with no range asked returns the pack's range (a
+        hint; it asks for more when it needs it). A long build runs window by window."""
         plan = plan_rel(ticket)
         if not (setup.workspace / plan).is_file():
             return f"plan not found: {plan}"
