@@ -11,6 +11,7 @@ Produce a small, accurate snapshot of the project in `context/` so planners star
 
 ## Output (target project)
 `context/INDEX.md stack.md layout.md api.md code-rules.md security.md performance.md data.md testing.md glossary.md adr/ADR-n.md`
+(a new ADR's n: `fx next-adr work context/adr TKT-0`, plus `--repo <name>` in a project of several repos; never picked by hand: tickets not merged yet may hold the next one)
 + `ui.md` (style guide) only when the project has a UI; it lists only tokens, icons and patterns the UI really uses.
 Templates: `templates/` in this skill dir. Read a template only when writing that file.
 

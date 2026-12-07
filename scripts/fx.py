@@ -13,6 +13,10 @@ usage (<work> is the project's work/ dir; requirement documents live in <work>/r
   fx.py retitle     <work> TKT-n <title>           rewrite that ticket's title in its map.yaml
   fx.py next-ids    <work>                         print the next free RQ, REQ, SC, TKT, Q and NFR numbers
   fx.py adr         <context dir> ADR-n <status>   flip the status line of an ADR record
+  fx.py next-adr    <work> <adr dir> TKT-n [--repo NAME]
+                                                   reserve and print the next ADR number of that repo: above every
+                                                   ADR in <adr dir> (main), pending in <work>/adr/, and every number
+                                                   reserved before (tickets not merged yet), so tickets never share one
 A ticket Plan split across repos has parts: `part_of: TKT-n` (a part may have no scenarios of its own).
 IDs are unique across the whole project. Each RQ-n/ holds request.md, reqs.md, scenarios/*.feature,
 nfr.md, questions.md and map.yaml; plans are <work>/plans/TKT-n.md. Ticket definitions live in the
@@ -104,6 +108,8 @@ def db(work):
     con.execute("""CREATE TABLE IF NOT EXISTS ticket_moves (scope TEXT NOT NULL, id TEXT NOT NULL,
         at TEXT NOT NULL, from_status TEXT NOT NULL, to_status TEXT NOT NULL, by TEXT NOT NULL,
         run_id TEXT, reason TEXT NOT NULL)""")
+    con.execute("""CREATE TABLE IF NOT EXISTS adr_ids (scope TEXT NOT NULL, repo TEXT NOT NULL,
+        n INTEGER NOT NULL, ticket TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (scope, repo, n))""")
     return con
 
 
@@ -427,6 +433,34 @@ def cmd_next_ids(work):
     print(" ".join(out))
 
 
+def _adr_numbers(folder):
+    folder = Path(folder)
+    if not folder.is_dir():
+        return []
+    return [int(m.group(1)) for f in folder.glob("ADR-*.md") if (m := re.fullmatch(r"ADR-(\d+)\.md", f.name))]
+
+
+def cmd_next_adr(work, adr_dir, ticket, repo):
+    """Reserve the next ADR number of `repo` for `ticket`. Tickets planned before one another merges used to
+    read the same highest number on main and both write ADR-n: the reservation makes numbers unique."""
+    if not re.fullmatch(r"TKT-\d+", ticket):
+        die(f"bad ticket {ticket}")
+    scope = os.environ.get("FX_SCOPE", "")
+    pending = Path(work) / "adr" / repo if repo else Path(work) / "adr"
+    seen = _adr_numbers(adr_dir) + _adr_numbers(pending)
+    con = db(work)
+    try:
+        con.execute("BEGIN IMMEDIATE")  # two plans reserving at once never get the same number
+        row = con.execute("SELECT MAX(n) FROM adr_ids WHERE scope=? AND repo=?", (scope, repo)).fetchone()
+        n = max([*seen, row[0] or 0]) + 1
+        con.execute("INSERT INTO adr_ids VALUES (?, ?, ?, ?, ?)",
+                    (scope, repo, n, ticket, datetime.now(timezone.utc).isoformat()))
+        con.commit()
+    finally:
+        con.close()
+    print(f"ADR-{n}")
+
+
 def cmd_adr(ctx, adr, status):
     if status not in ADR_STATUSES and not re.fullmatch(r"superseded by ADR-\d+", status):
         die(f"bad ADR status {status}")
@@ -465,6 +499,9 @@ def main(a):
         cmd_retitle(rest[0], rest[1], " ".join(rest[2:]))
     elif c == "set" and len(rest) >= 3:
         cmd_set(rest[0], rest[1], rest[2:])
+    elif c == "next-adr" and len(rest) >= 3:
+        repo = rest[rest.index("--repo") + 1] if "--repo" in rest else ""
+        cmd_next_adr(rest[0], rest[1], rest[2], repo)
     elif c == "adr" and len(rest) >= 3:
         cmd_adr(rest[0], rest[1], " ".join(rest[2:]))
     else:
