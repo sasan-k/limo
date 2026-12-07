@@ -531,3 +531,22 @@ def test_gitlab_reads_every_page_of_mr_notes(respx_mock):
     comments = make_host("gitlab").merge_request_comments(project_for("gitlab"), 7)
     assert len(comments) == 101
     assert comments[-1].body == "there are conflicting files"
+
+
+@pytest.mark.parametrize("host_kind", HOSTS)
+def test_a_host_error_keeps_the_hosts_reason(respx_mock, host_kind):
+    """A refusal carries the host's own message (why auto-merge was refused), cut short, never the token."""
+    host = make_host(host_kind)
+    project = project_for(host_kind)
+    reason = {"message": "405 Method Not Allowed: approvals   required " + "x" * 400}
+    if host_kind == "github":
+        respx_mock.get(f"{GH_REPO}/pulls/7").mock(return_value=httpx.Response(405, json=reason))
+    else:
+        respx_mock.put(f"{GL_PROJECT}/merge_requests/7/merge").mock(
+            return_value=httpx.Response(405, json=reason)
+        )
+    with pytest.raises(HostError) as error:
+        host.enable_auto_merge(project, 7)
+    assert "405: 405 Method Not Allowed: approvals required x" in str(error.value)
+    assert len(str(error.value)) < 400
+    assert "limo-gh-token" not in str(error.value) and "limo-gl-token" not in str(error.value)

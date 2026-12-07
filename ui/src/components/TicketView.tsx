@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { CircleDot, ExternalLink, GitPullRequest, X } from "lucide-react";
+import { X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { RefObject } from "react";
 
@@ -8,6 +8,7 @@ import type { Run, TicketDetail } from "@/api/types";
 import { CheckMrButton } from "@/components/CheckMrButton";
 import { ErrorNote, Loading } from "@/components/Notice";
 import { TicketAskResolver } from "@/components/TicketAskResolver";
+import { Heading, HostLinks } from "@/components/TicketHostLinks";
 import { TicketFeedback } from "@/components/TicketFeedback";
 import { QueueButton } from "@/components/QueueButton";
 import { StartBuildButton } from "@/components/StartBuildButton";
@@ -77,50 +78,6 @@ function TicketActions(props: { project: string; id: string; queued: boolean; de
         <TicketFeedback project={props.project} id={props.id} />
       )}
     </>
-  );
-}
-
-/** The ticket's issue on the repo host, opened in a new tab. */
-function IssueLink({ issue }: { issue: NonNullable<TicketDetail["ticket"]["issue"]> }) {
-  return (
-    <a
-      href={issue.url}
-      target="_blank"
-      rel="noopener noreferrer"
-      data-field="issue"
-      className="text-muted-foreground flex items-center gap-1 text-xs font-medium hover:underline"
-    >
-      <CircleDot aria-hidden className="size-3.5" />
-      Issue #{issue.number}
-      <ExternalLink aria-hidden className="size-3" />
-    </a>
-  );
-}
-
-/** Its issue and PR/MR on the repo host, each when there is one. */
-function HostLinks({ ticket }: { ticket: TicketDetail["ticket"] }) {
-  return (
-    <>
-      {ticket.issue && <IssueLink issue={ticket.issue} />}
-      {ticket.mr && <MrLink mr={ticket.mr} />}
-    </>
-  );
-}
-
-/** The ticket's PR/MR on the repo host, opened in a new tab. */
-function MrLink({ mr }: { mr: NonNullable<TicketDetail["ticket"]["mr"]> }) {
-  return (
-    <a
-      href={mr.url}
-      target="_blank"
-      rel="noopener noreferrer"
-      data-field="mr"
-      className="text-tone-progress-fg flex items-center gap-1 text-xs font-medium hover:underline"
-    >
-      <GitPullRequest aria-hidden className="size-3.5" />
-      {mr.kind} #{mr.number} · {mr.state}
-      <ExternalLink aria-hidden className="size-3" />
-    </a>
   );
 }
 
@@ -261,7 +218,7 @@ export function TicketView(props: { project: string; id: string; queued: boolean
             {d && <StatusBadge kind="ticket" status={d.ticket.status} field="status" />}
             {d && <HostLinks ticket={d.ticket} />}
           </div>
-          {d && <h2 className="text-lg font-semibold">{d.ticket.title}</h2>}
+          {d && <Heading ticket={d.ticket} />}
         </div>
         <Button size="icon" variant="ghost" aria-label="Close" title="Close" onClick={onClose}>
           <X aria-hidden />

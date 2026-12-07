@@ -30,6 +30,9 @@ class MrRecord:
     checked_sha: str = ""  # the head commit whose CI result was already acted on
     ruled: bool = False  # the repo's MR rules (title, assignee, labels) were applied
     seen: str = ""  # JSON {comment id: body hash} of the comments read ('' : none recorded yet)
+    approved: bool = False  # approved on the host at the last check
+    auto_merge: str = ""  # '' not checked | on | off (repo setting) | waiting (depends_on) | refused
+    auto_merge_error: str = ""  # the host's reason when refused
 
 
 def _record(row: sqlite3.Row) -> MrRecord:
@@ -37,6 +40,7 @@ def _record(row: sqlite3.Row) -> MrRecord:
     data["needs_push"] = bool(data["needs_push"])
     data["auto_merge_pending"] = bool(data["auto_merge_pending"])
     data["ruled"] = bool(data["ruled"])
+    data["approved"] = bool(data["approved"])
     return MrRecord(**data)
 
 
@@ -69,7 +73,8 @@ class MergeRequestRepo:
         try:
             rows = conn.execute(
                 "SELECT id, project_id, ticket, number, url, branch, state,"
-                " last_review_id, needs_push, auto_merge_pending, ask_pending, checked_sha, ruled, seen"
+                " last_review_id, needs_push, auto_merge_pending, ask_pending, checked_sha, ruled, seen,"
+                " approved, auto_merge, auto_merge_error"
                 " FROM merge_requests"
                 " WHERE project_id = ? AND state = 'open' ORDER BY id",
                 (project_id,),
@@ -84,7 +89,8 @@ class MergeRequestRepo:
         try:
             rows = conn.execute(
                 "SELECT id, project_id, ticket, number, url, branch, state,"
-                " last_review_id, needs_push, auto_merge_pending, ask_pending, checked_sha, ruled, seen"
+                " last_review_id, needs_push, auto_merge_pending, ask_pending, checked_sha, ruled, seen,"
+                " approved, auto_merge, auto_merge_error"
                 " FROM merge_requests"
                 " WHERE project_id = ? ORDER BY id",
                 (project_id,),
@@ -130,6 +136,25 @@ class MergeRequestRepo:
         conn = connect(self._db_path)
         try:
             conn.execute("UPDATE merge_requests SET auto_merge_pending = ? WHERE id = ?", (int(value), mr_id))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def set_approved(self, mr_id: int, approved: bool) -> None:
+        conn = connect(self._db_path)
+        try:
+            conn.execute("UPDATE merge_requests SET approved = ? WHERE id = ?", (int(approved), mr_id))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def set_auto_merge(self, mr_id: int, state: str, error: str = "") -> None:
+        conn = connect(self._db_path)
+        try:
+            conn.execute(
+                "UPDATE merge_requests SET auto_merge = ?, auto_merge_error = ? WHERE id = ?",
+                (state, error, mr_id),
+            )
             conn.commit()
         finally:
             conn.close()

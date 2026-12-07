@@ -1,3 +1,4 @@
+import json
 from typing import Any, Literal
 from urllib.parse import quote
 
@@ -14,6 +15,7 @@ from limo.hosts.ports import (
     MrStatus,
     RepoPermissions,
     ReviewComment,
+    host_reason,
 )
 
 _LIMO_PREFIX = "agent:"  # issue status label
@@ -56,8 +58,8 @@ class GitHubHost(HttpHost):
             "input: {pullRequestId: $id, mergeMethod: MERGE}) { clientMutationId } }"
         )
         result = self._request("POST", "/graphql", {"query": query, "variables": {"id": pull["node_id"]}})
-        if result.get("errors"):
-            raise HostError("github POST /graphql failed: errors")
+        if result.get("errors"):  # e.g. auto-merge not allowed in the repo's settings, or the PR is clean
+            raise HostError(f"github POST /graphql failed{host_reason(json.dumps(result['errors'][0]))}")
 
     def merge_request_status(self, project: HostProject, number: int) -> MrStatus:
         base = f"/repos/{self._repo(project)}/pulls/{number}"

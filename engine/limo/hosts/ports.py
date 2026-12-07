@@ -1,3 +1,4 @@
+import json
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
@@ -135,3 +136,17 @@ def new_since(comments: list[ReviewComment], last_id: str | None) -> list[Review
     if not last_id or last_id not in ids:
         return list(comments)
     return comments[ids.index(last_id) + 1 :]
+
+
+def host_reason(body: str) -> str:
+    """The host's own reason in an error answer (GitLab `message`/`error`, GitHub `message`), cut to 200
+    characters, as ": <reason>"; "" when the body has none. Never echoes headers, so no token leaks."""
+    try:
+        data = json.loads(body)
+    except ValueError:
+        return ""
+    reason = data.get("message") or data.get("error") if isinstance(data, dict) else None
+    if not reason:
+        return ""
+    text = reason if isinstance(reason, str) else json.dumps(reason)
+    return f": {' '.join(text.split())[:200]}"

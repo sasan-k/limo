@@ -163,4 +163,12 @@ def _issue(row: IssueRow | None) -> TicketIssue | None:
 def _mr(record: MrRecord | None, kind: str) -> TicketMr | None:
     if record is None:
         return None
-    return TicketMr(number=record.number, url=record.url, state=record.state, kind=kind)
+    return TicketMr(
+        number=record.number,
+        url=record.url,
+        state=record.state,
+        kind=kind,
+        approved=record.approved,
+        auto_merge=record.auto_merge,
+        auto_merge_error=record.auto_merge_error,
+    )

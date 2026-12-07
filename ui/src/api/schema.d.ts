@@ -2616,6 +2616,21 @@ export interface components {
             state: string;
             /** Kind */
             kind: string;
+            /**
+             * Approved
+             * @default false
+             */
+            approved: boolean;
+            /**
+             * Auto Merge
+             * @default
+             */
+            auto_merge: string;
+            /**
+             * Auto Merge Error
+             * @default
+             */
+            auto_merge_error: string;
         };
         /**
          * TicketSummary

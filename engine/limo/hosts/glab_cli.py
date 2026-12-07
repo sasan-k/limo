@@ -11,7 +11,7 @@ import httpx
 
 from limo.executor.ports import Executor, ExecutorError
 from limo.hosts.gitlab import GitLabHost
-from limo.hosts.ports import HostError
+from limo.hosts.ports import HostError, host_reason
 
 API_PREFIX = "/api/v4/"
 STATUS_LINE = re.compile(r"^HTTP/\S+\s+(\d{3})")
@@ -46,7 +46,7 @@ class GlabGitLabHost(GitLabHost):
             reason = (result.stderr.strip().splitlines() or ["no output"])[-1][:200]
             raise HostError(f"gitlab {method} {endpoint} failed: glab: {reason}")
         if status >= 400:
-            raise HostError(f"gitlab {method} {endpoint} failed: {status}")
+            raise HostError(f"gitlab {method} {endpoint} failed: {status}{host_reason(body)}")
         try:
             return json.loads(body) if body.strip() else None
         except json.JSONDecodeError as e:

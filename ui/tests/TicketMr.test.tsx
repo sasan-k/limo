@@ -6,13 +6,21 @@ import type { Board } from "@/api/types";
 import { board, detail } from "./boardFixtures";
 import { renderApp, serveApi } from "./harness";
 
-const MR = { number: 51, url: "https://github.com/acme/shop/pull/51", state: "open", kind: "PR" };
+const MR = {
+  number: 51,
+  url: "https://github.com/acme/shop/pull/51",
+  state: "open",
+  kind: "PR",
+  approved: false,
+  auto_merge: "off",
+  auto_merge_error: "",
+};
 
 const ISSUE = { number: 7, url: "https://github.com/acme/shop/issues/7" };
 
-function withMr(): Board {
+function withMr(mr: Partial<typeof MR> = {}): Board {
   const b = board("review");
-  b.tickets[0] = { ...b.tickets[0]!, mr: MR, issue: ISSUE };
+  b.tickets[0] = { ...b.tickets[0]!, mr: { ...MR, ...mr }, issue: ISSUE };
   return b;
 }
 
@@ -21,12 +29,12 @@ beforeEach(() => {
   window.matchMedia = vi.fn().mockReturnValue({ matches: false });
 });
 
-async function openBoard(extra: Record<string, unknown> = {}) {
+async function openBoard(extra: Record<string, unknown> = {}, mr: Partial<typeof MR> = {}) {
   const calls = serveApi({
     current: {
       "/api/projects": [{ name: "shop" }],
-      "/api/projects/shop/board": withMr(),
-      "/api/projects/shop/board/TKT-1": { ...detail(), ticket: withMr().tickets[0]! },
+      "/api/projects/shop/board": withMr(mr),
+      "/api/projects/shop/board/TKT-1": { ...detail(), ticket: withMr(mr).tickets[0]! },
       ...extra,
     },
   });
@@ -142,4 +150,38 @@ test("Review feedback typed in the details goes to Build for a fix on the same M
   expect(await panel.findByText("Sent: Build fixes it on this MR.")).toBeInTheDocument();
   const post = calls.find((c) => c.path === "/api/projects/shop/tickets/TKT-1/review");
   expect(post?.body).toEqual({ text: "Use Decimal for money" });
+});
+
+test("an approved MR turns its card green and says approved", async () => {
+  await openBoard({}, { approved: true, auto_merge: "on" });
+  const card = await screen.findByTestId("ticket-TKT-1");
+  expect(card).toHaveAttribute("data-tone", "success");
+  expect(within(card).getByRole("link", { name: "PR #51 approved" })).toBeInTheDocument();
+  expect(within(card).getByText("auto-merge")).toBeInTheDocument();
+});
+
+test("a not yet approved MR keeps the ticket's own tone", async () => {
+  await openBoard();
+  const card = await screen.findByTestId("ticket-TKT-1");
+  expect(card).not.toHaveAttribute("data-tone", "success");
+  expect(within(card).queryByText(/approved/)).toBeNull();
+});
+
+test("a refused auto-merge shows on the card and its reason in the details", async () => {
+  await openBoard(
+    {},
+    { auto_merge: "refused", auto_merge_error: "gitlab PUT …/merge failed: 405: Method Not Allowed" },
+  );
+  const card = await screen.findByTestId("ticket-TKT-1");
+  expect(within(card).getByText("auto-merge refused")).toBeInTheDocument();
+  fireEvent.click(card);
+  const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
+  expect(await panel.findByText(/405: Method Not Allowed/)).toBeInTheDocument();
+});
+
+test("the details say when auto-merge is off for the repo", async () => {
+  await openBoard();
+  fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
+  const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
+  expect(await panel.findByText(/Settings › repo › Auto-merge/)).toBeInTheDocument();
 });

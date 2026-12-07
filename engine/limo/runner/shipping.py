@@ -318,20 +318,28 @@ class ShippingService:
         later, by release_auto_merge). A refusal (no pipeline yet) is retried on the next check."""
         if waiting:
             self._mrs.set_auto_merge_pending(mr.id, True)
+            self._mrs.set_auto_merge(mr.id, "waiting")
         elif self._auto_merge_on(project, mr.ticket):
             host_project, _ = self._host_project(project, mr.ticket)
-            self._auto_merge(host_project, mr.ticket, mr.number)
+            self._auto_merge(host_project, mr)
+        else:
+            self._mrs.set_auto_merge(mr.id, "off")
 
     def _auto_merge_on(self, project: Project, ticket: str) -> bool:
         """The ticket's repo opens its MRs with auto-merge on (Settings)."""
         store = self._auto_merge_repos
         return store is not None and store.get(project.id, self._worktrees.repo(project, ticket).name)
 
-    def _auto_merge(self, host_project: HostProject, ticket: str, number: int) -> None:
+    def _auto_merge(self, host_project: HostProject, mr: MrRecord) -> None:
+        """Ask the host to turn auto-merge on; a refusal is kept with the host's reason (shown on the ticket)
+        and retried on the next check (e.g. GitLab before the MR's pipeline exists)."""
         try:
-            self._host.enable_auto_merge(host_project, number)
-        except HostError as e:  # e.g. GitLab before the MR's pipeline exists: the next check tries again
-            log.warning("auto-merge not enabled for %s MR %s: %s", ticket, number, e)
+            self._host.enable_auto_merge(host_project, mr.number)
+        except HostError as e:
+            log.warning("auto-merge not enabled for %s MR %s: %s", mr.ticket, mr.number, e)
+            self._mrs.set_auto_merge(mr.id, "refused", str(e)[:300])
+            return
+        self._mrs.set_auto_merge(mr.id, "on")
 
     def release_auto_merge(self, project: Project, unblocked: set[str]) -> None:
         """Turn auto-merge on for MRs/PRs that waited on depends_on tickets which are now all done."""
@@ -339,7 +347,9 @@ class ShippingService:
             if mr.auto_merge_pending and mr.ticket in unblocked:
                 if self._auto_merge_on(project, mr.ticket):
                     host_project, _ = self._host_project(project, mr.ticket)
-                    self._auto_merge(host_project, mr.ticket, mr.number)
+                    self._auto_merge(host_project, mr)
+                else:
+                    self._mrs.set_auto_merge(mr.id, "off")
                 self._mrs.set_auto_merge_pending(mr.id, False)
 
     def poll(self, project: Project, busy: frozenset[str] = frozenset()) -> PollResult:
@@ -364,13 +374,8 @@ class ShippingService:
                 continue
             if status.state == "open" and not mr.ruled:
                 self._apply_rules(project, mr)
-            if (  # opened before the setting, or the host refused it then (no pipeline yet): on now
-                status.state == "open"
-                and not status.auto_merge
-                and not mr.auto_merge_pending
-                and self._auto_merge_on(project, mr.ticket)
-            ):
-                self._auto_merge(host_project, mr.ticket, mr.number)
+            if status.state == "open":
+                self._note_host_state(project, host_project, mr, status)
             outcome = self._check(project, mr, status, statuses.get(mr.ticket))
             if outcome == "merged":
                 result.merged.append(mr.ticket)
@@ -379,6 +384,25 @@ class ShippingService:
             if outcome == "commented":
                 result.commented.append(mr.ticket)
         return result
+
+    def _note_host_state(
+        self, project: Project, host_project: HostProject, mr: MrRecord, status: MrStatus
+    ) -> None:
+        """Record what the host says (approved, auto-merge on) for the ticket card; an MR opened before the
+        setting, or one the host refused before (no pipeline yet), gets auto-merge now."""
+        if mr.approved != status.approved:
+            self._mrs.set_approved(mr.id, status.approved)
+        if status.auto_merge:
+            state = ("on", "")
+        elif mr.auto_merge_pending:
+            state = ("waiting", "")
+        elif not self._auto_merge_on(project, mr.ticket):
+            state = ("off", "")
+        else:
+            self._auto_merge(host_project, mr)
+            return
+        if (mr.auto_merge, mr.auto_merge_error) != state:
+            self._mrs.set_auto_merge(mr.id, *state)
 
     def _check(self, project: Project, mr: MrRecord, status: MrStatus, ticket_status: str | None) -> str:
         """One open MR: 'merged', 'commented' (new comments → fix pass), 'problems' (conflicts or a red

@@ -12,6 +12,9 @@ class TicketMr(BaseModel):
     url: str
     state: str  # open | merged | closed
     kind: str  # "PR" on GitHub, "MR" on GitLab
+    approved: bool = False  # approved on the host at the last check
+    auto_merge: str = ""  # '' not checked | on | off (repo setting) | waiting (depends_on) | refused
+    auto_merge_error: str = ""  # the host's reason when refused
 
 
 class TicketIssue(BaseModel):

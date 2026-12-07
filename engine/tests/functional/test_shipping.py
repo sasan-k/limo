@@ -298,8 +298,39 @@ def test_board_shows_each_tickets_mr_and_its_state(client, llm, settings, host, 
     assert all(t["mr"] is None for t in client.get(board).json()["tickets"])
     _ship(client, llm, settings)
     mr = {"number": 1, "url": "https://host.example/mr/1", "state": "open", "kind": "PR"}
+    mr |= {"approved": False, "auto_merge": "off", "auto_merge_error": ""}
     assert client.get(f"{board}/TKT-1").json()["ticket"]["mr"] == mr
     host.merge(1)
     client.post(P)
     tkt1 = next(t for t in client.get(board).json()["tickets"] if t["id"] == "TKT-1")
     assert tkt1["mr"]["state"] == "merged"
+
+
+def _card_mr(client: TestClient) -> dict:
+    tickets = client.get("/api/projects/shop/board").json()["tickets"]
+    return next(t for t in tickets if t["id"] == "TKT-1")["mr"]
+
+
+def test_the_card_says_why_auto_merge_is_not_on(client, llm, settings, host, tmp_path):
+    """A refusal keeps the host's reason on the ticket until a later check turns auto-merge on; with the
+    repo setting off the card says so."""
+    add_cart_project(client, tmp_path)
+    _ship(client, llm, settings)
+    assert _card_mr(client)["auto_merge"] == "off"
+    set_auto_merge(client)
+    host.fail_next.add("enable_auto_merge")
+    client.post(P)
+    mr = _card_mr(client)
+    assert (mr["auto_merge"], mr["auto_merge_error"]) == ("refused", "fake failure")
+    client.post(P)
+    assert (_card_mr(client)["auto_merge"], _card_mr(client)["auto_merge_error"]) == ("on", "")
+
+
+def test_the_card_shows_an_approved_mr(client, llm, settings, host, tmp_path):
+    add_cart_project(client, tmp_path)
+    _ship(client, llm, settings)
+    client.post(P)
+    assert _card_mr(client)["approved"] is False
+    host.approve(1)
+    client.post(P)
+    assert _card_mr(client)["approved"] is True

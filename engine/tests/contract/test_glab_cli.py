@@ -93,7 +93,10 @@ def test_ft_31_3_status_reads_the_users_own_notes_but_not_limos() -> None:
 @pytest.mark.parametrize(
     ("glab", "error"),
     [
-        (FakeGlab({("GET", ID): (404, {"message": "404 Project Not Found"})}), "failed: 404"),
+        (
+            FakeGlab({("GET", ID): (404, {"message": "404 Project Not Found"})}),
+            "failed: 404: 404 Project Not Found",
+        ),
         (FakeGlab({}, fail="glab: not logged in to git.corp.test"), "glab: not logged in to git.corp.test"),
         (FakeGlab({}, fail="missing"), "glab did not run"),
     ],

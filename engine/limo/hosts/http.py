@@ -3,7 +3,7 @@ from typing import Any
 import httpx
 from pydantic import SecretStr
 
-from limo.hosts.ports import HostError, HostProject
+from limo.hosts.ports import HostError, HostProject, host_reason
 from limo.hosts.repo_url import parse_repo
 
 
@@ -40,7 +40,9 @@ class HttpHost:
         except httpx.HTTPError:
             raise HostError(f"{self.label} {method} {path} failed: transport error") from None
         if response.status_code >= 400:
-            raise HostError(f"{self.label} {method} {path} failed: {response.status_code}")
+            raise HostError(
+                f"{self.label} {method} {path} failed: {response.status_code}{host_reason(response.text)}"
+            )
         if response.status_code == 204:
             return None
         return response.json()
