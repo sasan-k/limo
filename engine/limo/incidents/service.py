@@ -1,5 +1,5 @@
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
@@ -283,6 +283,29 @@ class IncidentService:
             resolver_run_id=None,
             action=None,
             human_input=True,
+        )
+        self._record(project, row)
+        return self._start_resolver(project, row)
+
+    def ask(self, project: Project, state: TicketState, text: str) -> StepResult:
+        """A human asks the resolver about a ticket directly (Ask the resolver, any time): the ticket's open
+        incidents close and a resolver run starts with the request as human input, so it acts on it as a
+        human-directed action."""
+        self.close_for_ticket(project.id, state.id, "a new request to the resolver")
+        latest = self._runs.latest_for_ticket(project.id, state.id)
+        k = self._repo.count_for(project.id, state.id) + 1
+        lines = [
+            f"# Incident {state.id} #{k}",
+            "- trigger: human-request",
+            f"- ticket status: {state.status} (build tries: {state.build_tries})",
+            f"- latest run: {_latest_line(latest)}",
+            f"- human request: {text}",
+        ]
+        workspace = Path(project.workspace)
+        lines += _report_lines(workspace, state.id) + self._branch_lines(project, state.id)
+        write_bundle(workspace, state.id, k, lines)
+        row = replace(
+            _new_row(state.id, k, "human-request", "open", latest.id if latest else None), human_input=True
         )
         self._record(project, row)
         return self._start_resolver(project, row)

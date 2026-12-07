@@ -1,7 +1,7 @@
 ---
 ticket: TKT-<n>
 incident: <k>
-trigger: <blocked | no-transition | crash | timeout | limits | question>
+trigger: <blocked | no-transition | crash | timeout | limits | question | human-reply | human-request>
 diagnosis: <transient | no-transition | answerable | underspecified | plan-detail | plan-shape | other>
 confidence: <high | low>
 ---
@@ -23,4 +23,5 @@ confidence: <high | low>
      or {"type": "answer", "question": "Q-<n>", "answer": "<one line>", "source": "<evidence>"}
      or {"type": "edit-ticket", "title": "<one line>", "source": "<evidence>"}
      or {"type": "replan", "fix": "<exact plan correction, ≤ 3 lines>", "source": "<evidence>"}
+     or {"type": "fix", "note": "<what Build fixes on the open MR, ≤ 20 lines>", "why": "<one line>"}
      or {"type": "escalate", "summary": "<≤ 3 lines>", "ask": "<one question for a human>"} -->

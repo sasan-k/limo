@@ -1,5 +1,6 @@
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
@@ -50,12 +51,25 @@ def _lines(value: Any, limit: int, max_lines: int) -> bool:
     return 1 <= len(value.strip()) <= limit and len(value.splitlines()) <= max_lines
 
 
+# Sends a note to a Build fix pass on the ticket's open MR (ShippingService.add_review); raises Conflict
+# when the ticket has no open MR.
+SendFix = Callable[[Project, str, str], None]
+
+
 class ActionApplier:
-    def __init__(self, board: TicketBoard, host: RepoHost, issues: IssueRepo, repo: IncidentRepo) -> None:
+    def __init__(
+        self,
+        board: TicketBoard,
+        host: RepoHost,
+        issues: IssueRepo,
+        repo: IncidentRepo,
+        send_fix: SendFix | None = None,
+    ) -> None:
         self._board = board
         self._host = host
         self._issues = issues
         self._repo = repo
+        self._send_fix = send_fix
 
     def apply(
         self, ctx: ApplyContext, action: dict[str, Any] | None, failure: str | None = None
@@ -127,6 +141,7 @@ class ActionApplier:
             "answer": self._answer,
             "edit-ticket": self._edit_ticket,
             "replan": self._replan,
+            "fix": self._fix,
         }
         kind = action.get("type")
         handler = handlers.get(kind) if isinstance(kind, str) else None
@@ -196,6 +211,18 @@ class ActionApplier:
         first = str(fix).strip().splitlines()[0]
         reason = f"{self._who(ctx)}: re-plan ({first})"
         self._board.set_status(self._ref(ctx), "todo", reason, ctx.incident.resolver_run_id)
+        return True
+
+    def _fix(self, ctx: ApplyContext, action: dict[str, Any]) -> bool:
+        """A Build fix pass on the ticket's open MR with the resolver's note (the engine adds the files that
+        conflict with the default branch); False without an open MR."""
+        note = action.get("note")
+        if self._send_fix is None or not _lines(note, 4000, 20):
+            return False
+        try:
+            self._send_fix(ctx.project, ctx.incident.ticket, str(note).strip())
+        except Conflict:
+            return False
         return True
 
     def _has_replan(self, ctx: ApplyContext) -> bool:

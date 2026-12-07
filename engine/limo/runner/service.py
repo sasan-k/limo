@@ -333,6 +333,23 @@ class RunnerService:
             self._incidents.close_for_ticket(project.id, ticket, "feedback sent to Build")
             return self._step(project_name)
 
+    def ask_resolver(self, project_name: str, ticket: str, text: str) -> StepResult:
+        """Ask the resolver, any time: a resolver run on the ticket with the request as human input; it
+        picks the action (retry a stage, a fix pass on the MR, re-plan, answer, retitle) or asks back."""
+        with self._lock:
+            project = self._projects.get_by_name(project_name)
+            if project is None:
+                raise NotFound("project_not_found", f"project {project_name} not found")
+            states, _ = self._board.read(Path(project.workspace), project.name)
+            state = next((s for s in states if s.id == ticket), None)
+            if state is None:
+                raise NotFound("ticket_not_found", f"{ticket} not found")
+            if state.status in FINISHED:
+                raise Conflict("ticket_finished", f"{ticket} is {state.status}")
+            if ticket in self._runs.active_tickets(project.id):
+                raise Conflict("run_active", f"{ticket} has a run under way; ask once that finishes")
+            return self._incidents.ask(project, state, text)
+
     def poll(self, project_name: str) -> PollResult:
         with self._lock:
             return self._poll(project_name)

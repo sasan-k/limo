@@ -23,6 +23,11 @@ def runner_router(service: RunnerService) -> APIRouter:
         """Feedback for a ticket in review, typed in Limo: Build fixes it on the same MR."""
         return service.add_review(name, ticket, body.text)
 
+    @router.post("/api/projects/{name}/tickets/{ticket}/resolver", response_model=StepResult)
+    def ask_resolver(name: str, ticket: str, body: ReviewIn) -> StepResult:
+        """Ask the resolver about a ticket, any time: it acts on the request or asks back in the Inbox."""
+        return service.ask_resolver(name, ticket, body.text)
+
     @router.post("/api/projects/{name}/poll", response_model=PollResult)
     def poll(name: str) -> PollResult:
         return service.poll(name)

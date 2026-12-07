@@ -12,7 +12,7 @@ from limo.config import Settings
 from limo.hosts.ports import LIMO_MARK
 from tests.builders import add_cart_project, get_status, set_status, ticket_dir, wait_run
 from tests.fakes.host import FakeHost
-from tests.fakes.llm import FakeLlm, final, tool_use
+from tests.fakes.llm import FakeLlm, final, resolver_responder, tool_use
 
 STEP = "/api/projects/shop/step"
 POLL = "/api/projects/shop/poll"
@@ -161,3 +161,57 @@ def test_feedback_typed_in_limo_carries_the_conflicts_the_engine_finds(
     assert run["args"] == "review=1"
     assert "fix the conflicts with main" in run["note"]
     assert "Merge conflicts with origin/main in: src/cart.py" in run["note"]
+
+
+def _fix(note: str) -> str:
+    return '```json\n{"type": "fix", "note": "' + note + '", "why": "the human asked"}\n```'
+
+
+@NO_VERIFY
+def test_asking_the_resolver_sends_a_fix_pass_to_the_open_mr(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    _ship(client, llm, settings, tmp_path)
+    set_status(settings, "shop", "TKT-1", "built")  # e.g. left in Verify by an escalation
+    llm.responder = resolver_responder(
+        settings.skills_dir, _fix("Resolve the conflicts the reviewer reported")
+    )
+    r = client.post(
+        "/api/projects/shop/tickets/TKT-1/resolver", json={"text": "reviewer says conflicts, fix"}
+    )
+    assert r.status_code == 200, r.text
+    run = r.json()["run"]
+    assert (run["agent"], run["ticket"]) == ("resolver", "TKT-1")
+    wait_run(client, run["id"])
+    bundle = (settings.workspaces_dir / "shop" / "work" / "incidents").glob("TKT-1-*.md")
+    assert any("- human request: reviewer says conflicts, fix" in b.read_text() for b in bundle)
+    assert client.post(STEP).json()["reason"] == "resolved"
+    assert get_status(settings, "shop", "TKT-1") == "planned"
+    llm.responder = None
+    llm.script = _built()
+    fix = client.post(STEP).json()["run"]
+    assert (fix["agent"], fix["args"]) == ("build", "review=1")
+    assert "Resolve the conflicts the reviewer reported" in fix["note"]
+
+
+@NO_VERIFY
+def test_a_fix_with_no_open_mr_comes_back_to_you(
+    client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
+) -> None:
+    add_cart_project(client, tmp_path)
+    set_status(settings, "shop", "TKT-1", "planned")
+    llm.responder = resolver_responder(settings.skills_dir, _fix("fix it"))
+    run = client.post("/api/projects/shop/tickets/TKT-1/resolver", json={"text": "fix it"}).json()["run"]
+    wait_run(client, run["id"])
+    assert client.post(STEP).json()["reason"] == "needs_human"
+
+
+def test_the_resolver_cannot_be_asked_about_a_finished_or_unknown_ticket(
+    client: TestClient, settings: Settings, tmp_path: Path
+) -> None:
+    add_cart_project(client, tmp_path)
+    set_status(settings, "shop", "TKT-1", "done")
+    done = client.post("/api/projects/shop/tickets/TKT-1/resolver", json={"text": "x"})
+    assert (done.status_code, done.json()["error"]["code"]) == (409, "ticket_finished")
+    unknown = client.post("/api/projects/shop/tickets/TKT-99/resolver", json={"text": "x"})
+    assert unknown.status_code == 404

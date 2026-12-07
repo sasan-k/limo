@@ -229,7 +229,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
         board,
         RequirementLinks(events, RequirementPublisher(git, artifact_branches), reviews),
     )
-    applier = ActionApplier(board, host, IssueRepo(settings.db_path), incident_repo)
+    applier = ActionApplier(board, host, IssueRepo(settings.db_path), incident_repo, shipping.add_review)
     approvals = ApprovalService(
         approval_repo, ProjectRepo(settings.db_path), board, settings.approval_attempt_limit
     )
