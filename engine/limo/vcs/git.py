@@ -312,6 +312,19 @@ class GitOps:
         if fetched.code != 0:
             raise GitError(fetched.stderr)
 
+    def fetch_branch(self, workspace: Path, branch: str) -> bool:
+        """Fetch origin's `branch` into `origin/<branch>` by an explicit refspec, so it is current whatever
+        the clone's own fetch refspec (a single-branch clone, a remote added by hand). False: origin has no
+        such branch (its stale tracking ref is dropped)."""
+        refspec = f"+refs/heads/{branch}:refs/remotes/origin/{branch}"
+        fetched = self._git(workspace, "fetch", "origin", refspec)
+        if fetched.code == 0:
+            return True
+        if "couldn't find remote ref" in fetched.stderr.lower():
+            self._git(workspace, "update-ref", "-d", f"refs/remotes/origin/{branch}")
+            return False
+        raise GitError(fetched.stderr)
+
     def behind(self, workspace: Path, base: str) -> bool:
         """origin's `base` (fetched now) has commits the checked-out branch lacks."""
         self.fetch(workspace)

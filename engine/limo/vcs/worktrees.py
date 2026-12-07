@@ -122,7 +122,7 @@ class TicketWorkspaces:
         if self._git.merging(path):
             return self._git.unmerged(path)
         base = self.repo(project, ticket).default_branch
-        refs = [ref for ref in (ticket_branch(ticket), base) if self._git.behind(path, ref)]
+        refs = [ref for ref in (ticket_branch(ticket), base) if self._behind(path, ref, ticket)]
         if not refs:
             return []
         self._git.commit_all(path, f"Limo: work in progress before merging origin/{refs[0]}", LINKED)
@@ -164,7 +164,13 @@ class TicketWorkspaces:
     def behind_remote(self, project: Project, ticket: str) -> bool:
         """origin's copy of the ticket's branch has commits the worktree lacks: a push would be rejected."""
         path = self.path(project, ticket)
-        return path.is_dir() and self._git.behind(path, ticket_branch(ticket))
+        return path.is_dir() and self._behind(path, ticket_branch(ticket), ticket)
+
+    def _behind(self, path: Path, ref: str, ticket: str) -> bool:
+        """origin's `ref` (fetched now) has commits HEAD lacks; the ticket's own branch is fetched by name."""
+        if ref == ticket_branch(ticket) and not self._git.fetch_branch(path, ref):
+            return False
+        return self._git.behind(path, ref)
 
     def conflicts(self, project: Project, ticket: str) -> list[str]:
         """The files that conflict merging the latest default branch into the ticket's branch; a missing

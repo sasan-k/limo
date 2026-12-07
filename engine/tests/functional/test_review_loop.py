@@ -296,3 +296,25 @@ def test_conflicting_commits_on_the_mr_branch_send_the_ticket_to_build_instead_o
     assert "return 2" in _remote_file(tmp_path, "src/cart.py")  # nothing forced over the other commit
     reviews = sorted((tmp_path).rglob("work/reports/TKT-1-review-*.md"))
     assert "origin/limo/TKT-1 has commits" in reviews[-1].read_text()
+
+
+@NO_VERIFY
+def test_mr_branch_commits_are_merged_in_a_clone_that_fetches_only_its_default_branch(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    """A single-branch clone (or a remote added by hand): a plain fetch leaves origin/limo/TKT-1 stale."""
+    _build_and_ship(client, llm, settings, tmp_path)
+    clone = client.get("/api/projects/shop/repos").json()[0]["workspace"]
+    narrow = "+refs/heads/main:refs/remotes/origin/main"
+    subprocess.run(["git", "config", "remote.origin.fetch", narrow], cwd=clone, check=True)
+    subprocess.run(["git", "update-ref", "-d", "refs/remotes/origin/limo/TKT-1"], cwd=clone, check=True)
+    _push_to_mr_branch(tmp_path, {"CLAUDE.md": "house rules, edited by a reviewer\n"})
+    llm.script = [
+        tool_use("write_file", {"path": "src/cart.py", "content": "def total() -> int:\n    return 1\n"}),
+        *_built(),
+    ]
+    r = client.post("/api/projects/shop/tickets/TKT-1/review", json={"text": "return 1"})
+    wait_run(client, r.json()["run"]["id"])
+    assert client.post(STEP).json()["reason"] == "shipped"
+    assert _remote_file(tmp_path, "CLAUDE.md") == "house rules, edited by a reviewer\n"
+    assert "return 1" in _remote_file(tmp_path, "src/cart.py")
