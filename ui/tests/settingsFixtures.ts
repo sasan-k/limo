@@ -61,6 +61,7 @@ export function serve(extra: Record<string, unknown> = {}, projects: Project[] =
         scope: "user",
       },
       "/api/projects/shop/repos/shop/reviewers": { reviewers: [] },
+      "/api/projects/shop/repos/shop/labels": { labels: [] },
       "/api/agent-cards": CARDS,
       "/api/context-audit": { enabled: false },
       "/api/budgets/defaults": { ticket: "10.000000", agent: "5.000000" },

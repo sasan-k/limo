@@ -482,13 +482,17 @@ def test_gitlab_update_merge_request_sets_description_labels_and_assignee(respx_
     respx_mock.get(f"{GL}/users?username=limo-bot").mock(return_value=httpx.Response(200, json=[{"id": 4}]))
     put = respx_mock.put(f"{GL_PROJECT}/merge_requests/7").mock(return_value=httpx.Response(200, json={}))
     changes = MrChanges(
-        description="Snapshot\n\nRefs #12", labels=("type::docs", "area::authz"), assignee="me"
+        description="Snapshot\n\nRefs #12",
+        title="feat(authz): Snapshot",
+        labels=("type::docs", "area::authz"),
+        assignee="me",
     )
 
     make_host("gitlab").update_merge_request(project_for("gitlab"), 7, changes)
 
     assert body_of(put) == {
         "description": "Snapshot\n\nRefs #12",
+        "title": "feat(authz): Snapshot",
         "add_labels": "type::docs,area::authz",
         "assignee_id": 4,
     }
@@ -500,11 +504,13 @@ def test_github_update_merge_request_sets_body_labels_and_assignee(respx_mock):
     assignees = respx_mock.post(f"{GH_REPO}/issues/7/assignees").mock(
         return_value=httpx.Response(201, json={})
     )
-    changes = MrChanges(description="Snapshot", labels=("docs",), assignee="@ann")
+    changes = MrChanges(
+        description="Snapshot", title="docs(api): Snapshot", labels=("docs",), assignee="@ann"
+    )
 
     make_host("github").update_merge_request(project_for("github"), 7, changes)
 
-    assert body_of(patch) == {"body": "Snapshot"}
+    assert body_of(patch) == {"body": "Snapshot", "title": "docs(api): Snapshot"}
     assert body_of(labels) == {"labels": ["docs"]}
     assert body_of(assignees) == {"assignees": ["ann"]}
 

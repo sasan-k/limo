@@ -7,6 +7,8 @@ from limo.projects.models import (
     CommitAuthorBody,
     ConnectionReport,
     DefaultBranchBody,
+    Labels,
+    LabelsBody,
     Project,
     ProjectIn,
     Repo,
@@ -59,10 +61,18 @@ def _reviewer_routes(router: APIRouter, admin: ProjectAdmin) -> None:
     def set_reviewers(name: str, repo: str, body: ReviewersBody) -> Reviewers:
         return admin.set_reviewers(name, repo, body)
 
+    @router.get("/{repo}/labels", response_model=Labels)
+    def get_labels(name: str, repo: str) -> Labels:
+        return admin.labels(name, repo)
+
+    @router.put("/{repo}/labels", response_model=Labels)
+    def set_labels(name: str, repo: str, body: LabelsBody) -> Labels:
+        return admin.set_labels(name, repo, body)
+
 
 def repos_router(admin: ProjectAdmin) -> APIRouter:
     """A project's repos and each repo's settings (connection check, workspace sync, default branch,
-    commit author, reviewers)."""
+    commit author, reviewers, MR labels)."""
     router = APIRouter(prefix="/api/projects/{name}/repos")
 
     @router.get("", response_model=list[Repo])

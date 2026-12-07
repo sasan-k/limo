@@ -39,6 +39,25 @@ def _demote(markdown: str) -> str:
     return re.sub(r"^(#+) ", r"#\1 ", markdown, flags=re.M)
 
 
+CHANGE_TYPES = ("feat", "fix", "refactor", "perf", "test", "docs", "build", "ci", "chore", "style", "revert")
+CHANGE_LINE = re.compile(r"^change:\s*([a-z]+)\s*(?:\(\s*([^()\n]+?)\s*\))?\s*(?:#.*)?$", re.M)
+
+
+def _front_matter(text: str) -> str:
+    match = re.match(r"---\n(.*?)\n---", text, re.S)
+    return match.group(1) if match else ""
+
+
+def mr_title(workspace: Path, ticket: str, title: str, repo: str) -> str:
+    """`type(scope): title` (Conventional Commits) from the plan's `change: type(scope)` line; without that
+    line (or with an unknown type) `feat` and the repo's name as the scope."""
+    plan = workspace / plan_rel(ticket)
+    found = CHANGE_LINE.search(_front_matter(plan.read_text(errors="ignore"))) if plan.is_file() else None
+    kind = found.group(1) if found and found.group(1) in CHANGE_TYPES else "feat"
+    scope = (found.group(2) if found else None) or repo
+    return f"{kind}({scope}): {title or ticket}"
+
+
 def mr_description(
     workspace: Path, ticket: str, board_json: str, issues: dict[str, int], closes: str = ""
 ) -> str:

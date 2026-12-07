@@ -119,6 +119,8 @@ class FakeHost:
         mr = self.mrs[number]
         if changes.description is not None:
             mr.description = changes.description
+        if changes.title:
+            mr.title = changes.title
         mr.labels += [label for label in changes.labels if label not in mr.labels]
         if changes.assignee:
             mr.assignee = self.me if changes.assignee == "me" else changes.assignee

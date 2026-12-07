@@ -119,8 +119,11 @@ class GitHubHost(HttpHost):
 
     def update_merge_request(self, project: HostProject, number: int, changes: MrChanges) -> None:
         repo = self._repo(project)
-        if changes.description is not None:
-            self._request("PATCH", f"/repos/{repo}/pulls/{number}", {"body": changes.description})
+        fields = {"body": changes.description} if changes.description is not None else {}
+        if changes.title:
+            fields["title"] = changes.title
+        if fields:
+            self._request("PATCH", f"/repos/{repo}/pulls/{number}", fields)
         if changes.labels:
             self._request("POST", f"/repos/{repo}/issues/{number}/labels", {"labels": list(changes.labels)})
         if changes.assignee:

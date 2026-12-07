@@ -81,7 +81,7 @@ from limo.llm.ports import AgentCli, LlmClient
 from limo.projects.admin import AdminPaths, AdminStores, ProjectAdmin
 from limo.projects.cloning import Cloner
 from limo.projects.repo import ProjectRepo, RepoRepo
-from limo.projects.reviewers import ReviewerRepo
+from limo.projects.reviewers import LabelRepo, ReviewerRepo
 from limo.projects.service import ProjectService
 from limo.projects.ticket_repos import ProjectRepos
 from limo.prompts.repo import PromptSaveRepo
@@ -215,10 +215,11 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     worktrees = TicketWorkspaces(git, settings.tickets_dir, project_repos)
     views = PlanViews(settings.views_dir, settings.tickets_dir, project_repos)
     reviewers = ReviewerRepo(settings.db_path)
+    labels = LabelRepo(settings.db_path)
     shipping = ShippingService(
         git,
         host,
-        ShipStores(MergeRequestRepo(settings.db_path), reviewers, IssueRepo(settings.db_path)),
+        ShipStores(MergeRequestRepo(settings.db_path), reviewers, IssueRepo(settings.db_path), labels),
         board,
         worktrees,
     )
@@ -306,7 +307,11 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     install_error_handlers(app)
     admin = ProjectAdmin(
         AdminStores(
-            ProjectRepo(settings.db_path), RepoRepo(settings.db_path), RunRepo(settings.db_path), reviewers
+            ProjectRepo(settings.db_path),
+            RepoRepo(settings.db_path),
+            RunRepo(settings.db_path),
+            reviewers,
+            labels,
         ),
         git,
         cloner,

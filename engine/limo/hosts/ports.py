@@ -42,6 +42,7 @@ class MrChanges:
     """MR/PR settings a review asked for; None / empty leaves that setting as it is."""
 
     description: str | None = None
+    title: str | None = None
     labels: tuple[str, ...] = ()  # added to the ones already there
     assignee: str | None = None  # a host login, or "me" (the signed-in user)
 

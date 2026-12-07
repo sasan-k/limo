@@ -111,6 +111,21 @@ class ReviewersBody(BaseModel):
     reviewers: list[Annotated[str, Field(pattern=LOGIN)]] = Field(max_length=10)
 
 
+LABEL = r"^[^,\n]{1,100}$"  # a GitLab/GitHub label: no comma (hosts take a comma-separated list), one line
+
+
+class Labels(BaseModel):
+    """Labels put on every MR/PR Limo opens in this repo."""
+
+    labels: list[str]
+
+
+class LabelsBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    labels: list[Annotated[str, Field(pattern=LABEL)]] = Field(max_length=20)
+
+
 class CommitAuthorBody(BaseModel):
     """The author of the repo's commits; both empty drops it and the user's git config applies."""
 

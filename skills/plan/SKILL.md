@@ -69,6 +69,9 @@ is still a `<repo>/` folder); write only under `work/`.
 
 ## Output
 `work/plans/TKT-n.md` from `templates/plan.md` (this skill dir).
+Front matter `change: <type>(<scope>)` names the MR title and commit (Conventional Commits): the type that fits the
+change (feat new behaviour, fix a defect, refactor, perf, test, docs, build, ci, chore) and as scope the one area of
+code it changes, a short lowercase word. A split part has its own.
 New decision (pattern, lib, protocol, data ownership, or an `nfr.md` row it touches whose ADR column is `pending`):
 1. its *what* as a rule line in Doc updates for the snapshot file it belongs in — that is what agents follow;
 2. a record for humans: `context/adr/ADR-n.md` from `read_ref adr.md`, n from `fx next-adr work context/adr TKT-n`

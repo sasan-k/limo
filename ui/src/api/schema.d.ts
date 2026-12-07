@@ -196,6 +196,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{name}/repos/{repo}/labels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Labels */
+        get: operations["get_labels_api_projects__name__repos__repo__labels_get"];
+        /** Set Labels */
+        put: operations["set_labels_api_projects__name__repos__repo__labels_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/version": {
         parameters: {
             query?: never;
@@ -1821,6 +1839,19 @@ export interface components {
             /** Updated */
             updated: number;
         };
+        /**
+         * Labels
+         * @description Labels put on every MR/PR Limo opens in this repo.
+         */
+        Labels: {
+            /** Labels */
+            labels: string[];
+        };
+        /** LabelsBody */
+        LabelsBody: {
+            /** Labels */
+            labels: string[];
+        };
         /** LastRun */
         LastRun: {
             /** Id */
@@ -3158,6 +3189,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Reviewers"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_labels_api_projects__name__repos__repo__labels_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                repo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Labels"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_labels_api_projects__name__repos__repo__labels_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                repo: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LabelsBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Labels"];
                 };
             };
             /** @description Validation Error */

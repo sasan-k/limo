@@ -3,52 +3,94 @@ import { Save } from "lucide-react";
 import { useState } from "react";
 
 import { getJson, putJson } from "@/api/client";
-import type { Reviewers } from "@/api/types";
 import { repoPath } from "@/components/settings/ConnectionChecks";
 import { Field } from "@/components/settings/SettingsSection";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
+/** A list setting of a repo, edited as one line of text. */
+type ListSetting = {
+  key: "reviewers" | "labels";
+  label: string;
+  placeholder: string;
+  help: string;
+  /** The typed text → the list sent. */
+  parse: (text: string) => string[];
+  /** The saved list → the text shown. */
+  format: (items: string[]) => string;
+};
+
 /** "@a, b c" → ["a", "b", "c"]: logins split on commas and spaces. */
-function logins(text: string): string[] {
-  return text
-    .split(/[\s,]+/)
-    .map((l) => l.replace(/^@/, ""))
-    .filter((l) => l !== "");
-}
+const REVIEWERS: ListSetting = {
+  key: "reviewers",
+  label: "Reviewers",
+  placeholder: "@proxima, @sam",
+  help: "Asked to review and approve whenever Limo asks for a review on this repo's MRs, along with whoever commented. Empty: only the commenters.",
+  parse: (text) =>
+    text
+      .split(/[\s,]+/)
+      .map((l) => l.replace(/^@/, ""))
+      .filter((l) => l !== ""),
+  format: (items) => items.map((r) => `@${r}`).join(", "),
+};
+
+/** "team::authz, needs review" → ["team::authz", "needs review"]: labels split on commas only (they may
+ * hold spaces). */
+const LABELS: ListSetting = {
+  key: "labels",
+  label: "MR labels",
+  placeholder: "team::authz, limo",
+  help: "Put on every MR Limo opens in this repo. Limo also assigns each new MR to you (the signed-in user) and titles it type(scope): title.",
+  parse: (text) =>
+    text
+      .split(",")
+      .map((l) => l.trim())
+      .filter((l) => l !== ""),
+  format: (items) => items.join(", "),
+};
 
 /** Who is asked to review and approve this repo's MRs whenever Limo asks for a review, along with whoever
  * commented. Empty: only the commenters. */
-export function ReviewersForm({ project, repo }: { project: string; repo: string }) {
-  const path = repoPath(project, repo, "reviewers");
-  const queryKey = ["reviewers", project, repo];
-  const current = useQuery({ queryKey, queryFn: () => getJson<Reviewers>(path) });
-  if (current.isError) return <p className="text-tone-danger-fg text-sm">{current.error.message}</p>;
-  if (!current.data) return null;
-  const text = current.data.reviewers.map((r) => `@${r}`).join(", ");
-  return <ReviewerFields key={text} path={path} queryKey={queryKey} saved={text} />;
+export function ReviewersForm(props: { project: string; repo: string }) {
+  return <RepoListForm {...props} setting={REVIEWERS} />;
 }
 
-function ReviewerFields(props: { path: string; queryKey: string[]; saved: string }) {
+/** The labels put on every MR Limo opens in this repo. */
+export function LabelsForm(props: { project: string; repo: string }) {
+  return <RepoListForm {...props} setting={LABELS} />;
+}
+
+function RepoListForm({ project, repo, setting }: { project: string; repo: string; setting: ListSetting }) {
+  const path = repoPath(project, repo, setting.key);
+  const queryKey = [setting.key, project, repo];
+  const current = useQuery({ queryKey, queryFn: () => getJson<Record<string, string[]>>(path) });
+  if (current.isError) return <p className="text-tone-danger-fg text-sm">{current.error.message}</p>;
+  if (!current.data) return null;
+  const text = setting.format(current.data[setting.key] ?? []);
+  return <ListFields key={text} path={path} queryKey={queryKey} saved={text} setting={setting} />;
+}
+
+function ListFields(props: { path: string; queryKey: string[]; saved: string; setting: ListSetting }) {
+  const { setting } = props;
   const queryClient = useQueryClient();
   const [text, setText] = useState(props.saved);
   const save = useMutation({
-    mutationFn: (reviewers: string[]) => putJson<Reviewers>(props.path, { reviewers }),
+    mutationFn: (items: string[]) => putJson<Record<string, string[]>>(props.path, { [setting.key]: items }),
     onSuccess: (saved) => queryClient.setQueryData(props.queryKey, saved),
   });
   return (
     <form
-      aria-label="Reviewers"
+      aria-label={setting.label}
       className="flex flex-col gap-2"
       onSubmit={(e) => {
         e.preventDefault();
-        save.mutate(logins(text));
+        save.mutate(setting.parse(text));
       }}
     >
       <div className="flex flex-wrap items-end gap-2">
         <div className="w-80">
-          <Field label="Reviewers">
-            <Input value={text} placeholder="@proxima, @sam" onChange={(e) => setText(e.target.value)} />
+          <Field label={setting.label}>
+            <Input value={text} placeholder={setting.placeholder} onChange={(e) => setText(e.target.value)} />
           </Field>
         </div>
         <Button
@@ -58,13 +100,10 @@ function ReviewerFields(props: { path: string; queryKey: string[]; saved: string
           disabled={save.isPending || text.trim() === props.saved}
         >
           <Save aria-hidden />
-          Save reviewers
+          Save {setting.label.toLowerCase()}
         </Button>
       </div>
-      <p className="text-muted-foreground text-xs">
-        Asked to review and approve whenever Limo asks for a review on this repo&apos;s MRs, along with
-        whoever commented. Empty: only the commenters.
-      </p>
+      <p className="text-muted-foreground text-xs">{setting.help}</p>
       {save.isError && <p className="text-tone-danger-fg text-sm">{save.error.message}</p>}
     </form>
   );

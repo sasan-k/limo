@@ -250,3 +250,54 @@ def test_an_mr_still_waiting_to_ask_is_asked_on_the_next_check_while_its_pipelin
     host.mrs[1].ci = "running"
     client.post(POLL)
     assert host.mrs[1].reviewers == ["proxima"]
+
+
+@NO_VERIFY
+def test_a_new_mr_follows_the_repo_rules_title_assignee_labels_and_issue(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    """Title `type(scope): title` from the plan's `change:` line, assigned to the signed-in user, the repo's
+    labels (Settings), and the GitLab/GitHub issue it closes in the description."""
+    add_cart_project(client, tmp_path)
+    labels = {"labels": ["team::authz", "limo", "  ", "limo"]}
+    assert client.put("/api/projects/shop/repos/shop/labels", json=labels).json() == {
+        "labels": ["team::authz", "limo"]
+    }
+    plan = Path(client.get("/api/projects/shop/repos").json()[0]["workspace"]) / "work/plans/TKT-1.md"
+    plan.write_text("---\nticket: TKT-1\nchange: fix(cart)\n---\n" + plan.read_text())
+    set_status(settings, "shop", "TKT-1", "planned")
+    llm.script = [
+        tool_use("write_file", {"path": "src/cart.py", "content": "def total() -> int:\n    return 1\n"}),
+        *_built(),
+    ]
+    wait_run(client, client.post(STEP).json()["run"]["id"])
+    assert client.post(STEP).json()["reason"] == "shipped"
+    mr = host.mrs[1]
+    assert mr.title == "fix(cart): Cart shows a total"
+    assert mr.assignee == "dev"
+    assert mr.labels == ["team::authz", "limo"]
+    issue = next(n for n, i in host.issues.items() if i.title.startswith("TKT-1:"))
+    assert f"Closes #{issue}" in mr.description
+    log = subprocess.run(
+        ["git", "log", "-1", "--format=%s", "limo/TKT-1"],
+        cwd=tmp_path / "shop.git",
+        capture_output=True,
+        text=True,
+    )
+    assert log.stdout.strip() == "fix(cart): Cart shows a total"
+
+
+@NO_VERIFY
+def test_without_a_change_line_the_title_is_a_feat_scoped_to_the_repo(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    _ship(client, llm, settings, tmp_path)
+    assert host.mrs[1].title == "feat(shop): Cart shows a total"
+    assert host.mrs[1].labels == []  # none set for the repo
+
+
+def test_labels_must_be_one_line_without_commas(client: TestClient, tmp_path: Path) -> None:
+    add_cart_project(client, tmp_path)
+    assert client.get("/api/projects/shop/repos/shop/labels").json() == {"labels": []}
+    for bad in ("a,b", "a\nb", "x" * 101):
+        assert client.put("/api/projects/shop/repos/shop/labels", json={"labels": [bad]}).status_code == 422

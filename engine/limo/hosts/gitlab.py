@@ -134,6 +134,8 @@ class GitLabHost(HttpHost):
         body: dict[str, Any] = {}
         if changes.description is not None:
             body["description"] = changes.description
+        if changes.title:
+            body["title"] = changes.title
         if changes.labels:
             body["add_labels"] = ",".join(changes.labels)
         if changes.assignee:

@@ -18,10 +18,10 @@ from limo.hosts.ports import (
 from limo.hosts.repo import MergeRequestRepo, MrRecord, NewMr
 from limo.hosts.repo_url import parse_repo
 from limo.projects.models import Project
-from limo.projects.reviewers import ReviewerRepo
+from limo.projects.reviewers import LabelRepo, ReviewerRepo
 from limo.requirements.paths import reports_dir
 from limo.runner.models import PollResult
-from limo.runner.mr_text import mr_description
+from limo.runner.mr_text import mr_description, mr_title
 from limo.runner.tickets import TicketBoard, TicketRef
 from limo.vcs.git import GitError, GitOps
 from limo.vcs.worktrees import LINKED, TicketWorkspaces, ticket_branch
@@ -81,6 +81,7 @@ class ShipStores:
     mrs: MergeRequestRepo
     reviewers: ReviewerRepo
     issues: IssueRepo
+    labels: LabelRepo | None = None
 
 
 class ShippingService:
@@ -98,6 +99,7 @@ class ShippingService:
         self._mrs = stores.mrs
         self._reviewers = stores.reviewers
         self._issues = stores.issues
+        self._labels = stores.labels
         self._board = board
 
     def needs_ship(self, project_id: str, ticket: str) -> bool:
@@ -144,8 +146,7 @@ class ShippingService:
         The description is rewritten on every push and the reviewers are asked right away, pipeline or
         not. `waiting`: a depends_on ticket is not done yet, so auto-merge is turned on later."""
         branch = ticket_branch(ticket)
-        title = self._board.titles(Path(project.workspace), project.name).get(ticket, "")
-        subject = f"{ticket}: {title}" if title else ticket
+        subject = self._title(project, ticket)
         mr = self._mrs.open_for_ticket(project.id, ticket)
         if not self._push(project, ticket, subject):
             return
@@ -166,6 +167,7 @@ class ShippingService:
         except HostError as e:
             raise ExternalError("host_error", "repo host call failed") from e
         self._mrs.add(NewMr(project.id, ticket, branch), ref)
+        self._claim(project, ticket, ref.number)
         mr = self._mrs.open_for_ticket(project.id, ticket)
         if mr is not None:  # also for an MR an earlier, failed ship opened: its reviewers were never asked
             self._mrs.set_ask_pending(mr.id, "new")
@@ -231,16 +233,35 @@ class ShippingService:
             home, same = "", repo.git_url == project.git_url
         return f"Closes #{row.number}" if same or not home else f"Closes {home}#{row.number}"
 
+    def _title(self, project: Project, ticket: str) -> str:
+        """The MR/PR title and commit subject: `type(scope): title`, type and scope from the plan."""
+        title = self._board.titles(Path(project.workspace), project.name).get(ticket, "")
+        repo = self._worktrees.repo(project, ticket).name
+        return mr_title(Path(project.workspace), ticket, title, repo)
+
+    def _claim(self, project: Project, ticket: str, number: int) -> None:
+        """A new MR/PR: assigned to the signed-in user (whoever runs Limo) and given the repo's labels
+        (Settings). Once only, so a later hand-over or label change on the host stays. A host error only
+        logs."""
+        host_project, _ = self._host_project(project, ticket)
+        repo = self._worktrees.repo(project, ticket).name
+        labels = tuple(self._labels.get(project.id, repo)) if self._labels is not None else ()
+        try:
+            self._host.update_merge_request(host_project, number, MrChanges(labels=labels, assignee="me"))
+        except HostError as e:
+            log.warning("MR %s of %s: assignee or labels not set: %s", number, ticket, e)
+
     def _describe(self, project: Project, ticket: str, number: int) -> None:
-        """Write the MR/PR description (the ticket, the issue it closes, Problem, Solution, files changed,
-        review). A host error only logs: the push stands either way."""
+        """Write the MR/PR title (`type(scope): title`) and description (the ticket, the issue it closes,
+        Problem, Solution, files changed, review). A host error only logs: the push stands either way."""
         workspace = Path(project.workspace)
         issues = {t: r.number for t, r in self._issues.for_project(project.id).items()}
         board = self._board.board_json(workspace, project.name)
         text = mr_description(workspace, ticket, board, issues, self._closes(project, ticket))
         host_project, _ = self._host_project(project, ticket)
         try:
-            self._host.update_merge_request(host_project, number, MrChanges(description=text))
+            changes = MrChanges(description=text, title=self._title(project, ticket))
+            self._host.update_merge_request(host_project, number, changes)
         except HostError as e:
             log.warning("MR %s of %s: description not written: %s", number, ticket, e)
 

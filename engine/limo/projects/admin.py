@@ -14,6 +14,8 @@ from limo.projects.models import (
     ConnectionCheck,
     ConnectionReport,
     DefaultBranchBody,
+    Labels,
+    LabelsBody,
     Project,
     Repo,
     RepoCheckIn,
@@ -23,7 +25,7 @@ from limo.projects.models import (
     SyncResult,
 )
 from limo.projects.repo import ProjectRepo, RepoRepo
-from limo.projects.reviewers import ReviewerRepo
+from limo.projects.reviewers import LabelRepo, ReviewerRepo
 from limo.projects.ticket_repos import ProjectRepos
 from limo.vcs.git import GitError, GitOps
 
@@ -40,6 +42,7 @@ class AdminStores:
     repos: RepoRepo
     runs: ActiveRuns
     reviewers: ReviewerRepo | None = None
+    labels: LabelRepo | None = None
 
 
 @dataclass(frozen=True)
@@ -105,6 +108,8 @@ class ProjectAdmin:
             self._stores.repos.delete(project.id, repo_name)
             if self._stores.reviewers is not None:
                 self._stores.reviewers.set(project.id, repo_name, [])
+            if self._stores.labels is not None:
+                self._stores.labels.set(project.id, repo_name, [])
             shutil.rmtree(repo.workspace, ignore_errors=True)
             if self._paths.architecture_dir is not None:
                 shutil.rmtree(self._paths.architecture_dir / project.id / repo_name, ignore_errors=True)
@@ -190,6 +195,21 @@ class ProjectAdmin:
         if self._stores.reviewers is not None:
             self._stores.reviewers.set(project.id, repo_name, logins)
         return self.reviewers(name, repo_name)
+
+    def labels(self, name: str, repo_name: str) -> Labels:
+        project = self._get(name)
+        self._repos.get(project, repo_name)
+        found = [] if self._stores.labels is None else self._stores.labels.get(project.id, repo_name)
+        return Labels(labels=found)
+
+    def set_labels(self, name: str, repo_name: str, body: LabelsBody) -> Labels:
+        """The labels put on every MR/PR Limo opens in this repo (trimmed, duplicates dropped)."""
+        project = self._get(name)
+        self._repos.get(project, repo_name)
+        labels = list(dict.fromkeys(label.strip() for label in body.labels if label.strip()))
+        if self._stores.labels is not None:
+            self._stores.labels.set(project.id, repo_name, labels)
+        return self.labels(name, repo_name)
 
     def remove(self, name: str) -> None:
         with self._lock:

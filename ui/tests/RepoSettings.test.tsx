@@ -107,3 +107,19 @@ test("Save reviewers sets the logins asked to review this repo's MRs", async () 
     expect(panel.getByRole("textbox", { name: "Reviewers" })).toHaveValue("@proxima, @sam"),
   );
 });
+
+test("Save MR labels sets the labels put on this repo's MRs, split on commas only", async () => {
+  const path = "/api/projects/shop/repos/shop/labels";
+  const { calls } = serve({
+    [`PUT ${path}`]: { status: 200, body: { labels: ["team::authz", "needs review"] } },
+  });
+  const panel = await repo();
+  const input = await panel.findByRole("textbox", { name: "MR labels" });
+  fireEvent.change(input, { target: { value: "team::authz, needs review ," } });
+  fireEvent.click(panel.getByRole("button", { name: "Save mr labels" }));
+  await vi.waitFor(() =>
+    expect(calls.filter((c) => c.method === "PUT")).toEqual([
+      { method: "PUT", path, body: { labels: ["team::authz", "needs review"] } },
+    ]),
+  );
+});
