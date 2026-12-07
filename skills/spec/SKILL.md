@@ -14,13 +14,16 @@ argument-hint: RQ-n
 - The request may mix new features, changes and bugs: you decide what each part is.
 
 ## Output — `work/requirements/RQ-n/` (templates: `templates/`)
-`reqs.md` · `questions.md` · `nfr.md` · `scenarios/*.feature` · `map.yaml` · new terms in `context/glossary.md`.
+`summary.md` · `reqs.md` · `questions.md` · `nfr.md` · `scenarios/*.feature` · `map.yaml` · new terms in `context/glossary.md`.
 IDs are unique across the project: get the next free ones with `fx next-ids work` once, then count up.
 Never reuse or renumber an ID.
 
 ## Steps (in order; write each file before the next step)
 1. **Index** → `reqs.md`. First line `# RQ-n — <short title>`. Split into atomic REQs: F (behavior),
    N (non-functional), Q (unclear). A bug becomes an F REQ for the correct behavior.
+1b. **Summary** → `summary.md` (template): 3–5 plain-language bullets on what the person who asked will be
+   able to do or see once it is done. No IDs, code or jargon; one line each. A human reads it to check you
+   understood the request. Write it again on a resume if the answers change the picture.
 2. **Glossary** → add new domain terms to `context/glossary.md`. Use only glossary terms from here on.
 3. **Questions** → every Q REQ and every ambiguity → `questions.md` as `## Q-n [open] <question>` with
    `- from:`, `- blocks:` (REQ/SC ids) and `- options:`. Never guess.
@@ -47,6 +50,7 @@ Never reuse or renumber an ID.
 - `scope` from INDEX.md tags. New tickets start `todo` automatically.
 
 ## Done when
+- [ ] `summary.md` says in plain words what changes for the person who asked
 - [ ] map-check and trace-check print OK
 - [ ] No scenario uses a term missing from the glossary
 - [ ] Every ambiguity is a question, not an assumption

@@ -5,6 +5,12 @@ import { useState } from "react";
 import { deleteResource, getJson, postJson, putJson } from "@/api/client";
 import type { RequirementDetail } from "@/api/types";
 import { ErrorNote, Loading, Notice } from "@/components/Notice";
+import {
+  RequirementGuide,
+  RequirementSummary,
+  GUIDE_FILE,
+  SUMMARY_FILE,
+} from "@/components/RequirementGuide";
 import { ReviewBar } from "@/components/ReviewBar";
 import { RichText } from "@/components/RichText";
 import { SpecRunLog } from "@/components/SpecRunLog";
@@ -127,11 +133,12 @@ function RequestBody(props: { detail: RequirementDetail; base: string; onDeleted
 }
 
 function SpecFiles({ detail }: { detail: RequirementDetail }) {
-  if (detail.files.length === 0) return null;
+  const files = detail.files.filter((f) => f.path !== SUMMARY_FILE && f.path !== GUIDE_FILE);
+  if (files.length === 0) return null;
   return (
     <section aria-label="spec files" className="flex flex-col gap-2">
       <h3 className="text-hue-4-fg text-sm font-semibold">Files</h3>
-      {detail.files.map((f) => (
+      {files.map((f) => (
         <details key={f.path} className="group rounded-md border border-border">
           <summary className="hover:bg-muted flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm">
             <FileText aria-hidden className="text-muted-foreground size-4" />
@@ -151,7 +158,7 @@ function SpecRuns({ detail }: { detail: RequirementDetail }) {
   if (detail.runs.length === 0) return null;
   return (
     <section aria-label="spec runs" className="flex flex-col gap-2">
-      <h3 className="text-hue-4-fg text-sm font-semibold">Spec runs</h3>
+      <h3 className="text-hue-4-fg text-sm font-semibold">Runs</h3>
       {detail.runs.map((spec) => (
         <SpecRunLog key={spec.run.id} spec={spec} />
       ))}
@@ -185,6 +192,8 @@ export function RequirementView(props: { project: string; id: string; onDeleted:
         </Notice>
       )}
       {d.error && <ErrorNote message={d.error} />}
+      <RequirementSummary detail={d} />
+      <RequirementGuide detail={d} base={base} />
       <RequestBody detail={d} base={base} onDeleted={props.onDeleted} />
       <SpecFiles detail={d} />
       <SpecRuns detail={d} />

@@ -2,7 +2,7 @@
 <!-- Always read. Keep ≤ 60 lines. Facts live in the linked files, not here. -->
 
 ## System
-Limo: standalone local app that runs the factory agents (architecture, spec, plan, build, verify, close, resolver)
+Limo: standalone local app that runs the factory agents (architecture, spec, plan, build, verify, close, resolver, guide)
 end to end on a target project and shows them live. Single user on localhost.
 Entry points: HTTP API + SSE (`engine`), web UI (`ui`), `mise` tasks, `fx` CLI (`scripts/fx.py`).
 

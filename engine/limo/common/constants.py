@@ -1,4 +1,13 @@
-AGENT_NAMES: tuple[str, ...] = ("architecture", "spec", "plan", "build", "verify", "close", "resolver")
+AGENT_NAMES: tuple[str, ...] = (
+    "architecture",
+    "spec",
+    "plan",
+    "build",
+    "verify",
+    "close",
+    "resolver",
+    "guide",
+)
 EVENT_TYPES: tuple[str, ...] = (
     "run.started",
     "run.updated",

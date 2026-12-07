@@ -1013,6 +1013,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{name}/requirements/{rq}/guide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Write Guide */
+        post: operations["write_guide_api_projects__name__requirements__rq__guide_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{name}/requirements/{rq}/guide/items/{item}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Tick Guide Item */
+        put: operations["tick_guide_item_api_projects__name__requirements__rq__guide_items__item__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{name}/architecture": {
         parameters: {
             query?: never;
@@ -1577,7 +1611,7 @@ export interface components {
             /** Amount */
             amount: number;
             /** Agent */
-            agent?: ("architecture" | "spec" | "plan" | "build" | "verify" | "close" | "resolver") | null;
+            agent?: ("architecture" | "spec" | "plan" | "build" | "verify" | "close" | "resolver" | "guide") | null;
         };
         /** CommitAuthor */
         CommitAuthor: {
@@ -1781,6 +1815,11 @@ export interface components {
             summary: string;
             /** At */
             at: string;
+        };
+        /** GuideTick */
+        GuideTick: {
+            /** Checked */
+            checked: boolean;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -2227,6 +2266,7 @@ export interface components {
             files: components["schemas"]["RequirementFile"][];
             /** Runs */
             runs: components["schemas"]["SpecRun"][];
+            guide?: components["schemas"]["Run"] | null;
         };
         /** RequirementFile */
         RequirementFile: {
@@ -2433,7 +2473,7 @@ export interface components {
              * Agent
              * @enum {string}
              */
-            agent: "architecture" | "spec" | "plan" | "build" | "verify" | "close" | "resolver";
+            agent: "architecture" | "spec" | "plan" | "build" | "verify" | "close" | "resolver" | "guide";
             /** Requirement */
             requirement?: string | null;
             /** Ticket */
@@ -4985,6 +5025,73 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Requirement"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    write_guide_api_projects__name__requirements__rq__guide_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                rq: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Run"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    tick_guide_item_api_projects__name__requirements__rq__guide_items__item__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                rq: string;
+                item: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GuideTick"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

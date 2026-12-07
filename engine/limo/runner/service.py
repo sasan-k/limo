@@ -159,6 +159,10 @@ class RunnerService:
         started = self._current_started(project, states)
         target = self._target(states, [t for t in ready if t in planned], (active, started))
         if isinstance(target, str):
+            guide = self._requirements.guide_due(project)
+            if guide is not None:  # a done requirement's production check guide, when nothing else runs
+                run = self._runs.start(project.name, RunIn(agent="guide", requirement=guide))
+                return StepResult(run=run, reason="started")
             reason = "requirement_unmerged" if target == "no_ready_ticket" and unmerged else target
             return StepResult(run=None, reason=reason)
         agent, ticket, ticket_status = target

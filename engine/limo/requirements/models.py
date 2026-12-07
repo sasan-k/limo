@@ -39,3 +39,10 @@ class RequirementDetail(Requirement):
     body: str
     files: list[RequirementFile]
     runs: list[SpecRun]
+    guide: Run | None = None  # the latest guide run (writes check.md once every ticket is done)
+
+
+class GuideTick(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    checked: bool

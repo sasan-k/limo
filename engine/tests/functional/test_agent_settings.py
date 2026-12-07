@@ -67,15 +67,15 @@ def test_ft_3_6_model_length_boundary(client: TestClient) -> None:
 
 
 def test_ft_3_7_all_agents_default_model(client: TestClient, settings: Settings) -> None:
-    """FT-3.7 with nothing set, all 7 agents use the default model."""
+    """FT-3.7 with nothing set, all 8 agents use the default model."""
     agents = client.get("/api/agents").json()
-    assert len(agents) == 7
+    assert len(agents) == 8
     assert all(a["model"] == settings.default_model for a in agents)
 
 
 def test_routine_agents_default_to_cheaper_models(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Without overrides, build runs on Haiku, spec/verify/close on Sonnet, the rest on the default model;
-    a model set through the API still wins."""
+    """Without overrides, build and guide run on Haiku, spec/verify/close on Sonnet, the rest on the default
+    model; a model set through the API still wins."""
     monkeypatch.delenv("LIMO_AGENT_MODELS", raising=False)
     settings = Settings(data_dir=tmp_path / "data", _env_file=None)
     with TestClient(create_app(settings, Deps(LocalExecutor(), FakeLlm()))) as client:
@@ -88,6 +88,7 @@ def test_routine_agents_default_to_cheaper_models(tmp_path: Path, monkeypatch: p
             "verify": "claude-sonnet-5-5",
             "close": "claude-sonnet-5-5",
             "resolver": "claude-opus-5-5",
+            "guide": "claude-haiku-5-5",
         }
         client.put("/api/agents/build/model", json={"model": "claude-sonnet-5-5"})
         assert {a["name"]: a["model"] for a in client.get("/api/agents").json()}[

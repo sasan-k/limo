@@ -8,4 +8,5 @@ ALLOWLISTS: dict[str, tuple[str, ...]] = {
     "build": WRITE_AGENT,  # the plan leads; reads and searches outside it when Build must (own judgment)
     "verify": ("read_file", "list_files", "grep", "read_ref", "run_command"),
     "resolver": ("read_file", "list_files", "grep", "host_query"),
+    "guide": ("read_file", "list_files", "grep", "write_file", "edit_file"),
 }

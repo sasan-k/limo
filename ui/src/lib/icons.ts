@@ -8,6 +8,7 @@ import {
   Hammer,
   Inbox,
   LayoutDashboard,
+  ClipboardCheck,
   LifeBuoy,
   Map as MapIcon,
   ScrollText,
@@ -40,6 +41,7 @@ const AGENT_ICON: Record<string, LucideIcon> = {
   verify: ShieldCheck,
   close: Archive,
   resolver: LifeBuoy,
+  guide: ClipboardCheck,
 };
 
 /** One icon per agent, used on its card, in run lists and wherever its name appears. */

@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Path, Response
 
 from limo.agents.models import Run
-from limo.requirements.models import Requirement, RequirementDetail, RequirementIn
+from limo.requirements.models import GuideTick, Requirement, RequirementDetail, RequirementIn
 from limo.requirements.service import RequirementService
 
 RQ = r"^RQ-\d+$"
@@ -47,4 +47,20 @@ def requirements_router(service: RequirementService) -> APIRouter:
     def open_requirement_mr(name: str, rq: Annotated[str, Path(pattern=RQ)]) -> Requirement:
         return service.open_mr(name, rq)
 
+    _guide_routes(router, service)
     return router
+
+
+def _guide_routes(router: APIRouter, service: RequirementService) -> None:
+    """A done requirement's production check guide: write it (again) and tick its items."""
+
+    @router.post("/{rq}/guide", status_code=202, response_model=Run)
+    def write_guide(name: str, rq: Annotated[str, Path(pattern=RQ)]) -> Run:
+        return service.start_guide(name, rq)
+
+    @router.put("/{rq}/guide/items/{item}", status_code=204)
+    def tick_guide_item(
+        name: str, rq: Annotated[str, Path(pattern=RQ)], item: Annotated[int, Path(ge=0)], body: GuideTick
+    ) -> Response:
+        service.tick(name, rq, item, body.checked)
+        return Response(status_code=204)

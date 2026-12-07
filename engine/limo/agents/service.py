@@ -18,6 +18,7 @@ from limo.agents.architecture_context import (
 from limo.agents.build_windows import Window, plan_steps, progress_rel, window_passed, windows
 from limo.agents.cli_runner import CliRunner
 from limo.agents.context_pack import doc_files, parse_context_pack, step_files
+from limo.agents.guide_context import guide_preloads, guide_scope, guide_task
 from limo.agents.models import PlanStep, Run, RunActivityView, RunIn, StepState, ToolCall, call_summary
 from limo.agents.plan_context import BATCH, batch_preloads, batch_task, plan_preloads, view_task
 from limo.agents.ports import StageGate
@@ -177,8 +178,8 @@ class RunService:
         project = self._stores.projects.get_by_name(project_name)
         if project is None:
             raise NotFound("project_not_found", f"project {project_name} not found")
-        if data.agent == "spec" and data.requirement is None:
-            raise Unprocessable("requirement_required", "a spec run needs a requirement (RQ-n)")
+        if data.agent in ("spec", "guide") and data.requirement is None:
+            raise Unprocessable("requirement_required", f"a {data.agent} run needs a requirement (RQ-n)")
         model = self._stores.agent_settings.get(data.agent) or self._config.models[data.agent]
         attempts = self._stores.runs.count_attempts(project.id, data.requirement, data.ticket, data.agent)
         attempt = attempts + 1
@@ -362,6 +363,11 @@ class RunService:
             return replace(
                 setup, scope=spec_scope(run.requirement), task=spec_task(run.requirement, preloads)
             )
+        if run.agent == "guide" and run.requirement is not None:
+            preloads = guide_preloads(workspace, run.requirement)
+            self._record_preloads(run, preloads)
+            task = guide_task(run.requirement, preloads)
+            return replace(setup, scope=guide_scope(run.requirement), task=task)
         if run.agent == "architecture":
             workspace = self._architecture_workspace(project, run, workspace)
             preloads = architecture_preloads(workspace)

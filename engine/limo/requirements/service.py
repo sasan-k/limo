@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
+from limo.agents.guide_context import GUIDE_FILE
 from limo.agents.models import Run, RunIn
 from limo.agents.service import RunService
 from limo.artifacts.models import review_of
@@ -37,6 +38,7 @@ ITEM = re.compile(r"^q\.([a-z0-9][a-z0-9-]*)\.(RQ-\d+)\.(Q-\d+)$")
 FRONT = re.compile(r"\A---\n.*?\n---\n", re.S)
 TITLE = re.compile(r"^#\s+(?:RQ-\d+\s*[—:-]\s*)?(.+)$", re.M)
 FINISHED = ("done", "abandoned")
+CHECKBOX = re.compile(r"^\s*[-*] \[([ xX])\]", re.M)
 EDITABLE = ("new",)
 STARTABLE = ("new", "failed")
 
@@ -142,7 +144,67 @@ class RequirementService:
             self._reviews.refresh(project.repo(), record)
         summary = self._summary(project, row)
         body = _body(request.read_text()) if request.is_file() else ""
-        return RequirementDetail(**summary.model_dump(), body=body, files=files, runs=runs)
+        guide = self._runs.latest_for_requirement(project.id, "guide", requirement)
+        return RequirementDetail(
+            **summary.model_dump(),
+            body=body,
+            files=files,
+            runs=runs,
+            guide=guide and self._runs.get(guide.id),
+        )
+
+    # ---------- the production check guide ----------
+    def guide_due(self, project: Project) -> str | None:
+        """A done requirement with at least one ticket done, no check.md and no guide run yet: the runner
+        writes its guide on its own (once; a failed run is retried only by Write guide)."""
+        with self._lock:
+            self.settle(project)
+            done = [r.id for r in self._repo.list(project.id) if r.status == "done"]
+            if not done:
+                return None
+            tickets = json.loads(self._board.board_json(Path(project.workspace), project.name))
+            for requirement in done:
+                if (rq_dir(Path(project.workspace), requirement) / GUIDE_FILE).is_file():
+                    continue
+                if self._runs.latest_for_requirement(project.id, "guide", requirement) is not None:
+                    continue
+                if any(t.get("requirement") == requirement and t.get("status") == "done" for t in tickets):
+                    return requirement
+            return None
+
+    def start_guide(self, project_name: str, requirement: str) -> Run:
+        """Write guide (again): a guide run on a done requirement; one at a time per requirement."""
+        project = self._project(project_name)
+        with self._lock:
+            self.settle(project)
+            row = self._row(project, requirement)
+            if row.status != "done":
+                raise Conflict(
+                    "requirement_not_done", f"{requirement} is {row.status}: its tickets are not done"
+                )
+            latest = self._runs.latest_for_requirement(project.id, "guide", requirement)
+            if latest is not None and latest.status in ("queued", "running"):
+                raise Conflict("guide_running", f"a guide run is already writing {requirement}'s guide")
+            run = self._runs.start(project.name, RunIn(agent="guide", requirement=requirement))
+        self._changed(project, requirement)
+        return run
+
+    def tick(self, project_name: str, requirement: str, item: int, checked: bool) -> None:
+        """Tick (or untick) checklist item `item` (0-based, in order) of check.md, in the file itself."""
+        project = self._project(project_name)
+        with self._lock:
+            self._row(project, requirement)
+            path = rq_dir(Path(project.workspace), requirement) / GUIDE_FILE
+            if not path.is_file():
+                raise NotFound("guide_not_found", f"{requirement} has no guide yet")
+            text = path.read_text()
+            boxes = list(CHECKBOX.finditer(text))
+            if not 0 <= item < len(boxes):
+                raise NotFound("item_not_found", f"{requirement}'s guide has no item {item}")
+            box = boxes[item]
+            mark = "x" if checked else " "
+            path.write_text(text[: box.start(1)] + mark + text[box.end(1) :])
+        self._changed(project, requirement)
 
     # ---------- the Create tickets button ----------
     def create_tickets(self, project_name: str, requirement: str) -> Run:
@@ -242,7 +304,8 @@ class RequirementService:
             for row in rows:
                 if row.status == "specifying":
                     self._settle_spec(project, row)
-                elif row.status == "ticketed":
+                    row = self._row(project, row.id)  # ticketed now: its tickets may already be finished
+                if row.status == "ticketed":
                     if tickets is None:
                         tickets = json.loads(self._board.board_json(Path(project.workspace), project.name))
                     mine = [t for t in tickets if t.get("requirement") == row.id]

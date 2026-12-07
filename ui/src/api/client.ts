@@ -26,6 +26,7 @@ async function sendJson<T>(method: "POST" | "PUT", path: string, body: unknown):
     body: JSON.stringify(body),
   });
   if (!response.ok) throw await failure(method, path, response);
+  if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }
 

@@ -7,7 +7,7 @@ from limo.agents.tools import AccessScope
 from limo.requirements.paths import WORK
 
 ALWAYS = ("context/INDEX.md", "context/glossary.md")
-SPEC_OUTPUTS = ("questions.md", "reqs.md", "nfr.md", "map.yaml")
+SPEC_OUTPUTS = ("summary.md", "questions.md", "reqs.md", "nfr.md", "map.yaml")
 
 
 def rq_rel(requirement: str) -> str:

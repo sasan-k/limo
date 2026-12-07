@@ -29,7 +29,7 @@ NOTE_LIMIT = 20_000
 class RunIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    agent: Literal["architecture", "spec", "plan", "build", "verify", "close", "resolver"]
+    agent: Literal["architecture", "spec", "plan", "build", "verify", "close", "resolver", "guide"]
     requirement: str | None = Field(default=None, pattern=r"^RQ-\d+$")
     ticket: str | None = Field(default=None, pattern=r"^TKT-\d+$")
     args: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9 =-]{0,79}$")

@@ -16,6 +16,9 @@ flowchart LR
     S3[3 · Build<br/>light model<br/>code + doc updates] -->|LIMO_VERIFY_STAGE off:<br/>MR opens| MRV{{In review<br/>MR checked on a timer<br/>or Check MR}}
     MRV -->|review comments · conflicts with main ·<br/>failed pipeline: fix pass, same MR;<br/>reviewers asked at every push| S3
     MRV -->|merged| DONE([done])
+    S1 -.->|summary.md: what changes,<br/>in plain words| H
+    DONE -->|every ticket of RQ-n done:<br/>runner starts it on its own| G[Guide<br/>Haiku · writes only check.md]
+    G -->|How to check it in production:<br/>checklist on the Plan page| H
     S3 -->|LIMO_VERIFY_STAGE on| S4
     S4{4 · Verify<br/>high model}
     S4 -->|pass: verified| S5[5 · Close<br/>light model]

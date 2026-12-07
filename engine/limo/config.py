@@ -53,6 +53,7 @@ class Settings(BaseSettings):
         "build": "claude-haiku-5-5",
         "verify": "claude-sonnet-5-5",
         "close": "claude-sonnet-5-5",
+        "guide": "claude-haiku-5-5",  # the production check guide of a done requirement: short, cheap
     }
     max_turns: int = 50
     build_window_steps: int = Field(default=10, ge=0)  # plan steps per build session; 0: one session
