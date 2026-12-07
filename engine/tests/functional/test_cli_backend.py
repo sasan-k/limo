@@ -102,7 +102,7 @@ def test_mcp_endpoint_serves_only_the_allowlist_and_records_calls(
     note = {"jsonrpc": "2.0", "method": "notifications/initialized"}
     assert client.post(seen.mcp_path, json=note, headers={"Authorization": seen.auth}).status_code == 202
     tools = [t["name"] for t in _rpc(client, seen, "tools/list")["result"]["tools"]]
-    assert tools == ["read_file", "list_files", "grep", "read_ref", "write_file", "run_command"]
+    assert tools == ["read_file", "list_files", "grep", "read_ref", "write_file", "edit_file", "run_command"]
     ok = _call(client, seen, "read_file", {"path": "src/cart.py"})
     assert ok["isError"] is False and "def total" in ok["content"][0]["text"]
     outside = _call(client, seen, "read_file", {"path": "src/payment.py"})

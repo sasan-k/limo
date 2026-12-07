@@ -83,6 +83,38 @@ def test_build_file_tools_take_any_path(client: TestClient, llm: FakeLlm, tmp_pa
     assert (outside / "pin.txt").read_text() == "2.0.0\n"
 
 
+def test_edit_file_changes_only_the_text_named(
+    client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
+) -> None:
+    """edit_file replaces one exact piece of text and keeps the rest of the file (a whole-file rewrite from a
+    partial read dropped context/api.md's header and sections); text that is missing or not unique is an
+    error and nothing changes; replace_all changes every occurrence."""
+    add_cart_project(client, tmp_path)
+    doc = "# API\n## Style\n- a\n## Endpoints\n- x\n- x\n"
+    write_workspace_file(settings, "shop", "context/api.md", doc)
+    llm.script = [
+        tool_use(
+            "edit_file",
+            {"path": "context/api.md", "old_text": "## Endpoints\n", "new_text": "## Endpoints\n- new\n"},
+            "tu_1",
+        ),
+        tool_use("edit_file", {"path": "context/api.md", "old_text": "- x\n", "new_text": "- y\n"}, "tu_2"),
+        tool_use("edit_file", {"path": "context/api.md", "old_text": "nope", "new_text": "z"}, "tu_3"),
+        tool_use(
+            "edit_file",
+            {"path": "context/api.md", "old_text": "- x\n", "new_text": "- y\n", "replace_all": True},
+            "tu_4",
+        ),
+    ]
+    start_and_wait(client, "build")
+    results = [r.messages[-1]["content"][0] for r in llm.requests[1:5]]
+    assert [r["is_error"] for r in results] == [False, True, True, False]
+    assert "occurs 2 times" in results[1]["content"]
+    assert "not found" in results[2]["content"]
+    edited = (settings.workspaces_dir / "shop/context/api.md").read_text()
+    assert edited == "# API\n## Style\n- a\n## Endpoints\n- new\n- y\n- y\n"
+
+
 def test_ft_2_11_missing_file_is_an_error(client: TestClient, llm: FakeLlm, tmp_path: Path) -> None:
     """FT-2.11 read_file of a missing file gives an error tool_result and an error tool call."""
     add_cart_project(client, tmp_path)

@@ -28,7 +28,7 @@ Templates: `templates/` in this skill dir. Read a template only when writing tha
 
 **refresh** — fix drift
 1. For each context file, check its claims against the code (paths exist, refs valid, versions match).
-2. Fix wrong lines, add missing modules, delete stale lines. Edit as diffs, never rewrite whole files.
+2. Fix wrong lines, add missing modules, delete stale lines. Edit as diffs (`edit_file`), never rewrite whole files.
 3. Report: `fixed: <file>: <change>` lines only.
 
 **revise** — apply review feedback (the task lists each item: an MR comment id or the page)

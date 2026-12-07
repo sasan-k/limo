@@ -32,8 +32,8 @@ class Settings(BaseSettings):
     data_dir: Path = REPO_ROOT / ".factory"
     skills_dir: Path = REPO_ROOT / "skills"
     scripts_dir: Path = REPO_ROOT / "scripts"
-    command_timeout_s: float = 600.0
-    run_timeout_s: float = 1800.0
+    command_timeout_s: float = 1800.0  # one command (a full test suite); git and host calls too
+    run_timeout_s: float = 7200.0  # one agent session
     max_concurrent_tickets: int = Field(default=2, ge=1)  # agent runs at the same time (ADR-11)
     max_active_tickets: int = Field(default=1, ge=1)  # tickets planned, built or verified at the same time
     # run_command calls matching this regex wait for one another (fixed e2e ports); "" turns it off

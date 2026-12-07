@@ -1,4 +1,4 @@
-WRITE_AGENT = ("read_file", "list_files", "grep", "read_ref", "write_file", "run_command")
+WRITE_AGENT = ("read_file", "list_files", "grep", "read_ref", "write_file", "edit_file", "run_command")
 
 ALLOWLISTS: dict[str, tuple[str, ...]] = {
     "architecture": WRITE_AGENT,

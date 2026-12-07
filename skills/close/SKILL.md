@@ -26,7 +26,7 @@ argument-hint: TKT-n [abandon]
 2. No snapshot changes. `fx set work TKT-n status=abandoned`. Write close report.
 
 ## Rules
-- Edit, never rewrite, context files. Touch only lines the update concerns.
+- Edit (`edit_file`), never rewrite, context files. Touch only lines the update concerns.
 - One fact, one file: if a fact already lives elsewhere, link instead of duplicating.
 - Never read ADRs (records for humans); only flip their status with `fx adr`.
 - Drift found beyond this ticket → list it in the report under Drift with `refresh needed`.

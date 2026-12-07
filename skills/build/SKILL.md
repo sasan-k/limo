@@ -65,7 +65,7 @@ After the last step:
 2. Run the ticket's functional tests (test-one command per FT file).
 3. A failure here → stop with the last step = `final check`.
 4. **Doc updates** (the plan's `## Doc updates`; skip `none` lines): apply each to its `context/` file as a
-   minimal edit (touch only the lines it concerns; never rewrite a file). Then for each ADR the plan added:
+   minimal `edit_file` (touch only the lines it concerns; never rewrite a file). Then for each ADR the plan added:
    `fx adr context ADR-n accepted` (superseded ones: `fx adr context ADR-m "superseded by ADR-n"`). You may
    read and fix ADRs when a step needs it. These ship in the ticket's MR with the code.
 
@@ -129,6 +129,8 @@ On stop, leave the code as it is (no rollback). The report names the last step t
 ## Rules
 - Start from the context pack; read whatever else you need. Every read stays in your context: read line
   ranges when you know where to look.
+- Existing files: change them with `edit_file` (only the text you replace changes). `write_file` is for new
+  files or a deliberate full rewrite: it drops whatever its content leaves out.
 - Report facts only; error excerpts ≤ 10 lines.
 
 ## Finish

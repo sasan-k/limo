@@ -23,7 +23,7 @@ def test_ft_2_1_run_gets_only_prompt_task_and_tools(client: TestClient, llm: Fak
     assert request.messages[0]["role"] == "user"
     assert request.messages[0]["content"].splitlines()[0] == "ticket=TKT-1"  # then the plan's preloads
     names = [t["name"] for t in request.tools]
-    assert names == ["read_file", "list_files", "grep", "read_ref", "write_file", "run_command"]
+    assert names == ["read_file", "list_files", "grep", "read_ref", "write_file", "edit_file", "run_command"]
     dumped = json.dumps(dataclasses.asdict(request))
     assert "secret house rules" not in dumped
     assert "sk-canary-123" not in dumped

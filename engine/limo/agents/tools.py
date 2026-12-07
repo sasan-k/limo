@@ -52,9 +52,17 @@ TOOL_SPECS: dict[str, dict[str, Any]] = {
     ),
     "write_file": _tool(
         "write_file",
-        "Write a text file in the workspace.",
+        "Write a whole text file (new, or replacing everything in it). To change part of an existing file use"
+        " edit_file: write_file drops whatever its content leaves out.",
         {"path": _STR, "content": _STR},
         ["path", "content"],
+    ),
+    "edit_file": _tool(
+        "edit_file",
+        "Change part of an existing text file: replace old_text (exact, including indentation; it must occur"
+        " once unless replace_all) with new_text. The rest of the file stays as it is.",
+        {"path": _STR, "old_text": _STR, "new_text": _STR, "replace_all": {"type": "boolean"}},
+        ["path", "old_text", "new_text"],
     ),
     "run_command": _tool(
         "run_command",
@@ -254,6 +262,7 @@ class ToolBox:
             "grep": self._grep,
             "read_ref": self._read_ref,
             "write_file": self._write_file,
+            "edit_file": self._edit_file,
             "run_command": self._run_command,
             "host_query": self._host_query,
         }
@@ -352,6 +361,38 @@ class ToolBox:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content)
         return ToolOutcome(f"wrote {rel}", "ok", rel)
+
+    def _edit_file(self, ctx: ToolContext, tool_input: dict[str, Any]) -> ToolOutcome:
+        rel = _str(tool_input, "path")
+        old = _str(tool_input, "old_text")
+        new = _str(tool_input, "new_text")
+        every = tool_input.get("replace_all", False)
+        if not isinstance(every, bool):
+            raise _InvalidInput("replace_all must be a boolean")
+        path = _locate(ctx, rel)
+        if path is None:
+            return _outside(rel, "outside workspace")
+        if ctx.scope is not None and not ctx.scope.can_write(_rel(ctx, path)):
+            return _out_of_scope(ctx.scope, rel, "write")
+        if not path.is_file():
+            return ToolOutcome(f"file not found: {rel} (write_file creates a file)", "error", rel)
+        if not old:
+            raise _InvalidInput("old_text must not be empty")
+        text = path.read_text()
+        found = text.count(old)
+        if found == 0:
+            return ToolOutcome(
+                f"old_text not found in {rel}: read the file again and copy it exactly", "error", rel
+            )
+        if found > 1 and not every:
+            hint = "add surrounding lines to make it unique, or set replace_all"
+            return ToolOutcome(f"old_text occurs {found} times in {rel}: {hint}", "error", rel)
+        path.write_text(text.replace(old, new))
+        return ToolOutcome(
+            f"edited {rel} ({found if every else 1} replacement{'s' if every and found > 1 else ''})",
+            "ok",
+            rel,
+        )
 
     def _run_command(self, ctx: ToolContext, tool_input: dict[str, Any]) -> ToolOutcome:
         argv = tool_input.get("argv")
