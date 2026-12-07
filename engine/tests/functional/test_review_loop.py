@@ -160,8 +160,6 @@ def test_a_new_mr_says_what_it_changes_and_asks_the_reviewers(
     mr = host.mrs[1]
     assert mr.description.startswith("**TKT-1: Cart shows a total**")
     assert "## Problem" in mr.description
-    assert mr.reviewers == []  # asked once the pipeline is green (none here), on the next poll
-    client.post(POLL)
     assert "`src/cart.py` (edited)" in mr.description
     assert "## Review" in mr.description
     assert mr.reviewers == ["proxima"]

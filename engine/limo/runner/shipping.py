@@ -141,8 +141,8 @@ class ShippingService:
     def ship(self, project: Project, ticket: str, waiting: bool = False) -> None:
         """Commit the ticket's branch, merge the latest default branch into it when that is clean (a conflict
         is found by poll and sent to a fix pass), push, and open its MR/PR on the ticket's repo or update it.
-        The description is rewritten on every push; the reviewers are asked once the pipeline is green
-        (poll). `waiting`: a depends_on ticket is not done yet, so auto-merge is turned on later."""
+        The description is rewritten on every push and the reviewers are asked right away, pipeline or
+        not. `waiting`: a depends_on ticket is not done yet, so auto-merge is turned on later."""
         branch = ticket_branch(ticket)
         title = self._board.titles(Path(project.workspace), project.name).get(ticket, "")
         subject = f"{ticket}: {title}" if title else ticket
@@ -153,6 +153,7 @@ class ShippingService:
             self._mrs.set_needs_push(mr.id, False)
             self._mrs.set_ask_pending(mr.id, "fix")
             self._describe(project, ticket, mr.number)
+            self._ask_now(project, ticket)
             return
         host_project, base = self._host_project(project, ticket)
         try:
@@ -169,6 +170,7 @@ class ShippingService:
         if mr is not None:  # also for an MR an earlier, failed ship opened: its reviewers were never asked
             self._mrs.set_ask_pending(mr.id, "new")
         self._describe(project, ticket, ref.number)
+        self._ask_now(project, ticket)
         if not opened:
             return
         if waiting:
@@ -242,8 +244,16 @@ class ShippingService:
         except HostError as e:
             log.warning("MR %s of %s: description not written: %s", number, ticket, e)
 
+    def _ask_now(self, project: Project, ticket: str) -> None:
+        """Ask the reviewers as soon as the MR is opened or a fix is pushed, without waiting for its pipeline
+        (a failed pipeline still sends the ticket to a fix pass on the next poll)."""
+        mr = self._mrs.open_for_ticket(project.id, ticket)
+        if mr is not None and mr.ask_pending:
+            self._ask(project, mr)
+            self._mrs.set_ask_pending(mr.id, "")
+
     def _ask(self, project: Project, mr: MrRecord) -> None:
-        """The pipeline is green: ask the repo's reviewers (Settings) to review and approve: a new MR with a
+        """Ask the repo's reviewers (Settings) to review and approve: a new MR with a
         plain request; after a fix pass with its answers, and with no reviewers set the commenters. A host
         error only logs."""
         workspace = Path(project.workspace)
@@ -284,7 +294,7 @@ class ShippingService:
 
     def poll(self, project: Project, busy: frozenset[str] = frozenset()) -> PollResult:
         """Merged MRs → done; new review comments, a conflict with the default branch or a failed pipeline →
-        a Build fix pass (status planned) with them; a green (or no) pipeline → the reviewers are asked.
+        a Build fix pass (status planned) with them; else reviewers still due are asked.
         Comments are read in any status but while a run of the ticket is under way (`busy`): one left in
         Build or Verify by a stopped run or an escalation still gets them, merged with the fix still due.
         Conflicts and CI are checked only in review."""
@@ -313,7 +323,7 @@ class ShippingService:
 
     def _check(self, project: Project, mr: MrRecord, status: MrStatus, ticket_status: str | None) -> str:
         """One open MR: 'merged', 'commented' (new comments → fix pass), 'problems' (conflicts or a red
-        pipeline → fix pass) or '' (nothing to do; the reviewers asked once the pipeline is green)."""
+        pipeline → fix pass) or '' (nothing to do; reviewers still due are asked)."""
         workspace = Path(project.workspace)
         ref = TicketRef(workspace, project.name, mr.ticket)
         if status.state == "merged":
@@ -339,9 +349,7 @@ class ShippingService:
             self._mrs.set_needs_push(mr.id, True)
             self._mrs.set_checked(mr.id, status.head_sha)
             return "problems"
-        if status.ci == "running":
-            return ""  # the reviewers are asked once it is green
-        if mr.ask_pending:
+        if mr.ask_pending:  # one shipped before reviewers were asked at push time: asked now, pipeline or not
             self._ask(project, mr)
             self._mrs.set_ask_pending(mr.id, "")
         if status.head_sha != mr.checked_sha:

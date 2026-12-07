@@ -1,6 +1,6 @@
 """The engine owns the MR: its description (Problem, Solution, `Closes #N`) is rewritten on every push, the
-reviewers are asked once the pipeline is green, and a failed pipeline or a conflict with the default branch
-goes to a Build fix pass, which starts with that merge in progress."""
+reviewers are asked as soon as it is pushed (pipeline or not), and a failed pipeline or a conflict with the
+default branch goes to a Build fix pass, which starts with that merge in progress."""
 
 import subprocess
 from pathlib import Path
@@ -10,6 +10,8 @@ from fastapi.testclient import TestClient
 
 from limo.config import Settings
 from limo.hosts.ports import LIMO_MARK
+from limo.hosts.repo import MergeRequestRepo
+from limo.projects.repo import ProjectRepo
 from tests.builders import add_cart_project, get_status, set_status, ticket_dir, wait_run
 from tests.fakes.host import FakeHost, FakeMr
 from tests.fakes.llm import FakeLlm, final, resolver_responder, tool_use
@@ -47,22 +49,19 @@ def _push_to_main(tmp_path: Path, files: dict[str, str]) -> None:
 
 
 @NO_VERIFY
-def test_the_reviewers_are_asked_once_the_pipeline_is_green(
+def test_the_reviewers_are_asked_as_soon_as_the_mr_opens_without_waiting_for_its_pipeline(
     client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
 ) -> None:
     _ship(client, llm, settings, tmp_path)
-    host.mrs[1].ci = "running"
-    client.post(POLL)
-    assert host.mrs[1].reviewers == [] and host.mrs[1].notes == []
-    host.mrs[1].ci = "success"
-    client.post(POLL)
-    assert host.mrs[1].reviewers == ["proxima"]
+    assert host.mrs[1].reviewers == ["proxima"]  # at once: no poll, no pipeline result yet
     ask = host.mrs[1].notes[-1].body
     assert ask.startswith(f"{LIMO_MARK}\n@proxima please review and approve. Before approving")
     assert "no security issue" in ask and "no performance issue" in ask
     assert "changes no existing test of other behaviour" in ask
     assert "only where TKT-1's requirements directly require it" in ask
-    client.post(POLL)
+    for ci in ("running", "success"):
+        host.mrs[1].ci = ci
+        client.post(POLL)
     assert len(host.mrs[1].notes) == 1  # asked once
 
 
@@ -71,12 +70,10 @@ def test_an_mr_an_earlier_failed_ship_opened_still_asks_the_reviewers(
     client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
 ) -> None:
     """A ship that opened the MR but failed before recording it: the next ship finds it, and the reviewers
-    are still asked once the pipeline is green."""
+    are still asked."""
     host.mrs[1] = FakeMr(branch="limo/TKT-1", base="main", title="TKT-1", git_url="")
     _ship(client, llm, settings, tmp_path)
     assert ("open_merge_request", "limo/TKT-1") not in host.calls
-    host.mrs[1].ci = "success"
-    client.post(POLL)
     assert host.mrs[1].reviewers == ["proxima"]
 
 
@@ -88,11 +85,12 @@ def test_a_failed_pipeline_goes_to_a_build_fix_pass(
     host.mrs[1].ci, host.mrs[1].ci_failed = "failed", ("unit — https://ci.example/1",)
     assert client.post(POLL).json()["changes_requested"] == ["TKT-1"]
     assert get_status(settings, "shop", "TKT-1") == "planned"
-    assert host.mrs[1].reviewers == []  # not asked on a red pipeline
+    asked = len(host.mrs[1].notes)  # asked when the MR opened; not again on the red pipeline
     llm.script = _built()
     run = client.post(STEP).json()["run"]
     assert (run["agent"], run["args"]) == ("build", "review=1")
     assert "The pipeline failed on" in run["note"] and "unit — https://ci.example/1" in run["note"]
+    assert len(host.mrs[1].notes) == asked
 
 
 @NO_VERIFY
@@ -233,3 +231,22 @@ def test_the_resolver_cannot_be_asked_about_a_finished_or_unknown_ticket(
     assert (done.status_code, done.json()["error"]["code"]) == (409, "ticket_finished")
     unknown = client.post("/api/projects/shop/tickets/TKT-99/resolver", json={"text": "x"})
     assert unknown.status_code == 404
+
+
+@NO_VERIFY
+def test_an_mr_still_waiting_to_ask_is_asked_on_the_next_check_while_its_pipeline_runs(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    """An MR shipped while reviewers were asked only on a green pipeline: the next check asks them."""
+    _ship(client, llm, settings, tmp_path)
+    host.mrs[1].notes.clear()
+    host.mrs[1].reviewers.clear()
+    repo = MergeRequestRepo(settings.db_path)
+    project = ProjectRepo(settings.db_path).get_by_name("shop")
+    assert project is not None
+    mr = repo.open_for_ticket(project.id, "TKT-1")
+    assert mr is not None
+    repo.set_ask_pending(mr.id, "new")
+    host.mrs[1].ci = "running"
+    client.post(POLL)
+    assert host.mrs[1].reviewers == ["proxima"]
