@@ -59,6 +59,8 @@ def view_repos(workspace: Path) -> list[str] | None:
 # `claude --max-budget-usd` takes cents and rejects 0.00: with under a cent left no session can start,
 # so the ticket is held for budget like a spent one (a $0.004 leftover crashed the CLI's option parsing).
 MIN_CLI_BUDGET_USD = 0.01
+# The CLI's result subtype when a session stops on `--max-budget-usd`.
+CLI_BUDGET_SPENT = "error_max_budget_usd"
 
 
 def _left(budget: float) -> str:
@@ -471,6 +473,12 @@ class RunService:
         result = cli.run(run, ctx, task, budget, on_event)
         self._stores.cost.record_billed(ref, n, run.model, result.usage, result.cost_micros)
         self._events.publish("cost.updated", ref.project_id, {"run_id": run.id})
+        if not result.ok and CLI_BUDGET_SPENT in (result.error or ""):
+            # the session used up what was left (`--max-budget-usd`): a budget hold for a human to raise, not
+            # a crash; retries would start with nothing left and stop again
+            left = f" (${budget:.2f} was left)" if budget is not None else ""
+            spent = self._stores.budget.exceeded(ref) or f"budget reached during the session{left}"
+            return self._stop_for_budget(ref, spent)
         return _Outcome(result.ok, result.text, None if result.ok else result.error)
 
     def _loop(self, run: Run, ctx: ToolContext, ref: CallRef, task: str, n: int) -> _Outcome:

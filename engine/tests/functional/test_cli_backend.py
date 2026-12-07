@@ -133,13 +133,28 @@ def test_cli_failures_fail_the_run(client: TestClient, cli: FakeCli, tmp_path: P
     """A session that ends in error, or a missing `claude` binary, fails the run with the reason."""
     add_cart_project(client, tmp_path)
     cli.result = CliResult(
-        ok=False, text="", error="cli: error_max_budget_usd: stopped", usage=LlmUsage(), cost_micros=0
+        ok=False, text="", error="cli: error_during_execution: x", usage=LlmUsage(), cost_micros=0
     )
-    assert start_and_wait(client, "plan")["error"] == "cli: error_max_budget_usd: stopped"
+    assert start_and_wait(client, "plan")["error"] == "cli: error_during_execution: x"
     cli.fail_with = LlmError("claude CLI not found or not runnable: claude")
     failed = start_and_wait(client, "plan")
     assert failed["status"] == "failed"
     assert failed["error"] == "llm_error: claude CLI not found or not runnable: claude"
+
+
+def test_a_session_stopped_by_its_budget_holds_the_ticket(
+    client: TestClient, cli: FakeCli, tmp_path: Path
+) -> None:
+    """A session that uses up the ticket's budget left (`--max-budget-usd`) is a budget hold in the Inbox,
+    not a crash: no incident, so the resolver does not retry it with nothing left."""
+    add_cart_project(client, tmp_path)
+    cli.result = CliResult(
+        ok=False, text="", error="cli: error_max_budget_usd: stopped", usage=LlmUsage(), cost_micros=0
+    )
+    failed = start_and_wait(client, "plan")
+    assert failed["error"].startswith("budget: budget reached during the session")
+    holds = [i for i in client.get("/api/inbox").json() if i["kind"] == "budget"]
+    assert [h["ticket"] for h in holds] == ["TKT-1"]
 
 
 def test_spent_budget_holds_the_ticket_without_starting_a_session(
