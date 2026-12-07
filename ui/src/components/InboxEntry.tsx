@@ -94,7 +94,8 @@ const CHOICE: Partial<Record<Stage, { label: string; icon: typeof Play }>> = {
   close: { label: "Accept as is", icon: Check },
 };
 
-/** Verify sent the ticket back: the human picks what happens next; nothing runs until then. */
+/** Verify sent the ticket back, or the resolver suggests a re-plan: the human picks what happens next (or
+ * types a reply above for the resolver); nothing runs until then. */
 function Choices({ item, stages }: { item: InboxItem; stages: Stage[] }) {
   const retry = useRetry(item);
   return (
@@ -134,7 +135,13 @@ function Actions({ item }: { item: InboxItem }) {
       <ApprovalPanel project={item.project} ticket={item.ticket} stage={item.stage} runId={item.run_id} />
     );
   const choices = item.choices ?? [];
-  if (choices.length > 1) return <Choices item={item} stages={choices} />;
+  if (choices.length > 1)
+    return (
+      <>
+        <ContinueForm item={item} />
+        <Choices item={item} stages={choices} />
+      </>
+    );
   return (
     <>
       {item.kind === "budget" && <RaiseBudget item={item} />}

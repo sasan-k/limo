@@ -271,7 +271,7 @@ test("Retry build on an escalation runs the failed stage again without the resol
   expect(calls.find((c) => c.method === "POST")?.path).toBe("/api/inbox/inc-1/retry");
 });
 
-test("A ticket verify sent back offers Re-plan, Retry build and Accept as is", async () => {
+test("A ticket verify sent back offers Re-plan, Retry build, Accept as is and a reply", async () => {
   const routes = {
     current: {
       "/api/inbox": [
@@ -289,7 +289,7 @@ test("A ticket verify sent back offers Re-plan, Retry build and Accept as is", a
   const entry = within(await screen.findByTestId("inbox-TKT-1"));
   expect(entry.getByRole("button", { name: "Re-plan" })).toBeInTheDocument();
   expect(entry.getByRole("button", { name: "Retry build" })).toBeInTheDocument();
-  expect(entry.queryByRole("button", { name: "Continue" })).toBeNull();
+  expect(entry.getByLabelText("Response")).toBeInTheDocument(); // a custom reply goes to the resolver
   routes.current["/api/inbox"] = [];
   fireEvent.click(entry.getByRole("button", { name: "Accept as is" }));
   expect(await screen.findByText("Nothing waiting for you.")).toBeInTheDocument();

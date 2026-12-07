@@ -37,7 +37,10 @@ async function openBoard(extra: Record<string, unknown> = {}) {
 
 test("Check MR on an open MR reads it now and says what it found", async () => {
   const calls = await openBoard({
-    "POST /api/projects/shop/poll": { status: 200, body: { merged: [], changes_requested: ["TKT-1"] } },
+    "POST /api/projects/shop/poll": {
+      status: 200,
+      body: { merged: [], changes_requested: ["TKT-1"], commented: ["TKT-1"] },
+    },
   });
   fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
   const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
@@ -132,7 +135,7 @@ test("Review feedback typed in the details goes to Build for a fix on the same M
   });
   fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
   const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
-  fireEvent.change(await panel.findByLabelText("Review feedback for Build"), {
+  fireEvent.change(await panel.findByLabelText("Tell Build what to fix on this MR"), {
     target: { value: "Use Decimal for money" },
   });
   fireEvent.click(panel.getByRole("button", { name: "Send to Build" }));
