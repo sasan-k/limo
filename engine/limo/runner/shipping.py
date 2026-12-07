@@ -107,7 +107,11 @@ class ShippingService:
         states, _ = self._board.read(workspace, project.name)
         if next((s.status for s in states if s.id == ticket), None) != "review":
             raise Conflict("not_in_review", f"{ticket} is not in review (a fix may still be under way)")
-        _write_review(workspace, ticket, [ReviewComment("limo", text, "")])
+        found = [ReviewComment("limo", text, "")]
+        conflict = self._conflict_note(project, ticket)
+        if conflict:  # the engine's own finding goes with the typed feedback
+            found.append(ReviewComment("", conflict))
+        _write_review(workspace, ticket, found)
         reason = "Review feedback typed in Limo: a Build fix pass is due"
         self._board.set_status(TicketRef(workspace, project.name, ticket), "planned", reason)
         self._mrs.set_needs_push(mr.id, True)
@@ -295,19 +299,10 @@ class ShippingService:
         head commit (once per head)."""
         problems: list[str] = []
         reasons: list[str] = []
-        base = self._worktrees.repo(project, mr.ticket).default_branch
-        try:
-            files = self._worktrees.conflicts(project, mr.ticket)
-        except GitError as e:
-            log.warning("MR %s of %s: conflicts not checked: %s", mr.number, mr.ticket, e)
-            files = []
-        if files:
-            problems.append(
-                f"Merge conflicts with origin/{base} in: {', '.join(files)}. The fix pass starts with that"
-                " merge in progress (conflict markers in those files): resolve each conflict keeping both"
-                " sides' intent, then run the tests."
-            )
-            reasons.append(f"conflicts with {base} in {len(files)} file(s)")
+        conflict = self._conflict_note(project, mr.ticket)
+        if conflict:
+            problems.append(conflict)
+            reasons.append(f"conflicts with {self._worktrees.repo(project, mr.ticket).default_branch}")
         if status.ci == "failed" and status.head_sha != mr.checked_sha:
             jobs = "; ".join(status.ci_failed) or "see the MR's pipeline"
             problems.append(
@@ -316,3 +311,19 @@ class ShippingService:
             )
             reasons.append("pipeline failed")
         return problems, " and ".join(reasons)
+
+    def _conflict_note(self, project: Project, ticket: str) -> str:
+        """The files that conflict with the latest default branch, as a line for the fix pass; '' if none."""
+        base = self._worktrees.repo(project, ticket).default_branch
+        try:
+            files = self._worktrees.conflicts(project, ticket)
+        except GitError as e:
+            log.warning("%s: conflicts not checked: %s", ticket, e)
+            return ""
+        if not files:
+            return ""
+        return (
+            f"Merge conflicts with origin/{base} in: {', '.join(files)}. The fix pass starts with that merge"
+            " in progress (conflict markers in those files): resolve each conflict keeping both sides'"
+            " intent, then run the tests."
+        )

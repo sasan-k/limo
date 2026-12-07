@@ -145,10 +145,9 @@ class TicketWorkspaces:
                 log.warning("%s: clone not updated before plan: %s", repo.name, e)
 
     def conflicts(self, project: Project, ticket: str) -> list[str]:
-        """The files that conflict merging the latest default branch into the ticket's branch."""
-        path = self.path(project, ticket)
-        if not path.is_dir():
-            return []
+        """The files that conflict merging the latest default branch into the ticket's branch; a missing
+        worktree is made again from the branch first (an MR in review must still be checked)."""
+        path = self.ensure(project, ticket)
         return self._git.conflicts(path, self.repo(project, ticket).default_branch)
 
     def freshness(self, project: Project, ticket: str) -> str | None:

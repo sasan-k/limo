@@ -131,3 +131,33 @@ def test_conflict_markers_left_by_a_fix_pass_are_not_pushed(
     bare = str(tmp_path / "shop.git")
     behind = subprocess.run(["git", "-C", bare, "merge-base", "--is-ancestor", "main", "limo/TKT-1"])
     assert behind.returncode != 0
+
+
+@NO_VERIFY
+def test_an_approved_mr_whose_worktree_is_gone_still_gets_its_conflicts_fixed(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    _ship(client, llm, settings, tmp_path)
+    host.approve(1)
+    worktree = ticket_dir(settings, "shop", "TKT-1")
+    workspace = str(settings.workspaces_dir / "shop")
+    subprocess.run(["git", "-C", workspace, "worktree", "remove", "--force", str(worktree)], check=True)
+    _push_to_main(tmp_path, {"src/cart.py": "def total() -> int:\n    return 2\n"})
+    assert client.post(POLL).json()["changes_requested"] == ["TKT-1"]
+    llm.script = _built()
+    run = client.post(STEP).json()["run"]
+    assert "Merge conflicts with origin/main in: src/cart.py" in run["note"]
+
+
+@NO_VERIFY
+def test_feedback_typed_in_limo_carries_the_conflicts_the_engine_finds(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    _ship(client, llm, settings, tmp_path)
+    _push_to_main(tmp_path, {"src/cart.py": "def total() -> int:\n    return 2\n"})
+    llm.script = _built()
+    r = client.post("/api/projects/shop/tickets/TKT-1/review", json={"text": "fix the conflicts with main"})
+    run = r.json()["run"]
+    assert run["args"] == "review=1"
+    assert "fix the conflicts with main" in run["note"]
+    assert "Merge conflicts with origin/main in: src/cart.py" in run["note"]
