@@ -97,7 +97,7 @@ class CostService:
         per_rq: dict[str, int] = {}
         per_pair: dict[tuple[str, str, str | None], int] = {}
         overall = 0
-        for agent, ticket, run_rq, micros in self._usage.project_rows(project.id):
+        for agent, ticket, run_rq, micros in _split_batches(self._usage.project_rows(project.id)):
             key = ticket or "none"
             requirement = ticket_rq.get(ticket, run_rq) if ticket else run_rq
             per_agent[agent] = per_agent.get(agent, 0) + micros
@@ -151,6 +151,22 @@ class CostService:
             cache_read=format_usd(price.cache_read),
             cache_write=format_usd(price.cache_write),
         )
+
+
+def _split_batches(
+    rows: list[tuple[str, str | None, str | None, str, int]],
+) -> list[tuple[str, str | None, str | None, int]]:
+    """A batch plan run's cost shared evenly by the tickets it planned (the first ones take the leftover
+    micro-dollars); every other row as it is."""
+    out: list[tuple[str, str | None, str | None, int]] = []
+    for agent, ticket, run_rq, batch, micros in rows:
+        tickets = batch.split()
+        if not tickets:
+            out.append((agent, ticket, run_rq, micros))
+            continue
+        share, left = divmod(micros, len(tickets))
+        out += [(agent, t, run_rq, share + (1 if i < left else 0)) for i, t in enumerate(tickets)]
+    return out
 
 
 def _id_number(ticket: str) -> int:

@@ -2,8 +2,9 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from limo.config import Settings
 from limo.llm.ports import LlmUsage
-from tests.builders import add_cart_project, start_and_wait
+from tests.builders import add_cart_project, start_and_wait, wait_run
 from tests.fakes.llm import FakeLlm, final_with, tool_use
 
 OPUS_PATH = "/api/prices/claude-opus-5-5"
@@ -150,3 +151,21 @@ def test_ft_4_11_unpriced_model_costs_zero(client: TestClient, llm: FakeLlm, tmp
 def test_ft_4_12_no_prices(client: TestClient) -> None:
     """FT-4.12 a fresh app lists no prices."""
     assert client.get("/api/prices").json() == []
+
+
+def test_a_batch_plan_runs_cost_is_shared_by_the_tickets_it_planned(
+    client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
+) -> None:
+    """One plan run plans TKT-1..3 (no ticket of its own): each ticket's cost carries a third of it."""
+    add_cart_project(client, tmp_path)
+    for ticket in ("TKT-1", "TKT-3"):
+        (settings.workspaces_dir / "shop" / "work" / "plans" / f"{ticket}.md").unlink()
+    client.put(OPUS_PATH, json=OPUS_PRICE)
+    llm.script = [final_with(LlmUsage(250_000, 0))]  # $1.00
+    r = client.post("/api/projects/shop/plan")
+    assert r.json()["note"] == "TKT-1 TKT-2 TKT-3"
+    wait_run(client, r.json()["id"])
+    body = client.get("/api/projects/shop/costs").json()
+    assert body["per_ticket"] == {"TKT-1": "0.333334", "TKT-2": "0.333333", "TKT-3": "0.333333"}
+    assert body["per_agent"] == {"plan": "1.000000"}
+    assert body["overall"] == "1.000000"

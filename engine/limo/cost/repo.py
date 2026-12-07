@@ -118,19 +118,22 @@ class UsageRepo:
         tokens = TokenCounts(input=row[0], output=row[1], cache_read=row[2], cache_write=row[3])
         return tokens, row[4]
 
-    def project_rows(self, project_id: str) -> list[tuple[str, str | None, str | None, int]]:
-        """(agent, ticket, the run's requirement, cost) per agent, ticket and run requirement."""
+    def project_rows(self, project_id: str) -> list[tuple[str, str | None, str | None, str, int]]:
+        """(agent, ticket, the run's requirement, the tickets a batch plan run planned, cost) per agent,
+        ticket, run requirement and batch (a batch run has no ticket; its note lists them)."""
         conn = connect(self._db_path)
         try:
             rows = conn.execute(
-                "SELECT u.agent, u.ticket, r.requirement, SUM(u.cost_micros) FROM usage u"
+                "SELECT u.agent, u.ticket, r.requirement,"
+                " CASE WHEN u.ticket IS NULL AND r.args = 'batch' THEN COALESCE(r.note, '') ELSE '' END"
+                " AS batch, SUM(u.cost_micros) FROM usage u"
                 " JOIN runs r ON r.id = u.run_id WHERE u.project_id = ?"
-                " GROUP BY u.agent, u.ticket, r.requirement ORDER BY u.agent, u.ticket",
+                " GROUP BY u.agent, u.ticket, r.requirement, batch ORDER BY u.agent, u.ticket",
                 (project_id,),
             ).fetchall()
         finally:
             conn.close()
-        return [(row[0], row[1], row[2], row[3]) for row in rows]
+        return [(row[0], row[1], row[2], row[3], row[4]) for row in rows]
 
     def all_spent(self) -> int:
         """Cost of every recorded call, across all projects."""
