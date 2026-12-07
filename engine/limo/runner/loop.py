@@ -15,10 +15,12 @@ log = logging.getLogger(__name__)
 class LoopConfig:
     tick_s: float
     host_poll_s: float
+    on_start: bool = False  # the switch's state when the engine starts
 
 
 class RunnerLoop:
-    """Runner switch (REQ-46): while on, steps the board of every project each tick. Starts off;
+    """Runner switch (REQ-46): while on, steps the board of every project each tick. Starts as configured
+    (LIMO_RUNNER_ON_START, on by default);
     turning off stops new steps and lets the active run finish. While off, each tick still applies
     finished resolver runs (never starts one)."""
 
@@ -26,7 +28,7 @@ class RunnerLoop:
         self._runner = runner
         self._projects = projects
         self._config = config
-        self._enabled = False
+        self._enabled = config.on_start
         self._wake = threading.Event()
         self._stopping = threading.Event()
         self._last_poll: dict[str, float] = {}

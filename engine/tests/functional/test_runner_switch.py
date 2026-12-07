@@ -148,3 +148,14 @@ def test_runner_off_still_applies_finished_resolver(settings: Settings, llm: Fak
         assert client.get("/api/projects/shop/incidents").json()[0]["status"] == "needs_human"
         assert all(c["state"] != "active" for c in client.get("/api/agent-cards").json())
         assert _card(client, "plan")["last_run"] is None
+
+
+def test_the_runner_is_on_when_the_engine_starts_by_default(llm: FakeLlm, tmp_path: Path) -> None:
+    """LIMO_RUNNER_ON_START (on unless set false): a fresh engine reports the runner on."""
+    on = Settings(
+        data_dir=tmp_path / "data", anthropic_api_key="sk-canary-123", runner_on_start=True, _env_file=None
+    )
+    deps = Deps(LocalExecutor(path_prefix=on.scripts_dir), llm, FakeHost())
+    with TestClient(create_app(on, deps)) as client:
+        assert client.get(RUNNER).json() == {"enabled": True}
+    assert Settings.model_fields["runner_on_start"].default is True

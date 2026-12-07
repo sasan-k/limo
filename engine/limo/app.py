@@ -277,7 +277,9 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
         ArchitectureStores(project_repos, artifact_branches, reviews, settings.architecture_dir),
     )
     loop = RunnerLoop(
-        runner, ProjectRepo(settings.db_path), LoopConfig(settings.runner_tick_s, settings.host_poll_s)
+        runner,
+        ProjectRepo(settings.db_path),
+        LoopConfig(settings.runner_tick_s, settings.host_poll_s, settings.runner_on_start),
     )
 
     @asynccontextmanager

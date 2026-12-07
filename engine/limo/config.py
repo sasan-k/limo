@@ -68,6 +68,9 @@ class Settings(BaseSettings):
     host_timeout_s: float = 10.0
     sse_heartbeat_s: float = 15.0
     runner_tick_s: float = 2.0
+    runner_on_start: bool = (
+        True  # the runner switch is on when the engine starts (LIMO_RUNNER_ON_START=false: off)
+    )
     host_poll_s: float = 180.0
     agent_backend: Literal["claude-cli", "api"] = "claude-cli"
     claude_bin: str = "claude"
