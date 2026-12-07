@@ -5,6 +5,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from limo.cost.models import TokenCounts
 
 RunStatus = Literal["queued", "running", "succeeded", "failed", "interrupted"]
+StoryKind = Literal["says", "step", "passed", "problem", "deviation", "stopped", "failed"]
+StepState = Literal["pending", "running", "passed", "problem", "stopped", "earlier"]
 
 
 class Agent(BaseModel):
@@ -74,6 +76,24 @@ class ActivityEvent(BaseModel):
     text: str
 
 
+class StoryItem(BaseModel):
+    """One line of a run's story in plain words (limo.agents.story)."""
+
+    at: str
+    kind: StoryKind
+    step: str | None = None  # STEP-n, "final check" or "doc updates" the line is about
+    text: str
+    detail: str | None = None  # a failed command's error
+
+
+class PlanStep(BaseModel):
+    """A step of the build's plan and how far the run got with it."""
+
+    id: str
+    title: str
+    state: StepState
+
+
 class InFlightCall(BaseModel):
     name: str
     target: str
@@ -103,6 +123,8 @@ class RunActivityView(BaseModel):
     last_calls: list[FinishedCall]
     command_timeout_s: float
     run_timeout_s: float
+    story: list[StoryItem] = []  # the run in plain words, oldest first (kept for the whole run)
+    steps: list[PlanStep] = []  # a build's plan steps and their state
 
 
 def call_summary(text: str, status: str) -> str:

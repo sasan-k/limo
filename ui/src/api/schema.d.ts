@@ -1874,6 +1874,21 @@ export interface components {
             /** Label */
             label: string;
         };
+        /**
+         * PlanStep
+         * @description A step of the build's plan and how far the run got with it.
+         */
+        PlanStep: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "pending" | "running" | "passed" | "problem" | "stopped" | "earlier";
+        };
         /** PollResult */
         PollResult: {
             /** Merged */
@@ -2338,6 +2353,16 @@ export interface components {
             command_timeout_s: number;
             /** Run Timeout S */
             run_timeout_s: number;
+            /**
+             * Story
+             * @default []
+             */
+            story: components["schemas"]["StoryItem"][];
+            /**
+             * Steps
+             * @default []
+             */
+            steps: components["schemas"]["PlanStep"][];
         };
         /** RunIn */
         RunIn: {
@@ -2419,6 +2444,25 @@ export interface components {
              * @enum {string}
              */
             reason: "started" | "run_active" | "no_ready_ticket" | "requirement_unmerged" | "ticket_limit" | "shipped" | "resolving" | "resolved" | "needs_human" | "answered" | "done";
+        };
+        /**
+         * StoryItem
+         * @description One line of a run's story in plain words (limo.agents.story).
+         */
+        StoryItem: {
+            /** At */
+            at: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "says" | "step" | "passed" | "problem" | "deviation" | "stopped" | "failed";
+            /** Step */
+            step?: string | null;
+            /** Text */
+            text: string;
+            /** Detail */
+            detail?: string | null;
         };
         /** SyncResult */
         SyncResult: {

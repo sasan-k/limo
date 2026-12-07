@@ -5,18 +5,20 @@ only: a live view, not a record (the record is tool_calls and the context-audit 
 import json
 import os
 import threading
-from collections import deque
+from collections import OrderedDict, deque
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from itertools import count
 from pathlib import Path
 from typing import Any
 
-from limo.agents.models import ActivityEvent, InFlightCall, RunProcess
+from limo.agents.models import ActivityEvent, InFlightCall, RunProcess, StepState, StoryItem
+from limo.agents.story import Story
 
 MAX_EVENTS = 30
 MAX_TEXT = 300
 MAX_COMMAND = 400
+MAX_STORIES = 100  # runs whose story is kept (the latest)
 
 
 def _now() -> str:
@@ -105,6 +107,7 @@ class RunActivity:
         self._live: dict[str, _Live] = {}
         self._ids = count(1)
         self._proc = proc_root
+        self._stories: OrderedDict[str, Story] = OrderedDict()
 
     def session_started(self, run_id: str, workspace: Path) -> None:
         with self._lock:
@@ -118,6 +121,12 @@ class RunActivity:
         lines = summarize(event)
         at = _now()
         with self._lock:
+            story = self._stories.get(run_id)
+            if story is None:
+                story = self._stories[run_id] = Story()
+                while len(self._stories) > MAX_STORIES:
+                    self._stories.popitem(last=False)
+            story.add(at, event)
             live = self._live.get(run_id)
             if live is None:
                 return
@@ -139,6 +148,12 @@ class RunActivity:
             live = self._live.get(run_id)
             if live is not None:
                 live.calls.pop(call_id, None)
+
+    def story(self, run_id: str) -> tuple[list[StoryItem], dict[str, StepState]]:
+        """The run's story so far and its steps' states (empty once forgotten or never told)."""
+        with self._lock:
+            story = self._stories.get(run_id)
+            return ([], {}) if story is None else (list(story.items), dict(story.states))
 
     def view(self, run_id: str) -> LiveView | None:
         with self._lock:

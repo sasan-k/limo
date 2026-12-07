@@ -4,7 +4,9 @@ import { useState } from "react";
 
 import { getJson } from "@/api/client";
 import type { Run, RunActivityView } from "@/api/types";
+import { Fold } from "@/components/Fold";
 import { ErrorNote, Notice } from "@/components/Notice";
+import { StepList, StoryList } from "@/components/RunStory";
 import { Button } from "@/components/ui/button";
 import { formatShortTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -171,11 +173,11 @@ function SessionNote({ view: v }: { view: RunActivityView }) {
   );
 }
 
-function Panel({ runId }: { runId: string }) {
+function Panel({ runId, live }: { runId: string; live: boolean }) {
   const view = useQuery({
     queryKey: ["run-activity", runId],
     queryFn: () => getJson<RunActivityView>(`/api/runs/${encodeURIComponent(runId)}/activity`),
-    refetchInterval: POLL_MS,
+    refetchInterval: live ? POLL_MS : false,
   });
   if (view.isPending) return <p className="text-muted-foreground text-xs">Loading…</p>;
   if (view.isError) return <ErrorNote message={view.error.message} onRetry={() => void view.refetch()} />;
@@ -194,21 +196,27 @@ function Panel({ runId }: { runId: string }) {
           <RefreshCw aria-hidden className={view.isFetching ? "motion-safe:animate-spin" : undefined} />
         </Button>
       </div>
-      <SessionNote view={v} />
+      <StepList steps={v.steps} />
       <InFlight view={v} />
-      <Processes view={v} />
-      <Events view={v} />
-      <LastCalls view={v} />
+      <StoryList items={v.story} />
+      <Fold label="technical details" title="Technical details">
+        <SessionNote view={v} />
+        <Processes view={v} />
+        <Events view={v} />
+        <LastCalls view={v} />
+      </Fold>
     </div>
   );
 }
 
-/** What is it doing?: for a ticket with a run under way, a live view of that run (refreshed every 5 s):
- * time since the agent's last event, the tool call in flight and its processes, the session's latest
- * events and the last finished tool calls. */
+/** What is it doing?: for a ticket with a run under way, a live view of that run (refreshed every 5 s): a
+ * build's plan steps and how far it got, the command running now, and its story in plain words (its
+ * narration, messages and failed commands); the raw session events, processes and tool calls fold under
+ * Technical details. With no run under way, What happened? shows the latest run's story (kept in memory). */
 export function RunActivity({ runs }: { runs: Run[] }) {
   const [open, setOpen] = useState(false);
-  const run = runs.find((r) => r.status === "running" || r.status === "queued");
+  const active = runs.find((r) => r.status === "running" || r.status === "queued");
+  const run = active ?? runs[0];
   if (run === undefined) return null;
   return (
     <div className="flex flex-col gap-2">
@@ -220,14 +228,14 @@ export function RunActivity({ runs }: { runs: Run[] }) {
         onClick={() => setOpen((o) => !o)}
       >
         <Activity aria-hidden />
-        What is it doing?
+        {active ? "What is it doing?" : "What happened?"}
       </Button>
       {open && (
         <section
           aria-label={`activity of the ${run.agent} run`}
           className="rounded-md border border-border p-3"
         >
-          <Panel runId={run.id} />
+          <Panel runId={run.id} live={active !== undefined} />
         </section>
       )}
     </div>

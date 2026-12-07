@@ -28,6 +28,16 @@ confident (see **Own judgment**) and say so in the report. Stop only when you ar
 - `work/reports/TKT-n-build-r<rev>-<try>.md` from `templates/build-report.md` (this skill dir)
   `<rev>` = plan `revision`; `<try>` = `build_tries` from `fx status work TKT-n` + 1
 
+## Narrate (a human follows the run live)
+A person watches your run in the ticket details and sees only these lines, so write each as one short line of
+plain text, in plain words (what and why, not tool names), at these moments:
+- `▶ STEP-n: <what you are about to do>` before each step (also `▶ final check`, `▶ doc updates`)
+- `✅ STEP-n: <what now works>` when its verify passes
+- `⚠ STEP-n: <the problem, one sentence> — trying: <your fix>` when a verify fails or something blocks you
+- `↪ <file>: <the change outside the plan and why>` before an **Own judgment** change
+- `⛔ <why you stop>` when you stop
+Nothing else needs narrating; never repeat a line.
+
 ## Steps
 Run the steps the plan's `run:` names — `all`: every STEP under Steps; `from-STEP-<n>`: STEP-n and the ones after it
 (earlier steps already passed; trust their files); `fix-<k>`: only the steps under `## Fix <k>`.

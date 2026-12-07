@@ -132,7 +132,7 @@ flowchart LR
             APR[Approvals<br/>ApprovalGate holds a stage result as awaiting_approval · approvals table<br/>approve → result status · reject → rerun stage with note · limit → escalate]
             AUD[Context audit — off by default<br/>switch: /api/context-audit · mise run audit:on/off<br/>transcript per run · report: context per turn, reads × turns re-sent, repeats]
             MCP[Per-run MCP endpoint<br/>run token · allowlist]
-            ACT[Run activity — in memory, live only<br/>session events in words · tool calls in flight<br/>the run's processes from /proc · GET /api/runs/id/activity]
+            ACT[Run activity — in memory<br/>story in plain words: Build's ▶ ✅ ⚠ ↪ ⛔ lines, its words, failed commands<br/>(kept for the whole run, latest 100 runs) · plan steps with their state<br/>live: session events · tool calls in flight · processes from /proc<br/>GET /api/runs/id/activity]
             TOOLS[Tools per agent<br/>allowlist enforced<br/>e2e commands (fixed ports) one at a time across runs]
             FX[fx<br/>checks · status flips]
             RH[RepoHost<br/>GitLab · GitHub<br/>GitLab: glab api (glab's login) or REST + GITLAB_TOKEN<br/>server from the repo's git URL]

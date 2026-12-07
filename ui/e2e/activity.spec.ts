@@ -37,6 +37,28 @@ const ACTIVITY = {
   ],
   command_timeout_s: 600,
   run_timeout_s: 1800,
+  steps: [
+    { id: "STEP-1", title: "Add total()", state: "passed" },
+    { id: "STEP-2", title: "Add tax", state: "problem" },
+    { id: "STEP-3", title: "Show the total", state: "pending" },
+  ],
+  story: [
+    { at: "2026-12-06T15:10:00+00:00", kind: "step", step: "STEP-1", text: "add total() to the cart" },
+    { at: "2026-12-06T15:12:00+00:00", kind: "passed", step: "STEP-1", text: "total() returns the sum" },
+    {
+      at: "2026-12-06T15:18:00+00:00",
+      kind: "failed",
+      step: null,
+      text: "`npm test` failed",
+      detail: "command failed (exit 1): tax.test.ts: expected 11, got 10",
+    },
+    {
+      at: "2026-12-06T15:19:00+00:00",
+      kind: "problem",
+      step: "STEP-2",
+      text: "the tax is not added — trying: apply the rate in total()",
+    },
+  ],
 };
 
 test("What is it doing? shows a running run's live activity in ticket details", async ({ page }) => {
@@ -52,9 +74,14 @@ test("What is it doing? shows a running run's live activity in ticket details", 
   await panel.getByRole("button", { name: "What is it doing?" }).click();
   const activity = panel.getByRole("region", { name: "activity of the build run" });
   await expect(activity.getByText("last agent event 10m 00s ago")).toBeVisible();
+  await expect(activity.getByRole("region", { name: "steps" }).getByText("1 of 3 passed")).toBeVisible();
+  const story = activity.getByRole("region", { name: "story" });
+  await expect(story.getByText("the tax is not added — trying: apply the rate in total()")).toBeVisible();
+  await expect(story.getByText("tax.test.ts: expected 11, got 10")).toBeVisible();
   await expect(
     activity.getByRole("region", { name: "in flight" }).getByText("run_command npm test"),
   ).toBeVisible();
+  await activity.getByText("Technical details").click();
   await expect(
     activity.getByRole("table", { name: "processes" }).getByText("mise exec -- npm test"),
   ).toBeVisible();

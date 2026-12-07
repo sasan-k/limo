@@ -8,7 +8,7 @@ from pathlib import Path
 from limo.requirements.paths import WORK
 
 _RUN = re.compile(r"^run:\s*(\S+)", re.MULTILINE)
-_STEP = re.compile(r"^### (STEP-(\d+))\b")
+_STEP = re.compile(r"^### (STEP-(\d+))\b[\s:.—–-]*(.*)$")
 
 
 @dataclass(frozen=True)
@@ -63,3 +63,21 @@ def window_passed(progress: Path, window: Window) -> bool:
     if not progress.is_file():
         return False
     return any(line.startswith(f"- {window.last} ✅") for line in progress.read_text().splitlines())
+
+
+def plan_steps(plan_text: str) -> list[tuple[str, str, bool]]:
+    """The plan's steps as (STEP-n, title, done earlier): with `run: from-STEP-n`, the steps before n
+    passed in an earlier build."""
+    found = _RUN.search(plan_text)
+    mode = found.group(1) if found else "all"
+    start = int(mode.removeprefix("from-STEP-")) if mode.removeprefix("from-STEP-").isdigit() else 0
+    out: list[tuple[str, str, bool]] = []
+    in_section = False
+    for line in plan_text.splitlines():
+        if line.startswith("## "):
+            in_section = line == "## Steps"
+            continue
+        match = _STEP.match(line) if in_section else None
+        if match is not None:
+            out.append((match.group(1), match.group(3).strip(), int(match.group(2)) < start))
+    return out

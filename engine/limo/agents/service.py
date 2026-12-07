@@ -15,10 +15,10 @@ from limo.agents.architecture_context import (
     run_mode,
     run_repo,
 )
-from limo.agents.build_windows import Window, progress_rel, window_passed, windows
+from limo.agents.build_windows import Window, plan_steps, progress_rel, window_passed, windows
 from limo.agents.cli_runner import CliRunner
 from limo.agents.context_pack import doc_files, parse_context_pack, step_files
-from limo.agents.models import Run, RunActivityView, RunIn, ToolCall, call_summary
+from limo.agents.models import PlanStep, Run, RunActivityView, RunIn, StepState, ToolCall, call_summary
 from limo.agents.plan_context import BATCH, batch_preloads, batch_task, plan_preloads, view_task
 from limo.agents.ports import StageGate
 from limo.agents.preload import Preload, preload_task
@@ -244,6 +244,7 @@ class RunService:
         latest finished tool calls and the timeouts that end a quiet run."""
         run = self.get(run_id)
         live = self._activity.view(run_id) if run.status in ("queued", "running") else None
+        story, states = self._activity.story(run_id)
         return RunActivityView(
             run_id=run.id,
             status=run.status,
@@ -257,7 +258,29 @@ class RunService:
             last_calls=self._stores.runs.last_tool_calls(run_id, 10),
             command_timeout_s=self._config.command_timeout_s,
             run_timeout_s=self._config.run_timeout_s,
+            story=story,
+            steps=self._plan_steps(run, states),
         )
+
+    def _plan_steps(self, run: Run, states: dict[str, StepState]) -> list[PlanStep]:
+        """A build's plan steps with how far this run got (a review fix pass has none)."""
+        if run.agent != "build" or run.ticket is None or (run.args or "").startswith("review="):
+            return []
+        project = self._stores.projects.get_by_name(run.project)
+        plan = Path(project.workspace) / plan_rel(run.ticket) if project is not None else None
+        if plan is None or not plan.is_file():
+            return []
+        steps = [
+            PlanStep(id=sid, title=title, state="earlier" if earlier else states.get(sid, "pending"))
+            for sid, title, earlier in plan_steps(plan.read_text())
+        ]
+        for extra, title in (
+            ("final check", "Final check: lint and functional tests"),
+            ("doc updates", "Doc updates"),
+        ):
+            if extra in states:
+                steps.append(PlanStep(id=extra, title=title, state=states[extra]))
+        return steps
 
     def tool_calls(self, run_id: str) -> list[ToolCall]:
         self.get(run_id)
@@ -465,8 +488,10 @@ class RunService:
             if reason:
                 return self._stop_for_budget(ref, reason)
             messages.append({"role": "assistant", "content": resp.content})
+            said = _assistant_event(call_no, resp.content, resp.usage)
+            self._activity.event(run.id, said)
             if audit is not None:
-                audit.write(_assistant_event(call_no, resp.content, resp.usage))
+                audit.write(said)
             uses = [b for b in resp.content if b.get("type") == "tool_use"]
             if resp.stop_reason != "tool_use" or not uses:
                 text = "\n".join(b["text"] for b in resp.content if b.get("type") == "text")
@@ -477,8 +502,10 @@ class RunService:
                 seq += 1
                 results.append(self._tool_result(run, ctx, use, seq))
             messages.append({"role": "user", "content": results})
+            answered = {"type": "user", "message": {"role": "user", "content": results}}
+            self._activity.event(run.id, answered)
             if audit is not None:
-                audit.write({"type": "user", "message": {"role": "user", "content": results}})
+                audit.write(answered)
         return _Outcome(False, None, "max turns reached")
 
     def _audit(self, run: Run, task: str, n: int) -> AuditSession | None:
