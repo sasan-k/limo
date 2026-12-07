@@ -156,15 +156,16 @@ function withBatch(activity: ReadonlyMap<string, Activity>, batch: Board["batch"
   ]);
 }
 
-/** Planned tickets whose build has not started: waiting for a dependency, or for their turn (one ticket at a
- * time, from build to merged MR). */
+/** Planned tickets whose build has not started: waiting for a dependency, or for a free run slot. */
 function withWaiting(activity: ReadonlyMap<string, Activity>, tickets: BoardTicket[]) {
   const done = new Set(tickets.filter((t) => t.status === "done").map((t) => t.id));
   const waiting = tickets.filter((t) => t.status === "planned" && t.build_tries === 0);
   return new Map<string, Activity>([
     ...waiting.map((t): [string, Activity] => {
       const deps = t.depends_on.filter((d) => !done.has(d) && d !== t.part_of);
-      const label = deps.length ? `planned · waiting for ${deps.join(", ")}` : "planned · waiting its turn";
+      const label = deps.length
+        ? `planned · waiting for ${deps.join(", ")}`
+        : "planned · waiting for a run slot";
       return [t.id, { kind: "next", label }];
     }),
     ...activity,
@@ -268,7 +269,7 @@ export function BoardPage() {
       <PageHeader
         icon={PAGE_ICON.Board}
         title="Board"
-        description="Every ticket of this project, by stage: each column is the stage a ticket is in now. Drag related todo tickets onto planning, then press Plan to plan them in one run; planned tickets build once their dependencies are done."
+        description="Every ticket of this project, by stage: each column is the stage a ticket is in now. Drag related todo tickets onto planning, then press Plan to plan them in one run; planned tickets build on their own once their dependencies are done and a run slot is free."
       />
       <ProjectGate>{(project) => <BoardBody project={project} />}</ProjectGate>
     </>

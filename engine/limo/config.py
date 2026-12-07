@@ -35,7 +35,7 @@ class Settings(BaseSettings):
     command_timeout_s: float = 1800.0  # one command (a full test suite); git and host calls too
     run_timeout_s: float = 7200.0  # one agent session
     max_concurrent_tickets: int = Field(default=2, ge=1)  # agent runs at the same time (ADR-11)
-    max_active_tickets: int = Field(default=1, ge=1)  # tickets planned, built or verified at the same time
+    max_active_tickets: int = Field(default=1, ge=1)  # tickets under way before a re-plan waits (not builds)
     # run_command calls matching this regex wait for one another (fixed e2e ports); "" turns it off
     exclusive_commands: str = EXCLUSIVE_COMMANDS
     # Tickets wait until their requirement document's MR is merged before plan (off: planned once queued).

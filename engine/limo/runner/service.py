@@ -40,9 +40,9 @@ Target = tuple[AgentName, str, str]
 
 
 def _active(state: TicketState) -> bool:
-    """Under way: built, verified or in review (its MR open), or planned with a build already tried (a
-    planned ticket not yet built waits for its dependencies and the active limit). One ticket at a time
-    (max_active_tickets 1) therefore runs from build to its merged MR before the next starts."""
+    """Under way: built, verified or in review (its MR open), or planned with a build already tried. A
+    planned ticket not yet built waits only for its dependencies and a free run slot; the active limit
+    (max_active_tickets) holds re-plans only."""
     return state.status in ("built", "verified", "review") or (
         state.status == "planned" and state.build_tries > 0
     )
@@ -412,10 +412,10 @@ class RunnerService:
         self, states: list[TicketState], revisions: list[str], groups: tuple[set[str], set[str]]
     ) -> "Target | Literal['no_ready_ticket', 'ticket_limit']":
         """Continue a ticket already under way (built, verified, or planned with a build tried); else build a
-        planned ticket whose dependencies are done, or re-plan a queued ticket that already has a plan
-        (`revisions`), while under the active limit. First plans never start here: Plan on the Board plans
-        the planning column in one run. `groups` = (active groups, tickets a human started): a started
-        ticket builds and re-plans outside the limit and does not count toward it."""
+        planned ticket whose dependencies are done, with no active limit (only free run slots hold it); else
+        re-plan a queued ticket that already has a plan (`revisions`) while under the active limit. First
+        plans never start here: Plan on the Board plans the planning column in one run. `groups` = (active
+        groups, tickets a human started): a started ticket re-plans outside the limit."""
         active, started = groups
         target: Target | None = next(
             ((self._next[s.status], s.id, s.status) for s in states if _active(s) and s.status in self._next),
@@ -425,22 +425,17 @@ class RunnerService:
             return target
         done = {s.id for s in states if s.status == "done"}
         builds = [s for s in states if s.status == "planned" and _deps_done(s, done)]
-        joining = next((s for s in builds if s.group in active), None)  # a part of a ticket under way
-        if joining is not None:
-            return ("build", joining.id, "planned")
-        if not builds and not revisions:
+        if builds:  # a ready ticket builds at once; only free run slots hold it
+            joining = next((s for s in builds if s.group in active), None)  # a part of a ticket under way
+            return ("build", (joining or builds[0]).id, "planned")
+        if not revisions:
             return "no_ready_ticket"
-        own = next((s.id for s in builds if s.id in started), None)
-        if own is not None:
-            return ("build", own, "planned")
         own = next((t for t in revisions if t in started), None)
         if own is not None:
             return ("plan", own, "todo")
         by_human = {s.group for s in states if s.id in started}
         if len(active - by_human) >= self._max_active:
             return "ticket_limit"
-        if builds:
-            return ("build", builds[0].id, "planned")
         return ("plan", revisions[0], "todo")
 
     def _current_queue(self, project: Project, states: list[TicketState]) -> set[str]:

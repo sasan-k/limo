@@ -27,13 +27,12 @@ def started(settings: Settings, ticket: str) -> None:
 def test_start_build_runs_beside_the_ticket_under_way(
     client: TestClient, settings: Settings, tmp_path: Path
 ) -> None:
-    """With max_active_tickets 1 and TKT-1 under way, the runner waits; Start build on planned TKT-3 builds it
-    now, and its ticket details say a human started it."""
+    """With TKT-1 under way, Start build on planned TKT-3 builds it now, and its ticket details say a human
+    started it."""
     add_cart_project(client, tmp_path)
     set_status(settings, "shop", "TKT-1", "built")
     hold_ticket(settings, "shop", "TKT-1")
     set_status(settings, "shop", "TKT-3", "planned")
-    assert post_step(client).json() == {"run": None, "reason": "ticket_limit"}
     r = start(client, "TKT-3")
     assert r.status_code == 200, r.text
     run = r.json()["run"]
@@ -115,3 +114,18 @@ def test_e2e_commands_of_two_runs_never_overlap(tmp_path: Path) -> None:
     e2e = [["npx", "playwright", "test"], ["mise", "run", "test"], ["mise", "run", "test:e2e"]]
     assert _together(e2e, tmp_path) == 1
     assert _together([["uv", "run", "pytest"], ["mise", "run", "test:ui"]], tmp_path) == 2
+
+
+def test_the_runner_builds_a_ready_ticket_beside_the_ticket_under_way(
+    client: TestClient, settings: Settings, tmp_path: Path
+) -> None:
+    """With max_active_tickets 1 and TKT-1 under way, a step builds planned TKT-3 on its own: a ready
+    ticket waits only for a free run slot, never for a human."""
+    add_cart_project(client, tmp_path)
+    set_status(settings, "shop", "TKT-1", "built")
+    hold_ticket(settings, "shop", "TKT-1")
+    set_status(settings, "shop", "TKT-3", "planned")
+    r = post_step(client).json()
+    assert (r["reason"], r["run"]["agent"], r["run"]["ticket"]) == ("started", "build", "TKT-3")
+    wait_for_run(client, r["run"]["id"])
+    assert client.get("/api/projects/shop/board/TKT-3").json()["started"] is False

@@ -98,5 +98,5 @@ test("Planned tickets wait in planning, saying what they wait for", async () => 
   await screen.findByTestId("ticket-TKT-1");
   const planning = screen.getByRole("region", { name: "planning" });
   expect(within(planning).getByText("planned · waiting for TKT-1")).toBeInTheDocument();
-  expect(within(planning).getByText("planned · waiting its turn")).toBeInTheDocument();
+  expect(within(planning).getByText("planned · waiting for a run slot")).toBeInTheDocument();
 });

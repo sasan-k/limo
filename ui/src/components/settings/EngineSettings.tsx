@@ -37,7 +37,7 @@ export function EngineSettings() {
           <Fact label="ANTHROPIC_API_KEY" value={isSet(engine.data.anthropic_key_set)} />
           <Fact label="Agent backend" value={engine.data.agent_backend} />
           <Fact label="Agent runs at once" value={engine.data.max_concurrent_tickets} />
-          <Fact label="Active tickets at once" value={engine.data.max_active_tickets} />
+          <Fact label="Active tickets before a re-plan waits" value={engine.data.max_active_tickets} />
           <Fact label="Max turns per run" value={engine.data.max_turns} />
           <Fact label="Run timeout" value={`${engine.data.run_timeout_s} s`} />
           <Fact label="Command timeout" value={`${engine.data.command_timeout_s} s`} />

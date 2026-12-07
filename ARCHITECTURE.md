@@ -12,7 +12,7 @@ flowchart LR
     S1[1 · Spec<br/>high model · manual] -->|RQ-n/map.yaml DAG<br/>scenarios, nfr.md| S2
     S1 -->|open questions: pause| IN[[Inbox]]
     IN -->|answers: resume| S1
-    S2[2 · Plan<br/>high model · Plan on the Board:<br/>one run for the planning column] -->|plans/TKT-n.md, local<br/>build once deps done,<br/>one ticket at a time| S3
+    S2[2 · Plan<br/>high model · Plan on the Board:<br/>one run for the planning column] -->|plans/TKT-n.md, local<br/>builds on its own once deps done<br/>and a run slot is free| S3
     S3[3 · Build<br/>light model<br/>code + doc updates] -->|LIMO_VERIFY_STAGE off:<br/>MR opens| MRV{{In review<br/>MR checked on a timer<br/>or Check MR}}
     MRV -->|review comments · conflicts with main ·<br/>failed pipeline: fix pass, same MR;<br/>reviewers asked at every push| S3
     MRV -->|merged| DONE([done])

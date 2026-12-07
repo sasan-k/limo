@@ -46,18 +46,16 @@ def test_a_built_ticket_opens_its_mr_with_no_verify_or_close_run(
 
 
 @NO_VERIFY
-def test_one_ticket_at_a_time_until_its_mr_merges(
+def test_a_ready_ticket_builds_while_another_ticket_is_in_review(
     client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
 ) -> None:
+    """TKT-1's MR is still open: planned TKT-3 (no dependencies) builds on its own, no human step."""
     _build_and_ship(client, llm, settings, tmp_path)
     set_status(settings, "shop", "TKT-3", "planned")
-    assert client.post(STEP).json()["reason"] == "ticket_limit"  # TKT-1's MR is still open
-    host.approve(1)
-    host.merge(1)
-    assert client.post(POLL).json()["merged"] == ["TKT-1"]
     llm.script = [final()]
     run = client.post(STEP).json()["run"]
     assert (run["agent"], run["ticket"]) == ("build", "TKT-3")
+    assert get_status(settings, "shop", "TKT-1") == "review"
 
 
 @NO_VERIFY
