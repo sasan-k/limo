@@ -234,7 +234,7 @@ export function TicketView(props: { project: string; id: string; queued: boolean
     <aside
       role="dialog"
       aria-label={`ticket ${id}`}
-      className="bg-background fixed inset-y-0 right-0 z-10 flex w-full max-w-xl flex-col gap-5 overflow-y-auto border-l border-border p-6 shadow-xl"
+      className="bg-background fixed inset-y-0 right-0 z-10 flex w-full md:w-[60vw] flex-col gap-5 overflow-y-auto border-l border-border p-6 shadow-xl"
     >
       <header className="flex items-start justify-between gap-3">
         <div className="flex flex-col gap-1.5">
