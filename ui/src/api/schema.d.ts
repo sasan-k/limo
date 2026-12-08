@@ -2093,6 +2093,23 @@ export interface components {
             label: string;
         };
         /**
+         * MrLogEntry
+         * @description What one MR check did about merging (auto-merge on, refused and why, waiting, skipped); `tries` checks
+         *     in a row said the same, the last at `last_at`.
+         */
+        MrLogEntry: {
+            /** Number */
+            number: number;
+            /** At */
+            at: string;
+            /** Last At */
+            last_at: string;
+            /** Tries */
+            tries: number;
+            /** Text */
+            text: string;
+        };
+        /**
          * PlanStep
          * @description A step of the build's plan and how far the run got with it.
          */
@@ -2743,6 +2760,11 @@ export interface components {
              * @default []
              */
             moves: components["schemas"]["TicketMove"][];
+            /**
+             * Merge Log
+             * @default []
+             */
+            merge_log: components["schemas"]["MrLogEntry"][];
             /**
              * Started
              * @default false

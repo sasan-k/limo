@@ -36,6 +36,17 @@ class MrRecord:
     asked_sha: str = ""  # the MR's head commit when its reviewers were last asked
 
 
+@dataclass(frozen=True)
+class MrLogLine:
+    """One line of an MR's merge log: what a check did about merging; `tries` checks said the same."""
+
+    number: int
+    at: str
+    last_at: str
+    tries: int
+    text: str
+
+
 def _record(row: sqlite3.Row) -> MrRecord:
     data = dict(row)
     data["needs_push"] = bool(data["needs_push"])
@@ -199,3 +210,38 @@ class MergeRequestRepo:
             conn.commit()
         finally:
             conn.close()
+
+    def log(self, mr_id: int, text: str) -> None:
+        """Add a merge-log line; the same line as the MR's latest only bumps its last_at and tries."""
+        now = datetime.now(UTC).isoformat()
+        conn = connect(self._db_path)
+        try:
+            row = conn.execute(
+                "SELECT id, text FROM mr_log WHERE mr_id = ? ORDER BY id DESC LIMIT 1", (mr_id,)
+            ).fetchone()
+            if row is not None and row["text"] == text:
+                conn.execute(
+                    "UPDATE mr_log SET last_at = ?, tries = tries + 1 WHERE id = ?", (now, row["id"])
+                )
+            else:
+                conn.execute(
+                    "INSERT INTO mr_log (mr_id, at, last_at, text) VALUES (?, ?, ?, ?)",
+                    (mr_id, now, now, text),
+                )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def log_for_ticket(self, project_id: str, ticket: str, limit: int = 50) -> list[MrLogLine]:
+        """The merge log of every MR of the ticket, newest first."""
+        conn = connect(self._db_path)
+        try:
+            rows = conn.execute(
+                "SELECT m.number, l.at, l.last_at, l.tries, l.text FROM mr_log l"
+                " JOIN merge_requests m ON m.id = l.mr_id"
+                " WHERE m.project_id = ? AND m.ticket = ? ORDER BY l.id DESC LIMIT ?",
+                (project_id, ticket, limit),
+            ).fetchall()
+        finally:
+            conn.close()
+        return [MrLogLine(**dict(row)) for row in rows]

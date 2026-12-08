@@ -4,7 +4,16 @@ from pathlib import Path
 from limo.agents.build_model import BuildModel, BuildModels
 from limo.agents.plan_context import BATCH
 from limo.agents.service import RunService
-from limo.board.models import BatchPlan, Board, BoardTicket, ScenarioText, TicketDetail, TicketIssue, TicketMr
+from limo.board.models import (
+    BatchPlan,
+    Board,
+    BoardTicket,
+    MrLogEntry,
+    ScenarioText,
+    TicketDetail,
+    TicketIssue,
+    TicketMr,
+)
 from limo.board.moves import MoveRepo
 from limo.common.constants import TICKET_STATUSES
 from limo.common.errors import Conflict, NotFound
@@ -110,6 +119,7 @@ class BoardService:
             plan=plan.read_text() if plan.is_file() else None,
             runs=self._runs.runs_for_ticket(project.id, ticket.id),
             moves=self._moves.for_ticket(project.name, ticket.id),
+            merge_log=[MrLogEntry(**vars(line)) for line in self._mrs.log_for_ticket(project.id, ticket.id)],
             started=ticket.id in self._started.list(project.id),
             waiting_on=[d for d in ticket.depends_on if d not in done and d != ticket.part_of],
             build_model=self._build_models.resolve(project, ticket.id) if self._build_models else None,

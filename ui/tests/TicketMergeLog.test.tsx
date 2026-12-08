@@ -1,0 +1,61 @@
+import { fireEvent, screen, within } from "@testing-library/react";
+import { beforeEach, expect, test, vi } from "vitest";
+
+import type { MrLogEntry } from "@/api/types";
+
+import { board, detail } from "./boardFixtures";
+import { renderApp, serveApi } from "./harness";
+
+const REFUSED: MrLogEntry = {
+  number: 7,
+  at: "2026-12-08T10:00:00+00:00",
+  last_at: "2026-12-08T11:00:00+00:00",
+  tries: 12,
+  text: "The host refused auto-merge; tried again on each check: 405 Method Not Allowed",
+};
+
+const OFF: MrLogEntry = {
+  number: 7,
+  at: "2026-12-08T09:00:00+00:00",
+  last_at: "2026-12-08T09:00:00+00:00",
+  tries: 1,
+  text: "Auto-merge is off for this repo (Settings › repo › Auto-merge): a person merges it",
+};
+
+beforeEach(() => {
+  window.matchMedia = vi.fn().mockReturnValue({ matches: false });
+});
+
+function open(log: MrLogEntry[]) {
+  const b = board("review");
+  serveApi({
+    current: {
+      "/api/projects": [{ name: "shop" }],
+      "/api/projects/shop/board": b,
+      "/api/projects/shop/board/TKT-1": { ...detail(), ticket: b.tickets[0]!, merge_log: log },
+    },
+  });
+  renderApp();
+  fireEvent.click(screen.getByRole("button", { name: "Board" }));
+}
+
+test("ticket details show what each MR check did about merging, a repeated line once with its count", async () => {
+  open([REFUSED, OFF]);
+  fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
+  const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
+  const log = within(await panel.findByRole("region", { name: "merge-log" }));
+  const lines = log.getAllByRole("listitem");
+  expect(lines[0]).toHaveTextContent(REFUSED.text);
+  expect(lines[0]).toHaveTextContent("#7");
+  expect(lines[0]).toHaveTextContent("12 checks");
+  expect(lines[1]).toHaveTextContent(OFF.text);
+  expect(lines[1]).not.toHaveTextContent("checks");
+});
+
+test("no merge log before the ticket has an MR", async () => {
+  open([]);
+  fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
+  const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
+  await panel.findByRole("region", { name: "history" });
+  expect(panel.queryByRole("region", { name: "merge-log" })).toBeNull();
+});

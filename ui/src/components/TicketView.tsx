@@ -18,6 +18,7 @@ import { RunActivity } from "@/components/RunActivity";
 import { RunContext } from "@/components/RunContext";
 import { TicketResolver } from "@/components/ResolverAuditEntry";
 import { RunMeta } from "@/components/RunMeta";
+import { TicketMergeLog } from "@/components/TicketMergeLog";
 import { TicketHistory } from "@/components/TicketMoves";
 import { StatusBadge } from "@/components/StatusBadge";
 import { TicketApproval } from "@/components/TicketApproval";
@@ -165,6 +166,7 @@ function Body({ project, detail }: { project: string; detail: TicketDetail }) {
       <Facts project={project} detail={detail} />
       <TicketSpend runs={detail.runs} />
       <TicketHistory moves={detail.moves} />
+      <TicketMergeLog log={detail.merge_log} />
       {detail.spec && (
         <Fold label="spec" title="Spec">
           <RichText text={detail.spec} className="bg-muted overflow-auto rounded-md p-3 text-xs" />

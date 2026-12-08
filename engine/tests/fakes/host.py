@@ -94,10 +94,11 @@ class FakeHost:
             MergeRequestRef(number=found[-1], url=f"https://host.example/mr/{found[-1]}") if found else None
         )
 
-    def enable_auto_merge(self, project: HostProject, number: int) -> None:
+    def enable_auto_merge(self, project: HostProject, number: int) -> str:
         self._check("enable_auto_merge")
         self.calls.append(("enable_auto_merge", number))
         self.mrs[number].auto_merge = True
+        return "on"
 
     def merge_request_status(self, project: HostProject, number: int) -> MrStatus:
         self._check("merge_request_status")

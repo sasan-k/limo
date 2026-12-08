@@ -79,12 +79,14 @@ class GitLabHost(HttpHost):
         mrs = self._request("GET", f"{path}?source_branch={quote(branch, safe='')}")
         return MergeRequestRef(number=mrs[0]["iid"], url=mrs[0]["web_url"]) if mrs else None
 
-    def enable_auto_merge(self, project: HostProject, number: int) -> None:
-        self._request(
+    def enable_auto_merge(self, project: HostProject, number: int) -> str:
+        mr = self._request(
             "PUT",
             f"{self._project(project)}/merge_requests/{number}/merge",
             {"merge_when_pipeline_succeeds": True, "auto_merge": True},  # auto_merge: GitLab 17.11+
         )
+        # an MR whose pipeline already passed (or that has none) is merged at once
+        return "merged" if isinstance(mr, dict) and mr.get("state") == "merged" else "on"
 
     def merge_request_status(self, project: HostProject, number: int) -> MrStatus:
         base = f"{self._project(project)}/merge_requests/{number}"

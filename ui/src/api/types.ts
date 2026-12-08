@@ -9,6 +9,7 @@ export type RequirementCost = components["schemas"]["RequirementCost"];
 export type Board = components["schemas"]["Board"];
 export type BoardTicket = components["schemas"]["BoardTicket"];
 export type TicketMove = components["schemas"]["TicketMove"];
+export type MrLogEntry = components["schemas"]["MrLogEntry"];
 export type ResolverAudit = components["schemas"]["ResolverAudit"];
 export type AuditRun = components["schemas"]["AuditRun"];
 export type TicketDetail = components["schemas"]["TicketDetail"];

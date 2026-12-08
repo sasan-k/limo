@@ -44,6 +44,7 @@
 - `repo_reviewers` — project_id, repo, reviewers (comma-separated host logins) — `029_repo_reviewers.sql`; asked to review and approve; when none is set, the commenters are asked instead
 - `repo_labels` — project_id, repo, labels (newline-separated) — `035_repo_labels.sql`; put on every MR/PR Limo opens in the repo
 - `repo_auto_merge` — project_id, repo (a row: the repo's MRs/PRs open with auto-merge on) — `038_repo_auto_merge.sql`
+- `mr_log` — mr_id, at, last_at, tries, text: what each MR check did about merging (auto-merge on, refused + reason, waiting, off, skipped, check failed, merged); the same line again only bumps last_at and tries — `045_mr_log.sql`
 - `merge_requests.ruled` — 1 once the repo's MR rules (title, assignee, labels) were applied — `036_mr_ruled.sql`
 - `merge_requests.seen` — JSON {comment id: body hash} of the MR comments read; an edited one counts as new — `037_mr_seen.sql`
 - `review_todos` — id, project_id, repo, subject, body, link (the MR), created_at, done_at — `028_review_todos.sql`; what a feedback run left for the human (its `## Needs you` items, MR settings the host refused); open while done_at is null

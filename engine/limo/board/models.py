@@ -18,6 +18,17 @@ class TicketMr(BaseModel):
     auto_merge_error: str = ""  # the host's reason when refused
 
 
+class MrLogEntry(BaseModel):
+    """What one MR check did about merging (auto-merge on, refused and why, waiting, skipped); `tries` checks
+    in a row said the same, the last at `last_at`."""
+
+    number: int
+    at: str
+    last_at: str
+    tries: int
+    text: str
+
+
 class TicketIssue(BaseModel):
     """The ticket's issue on the repo host (one per ticket, labelled `limo:<status>`)."""
 
@@ -92,6 +103,7 @@ class TicketDetail(BaseModel):
     plan: str | None
     runs: list[Run]
     moves: list[TicketMove] = []  # its status history, newest first
+    merge_log: list[MrLogEntry] = []  # what each MR check did about merging, newest first
     started: bool = False  # a human started its build (Start build): it runs outside the active limit
     waiting_on: list[str] = []  # tickets it depends on that are not done yet
     build_model: BuildModel | None = None  # the model its build runs with, and who picked it

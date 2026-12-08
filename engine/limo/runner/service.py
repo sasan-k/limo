@@ -25,7 +25,7 @@ from limo.requirements.paths import plan_rel
 from limo.requirements.service import RequirementService
 from limo.runner.models import PollResult, StepResult
 from limo.runner.repo import QueueRepo, StartedRepo
-from limo.runner.shipping import ShippingService
+from limo.runner.shipping import PollFailed, ShippingService
 from limo.runner.tickets import TicketBoard, TicketRef, TicketState
 from limo.vcs.git import GitError
 from limo.vcs.views import PlanViews
@@ -372,13 +372,19 @@ class RunnerService:
         project = self._projects.get_by_name(project_name)
         if project is None:
             raise NotFound("project_not_found", f"project {project_name} not found")
-        result = self._shipping.poll(project, frozenset(self._runs.active_tickets(project.id)))
+        failed: PollFailed | None = None
+        try:
+            result = self._shipping.poll(project, frozenset(self._runs.active_tickets(project.id)))
+        except PollFailed as e:  # the rest still runs: one MR's host error must not hold the others
+            failed, result = e, e.result
         for ticket in result.commented:  # a reviewer spoke: the fix pass runs instead of the escalation
             self._incidents.close_for_ticket(project.id, ticket, "new MR comments sent to Build")
         self._reviews.poll(project)
         states, _ = self._board.read(Path(project.workspace), project.name)
         done = {s.id for s in states if s.status == "done"}
         self._shipping.release_auto_merge(project, {s.id for s in states if set(s.depends_on) <= done})
+        if failed is not None:
+            raise failed
         return result
 
     def sync_issues(self, project_name: str) -> IssueSync:

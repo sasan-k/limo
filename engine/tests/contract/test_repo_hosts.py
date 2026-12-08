@@ -815,3 +815,32 @@ def test_gitlab_linked_work_reads_related_mrs_and_issue_branches(respx_mock):
     work = host.linked_work(project_for("gitlab"), 7)
 
     assert work == [LinkedWork("7-tax", 3, "w3"), LinkedWork("7-docs")]
+
+
+@pytest.mark.parametrize("state", ["clean", "blocked"])
+def test_github_merges_a_clean_pr_that_refuses_auto_merge(respx_mock, state):
+    """GitHub will not set auto-merge on a PR that can merge now ("clean status"): it is merged instead;
+    any other refusal is still an error."""
+    pull = fx("github", "pull") | {"mergeable_state": state}
+    respx_mock.get(f"{GH_REPO}/pulls/7").mock(return_value=httpx.Response(200, json=pull))
+    errors = {"errors": [{"message": "Pull request is in clean status"}]}
+    respx_mock.post(f"{GH}/graphql").mock(return_value=httpx.Response(200, json=errors))
+    merge = respx_mock.put(f"{GH_REPO}/pulls/7/merge").mock(
+        return_value=httpx.Response(200, json={"merged": True})
+    )
+    host = make_host("github")
+    if state == "clean":
+        assert host.enable_auto_merge(project_for("github"), 7) == "merged"
+        assert body_of(merge)["merge_method"] == "merge"
+    else:
+        with pytest.raises(HostError, match="clean status"):
+            host.enable_auto_merge(project_for("github"), 7)
+        assert not merge.called
+
+
+def test_gitlab_reports_an_mr_merged_at_once(respx_mock):
+    """GitLab merges at once an MR whose pipeline already passed: that is reported, not 'on'."""
+    respx_mock.put(f"{GL_PROJECT}/merge_requests/7/merge").mock(
+        return_value=httpx.Response(200, json={"state": "merged"})
+    )
+    assert make_host("gitlab").enable_auto_merge(project_for("gitlab"), 7) == "merged"

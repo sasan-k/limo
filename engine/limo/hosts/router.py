@@ -40,8 +40,8 @@ class RoutedHost:
     def find_merge_request(self, project: HostProject, branch: str) -> MergeRequestRef | None:
         return self._pick(project).find_merge_request(project, branch)
 
-    def enable_auto_merge(self, project: HostProject, number: int) -> None:
-        self._pick(project).enable_auto_merge(project, number)
+    def enable_auto_merge(self, project: HostProject, number: int) -> str:
+        return self._pick(project).enable_auto_merge(project, number)
 
     def merge_request_status(self, project: HostProject, number: int) -> MrStatus:
         return self._pick(project).merge_request_status(project, number)

@@ -94,6 +94,14 @@ def _ask(asked: list[str], ticket: str) -> str:
     )
 
 
+class PollFailed(ExternalError):
+    """A host call failed for one MR or more; `result` holds what the others' checks found."""
+
+    def __init__(self, result: PollResult) -> None:
+        super().__init__("host_error", "repo host call failed")
+        self.result = result
+
+
 @dataclass(frozen=True)
 class ShipStores:
     mrs: MergeRequestRepo
@@ -347,11 +355,13 @@ class ShippingService:
         if waiting:
             self._mrs.set_auto_merge_pending(mr.id, True)
             self._mrs.set_auto_merge(mr.id, "waiting")
+            self._mrs.log(mr.id, WAITING)
         elif self._auto_merge_on(project, mr.ticket):
             host_project, _ = self._host_project(project, mr.ticket)
             self._auto_merge(host_project, mr)
         else:
             self._mrs.set_auto_merge(mr.id, "off")
+            self._mrs.log(mr.id, OFF)
 
     def _auto_merge_on(self, project: Project, ticket: str) -> bool:
         """The ticket's repo opens its MRs with auto-merge on (Settings)."""
@@ -362,22 +372,29 @@ class ShippingService:
         """Ask the host to turn auto-merge on; a refusal is kept with the host's reason (shown on the ticket)
         and retried on the next check (e.g. GitLab before the MR's pipeline exists)."""
         try:
-            self._host.enable_auto_merge(host_project, mr.number)
+            done = self._host.enable_auto_merge(host_project, mr.number)
         except HostError as e:
             log.warning("auto-merge not enabled for %s MR %s: %s", mr.ticket, mr.number, e)
             self._mrs.set_auto_merge(mr.id, "refused", str(e)[:300])
+            self._mrs.log(mr.id, f"The host refused auto-merge; tried again on each check: {str(e)[:300]}")
             return
         self._mrs.set_auto_merge(mr.id, "on")
+        if done == "merged":
+            self._mrs.log(mr.id, "Ready to merge already, so the host would not set auto-merge: merged it")
+        else:
+            self._mrs.log(mr.id, "Auto-merge turned on")
 
     def release_auto_merge(self, project: Project, unblocked: set[str]) -> None:
         """Turn auto-merge on for MRs/PRs that waited on depends_on tickets which are now all done."""
         for mr in self._mrs.open_for(project.id):
             if mr.auto_merge_pending and mr.ticket in unblocked:
+                self._mrs.log(mr.id, "The tickets it depends on are done")
                 if self._auto_merge_on(project, mr.ticket):
                     host_project, _ = self._host_project(project, mr.ticket)
                     self._auto_merge(host_project, mr)
                 else:
                     self._mrs.set_auto_merge(mr.id, "off")
+                    self._mrs.log(mr.id, OFF)
                 self._mrs.set_auto_merge_pending(mr.id, False)
 
     def poll(self, project: Project, busy: frozenset[str] = frozenset()) -> PollResult:
@@ -389,21 +406,20 @@ class ShippingService:
         states, _ = self._board.read(Path(project.workspace), project.name)
         statuses = {s.id: s.status for s in states}
         result = PollResult(merged=[], changes_requested=[], commented=[], waiting=[])
+        failed: list[HostError] = []
         for mr in self._mrs.open_for(project.id):
             host_project, _ = self._host_project(project, mr.ticket)
-            try:
-                status = self._host.merge_request_status(host_project, mr.number)
-            except HostError as e:
-                raise ExternalError("host_error", "repo host call failed") from e
+            status = self._status(host_project, mr, failed)
+            if status is None:
+                continue
             if status.state != "merged" and mr.ticket in busy:
+                self._mrs.log(mr.id, "Not checked: a run of this ticket is under way")
                 result.waiting.append(mr.ticket)  # its comments wait for the next check
                 continue
             if status.state != "merged" and statuses.get(mr.ticket) in FINISHED:
                 continue
-            if status.state == "open" and not mr.ruled:
-                self._apply_rules(project, mr)
             if status.state == "open":
-                self._note_host_state(project, host_project, mr, status)
+                self._note_open(project, host_project, mr, status)
             outcome = self._check(project, mr, status, statuses.get(mr.ticket))
             if outcome == "merged":
                 result.merged.append(mr.ticket)
@@ -411,7 +427,25 @@ class ShippingService:
                 result.changes_requested.append(mr.ticket)
             if outcome == "commented":
                 result.commented.append(mr.ticket)
+        if failed:
+            raise PollFailed(result) from failed[0]
         return result
+
+    def _note_open(self, project: Project, host_project: HostProject, mr: MrRecord, status: MrStatus) -> None:
+        """An open MR: the repo's rules once, then what the host says (approved, auto-merge)."""
+        if not mr.ruled:
+            self._apply_rules(project, mr)
+        self._note_host_state(project, host_project, mr, status)
+
+    def _status(self, host_project: HostProject, mr: MrRecord, failed: list[HostError]) -> MrStatus | None:
+        """The MR's state on the host; None when the call failed: logged on the ticket and kept in `failed`,
+        so the other MRs are still checked."""
+        try:
+            return self._host.merge_request_status(host_project, mr.number)
+        except HostError as e:
+            self._mrs.log(mr.id, f"Check failed, tried again on the next one: {str(e)[:300]}")
+            failed.append(e)
+            return None
 
     def _note_host_state(
         self, project: Project, host_project: HostProject, mr: MrRecord, status: MrStatus
@@ -422,10 +456,13 @@ class ShippingService:
             self._mrs.set_approved(mr.id, status.approved)
         if status.auto_merge:
             state = ("on", "")
+            self._mrs.log(mr.id, _merge_wait(status))
         elif mr.auto_merge_pending:
             state = ("waiting", "")
+            self._mrs.log(mr.id, WAITING)
         elif not self._auto_merge_on(project, mr.ticket):
             state = ("off", "")
+            self._mrs.log(mr.id, OFF)
         else:
             self._auto_merge(host_project, mr)
             return
@@ -439,6 +476,7 @@ class ShippingService:
         ref = TicketRef(workspace, project.name, mr.ticket)
         if status.state == "merged":
             self._mrs.set_state(mr.id, "merged")
+            self._mrs.log(mr.id, "Merged")
             self._board.set_status(ref, "done", f"MR !{mr.number} merged")
             return "merged"
         fresh = new_since(status.change_requests, mr.last_review_id)
@@ -506,3 +544,16 @@ class ShippingService:
             " in progress (conflict markers in those files): resolve each conflict keeping both sides'"
             " intent, then run the tests."
         )
+
+
+WAITING = "Auto-merge waits until the tickets this one depends on are done"
+OFF = "Auto-merge is off for this repo (Settings › repo › Auto-merge): a person merges it"
+
+
+def _merge_wait(status: MrStatus) -> str:
+    """Auto-merge is on but the host has not merged yet: what it may still wait for."""
+    ci = {"none": "no pipeline", "running": "pipeline running", "success": "pipeline passed"}.get(
+        status.ci, "pipeline failed"
+    )
+    review = "approved" if status.approved else "not approved yet"
+    return f"Auto-merge is on; the host merges once its rules pass ({ci}, {review})"

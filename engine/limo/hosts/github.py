@@ -61,15 +61,23 @@ class GitHubHost(HttpHost):
         pulls = self._request("GET", f"/repos/{self._repo(project)}/pulls?head={head}&state=all")
         return MergeRequestRef(number=pulls[0]["number"], url=pulls[0]["html_url"]) if pulls else None
 
-    def enable_auto_merge(self, project: HostProject, number: int) -> None:
+    def enable_auto_merge(self, project: HostProject, number: int) -> str:
         pull = self._request("GET", f"/repos/{self._repo(project)}/pulls/{number}")
         query = (
             "mutation($id: ID!) { enablePullRequestAutoMerge("
             "input: {pullRequestId: $id, mergeMethod: MERGE}) { clientMutationId } }"
         )
         result = self._request("POST", "/graphql", {"query": query, "variables": {"id": pull["node_id"]}})
-        if result.get("errors"):  # e.g. auto-merge not allowed in the repo's settings, or the PR is clean
-            raise HostError(f"github POST /graphql failed{host_reason(json.dumps(result['errors'][0]))}")
+        if not result.get("errors"):
+            return "on"
+        if pull.get("mergeable_state") == "clean":
+            # GitHub refuses auto-merge on a PR that can merge now ("clean status": checks green, reviews
+            # met, or a branch with no protection rules): merging it is what auto-merge would do
+            merge = f"/repos/{self._repo(project)}/pulls/{number}/merge"
+            self._request("PUT", merge, {"merge_method": "merge"})
+            return "merged"
+        # e.g. auto-merge not allowed in the repo's settings
+        raise HostError(f"github POST /graphql failed{host_reason(json.dumps(result['errors'][0]))}")
 
     def merge_request_status(self, project: HostProject, number: int) -> MrStatus:
         base = f"/repos/{self._repo(project)}/pulls/{number}"

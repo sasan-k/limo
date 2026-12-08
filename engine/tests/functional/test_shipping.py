@@ -334,3 +334,42 @@ def test_the_card_shows_an_approved_mr(client, llm, settings, host, tmp_path):
     host.approve(1)
     client.post(P)
     assert _card_mr(client)["approved"] is True
+
+
+def _merge_log(client: TestClient) -> list[dict]:
+    return client.get("/api/projects/shop/board/TKT-1").json()["merge_log"]
+
+
+def test_the_ticket_logs_each_auto_merge_attempt(client, llm, settings, host, tmp_path):
+    """The ticket details keep a merge log: a refusal with the host's reason (one line however often it is
+    retried, with its count), then auto-merge on and what the host still waits for, then the merge."""
+    add_cart_project(client, tmp_path)
+    _ship(client, llm, settings)
+    assert [e["text"] for e in _merge_log(client)] == [
+        "Auto-merge is off for this repo (Settings › repo › Auto-merge): a person merges it"
+    ]
+    set_auto_merge(client)
+    host.fail_next.add("enable_auto_merge")
+    client.post(P)
+    host.fail_next.add("enable_auto_merge")
+    client.post(P)
+    refused = _merge_log(client)[0]
+    assert refused["text"].startswith("The host refused auto-merge") and "fake failure" in refused["text"]
+    assert (refused["tries"], refused["number"]) == (2, 1)
+    client.post(P)
+    client.post(P)
+    texts = [e["text"] for e in _merge_log(client)]
+    assert texts[1] == "Auto-merge turned on"
+    assert texts[0].startswith("Auto-merge is on; the host merges once its rules pass (")
+    host.merge(1)
+    client.post(P)
+    assert _merge_log(client)[0]["text"] == "Merged"
+
+
+def test_one_mrs_failed_check_is_logged_and_the_rest_still_run(client, llm, settings, host, tmp_path):
+    """A host error on an MR's check is logged on its ticket; the check answers 502 as before."""
+    add_cart_project(client, tmp_path)
+    _ship(client, llm, settings)
+    host.fail_next.add("merge_request_status")
+    assert client.post(P).status_code == 502
+    assert _merge_log(client)[0]["text"] == "Check failed, tried again on the next one: fake failure"
