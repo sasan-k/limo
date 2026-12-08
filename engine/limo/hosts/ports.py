@@ -144,6 +144,14 @@ class RepoHost(Protocol):
         """The issue's title, body, state, labels and human comments; HostError when it is not an issue."""
         ...
 
+    def add_sub_issue(self, project: HostProject, parent: int, child: int) -> None:
+        """Put issue `child` under issue `parent` (GitHub: a sub-issue; GitLab: a linked issue)."""
+        ...
+
+    def close_issue(self, project: HostProject, number: int) -> None:
+        """Close the issue as completed."""
+        ...
+
     def issue_comments(self, project: HostProject, number: int) -> list[IssueComment]: ...
 
 

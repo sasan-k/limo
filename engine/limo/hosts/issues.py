@@ -1,5 +1,6 @@
 import hashlib
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 from pydantic import BaseModel
@@ -100,6 +101,8 @@ class IssueService:
                     changed = True
                 result.updated += int(changed)
             result.updated += self._drop_gone(project, hp, rows, {s.id for s in states})
+            result.updated += self._link_parents(project, hp, metas)
+            result.updated += self._close_parents(project, hp, metas, states)
         except HostError as e:
             raise ExternalError("host_error", "repo host call failed") from e
         return result
@@ -116,6 +119,63 @@ class IssueService:
             return None
         siblings = [m.id for m in metas.values() if m.requirement == meta.requirement]
         return source if siblings == [meta.id] else None
+
+    def _sources(self, workspace: Path, metas: dict[str, TicketMeta]) -> dict[str, IssueSource]:
+        """Each requirement that has tickets and was imported from an issue, with that issue."""
+        found = {
+            m.requirement: requirement_source(workspace, m.requirement)
+            for m in metas.values()
+            if m.requirement
+        }
+        return {rq: source for rq, source in found.items() if source is not None}
+
+    def _parents(
+        self, project: Project, metas: dict[str, TicketMeta]
+    ) -> tuple[dict[str, IssueRow], dict[str, IssueSource]]:
+        """The ticket issues, and the imported issues that are parents: no ticket adopted them."""
+        rows = self._repo.for_project(project.id)
+        adopted = {row.number for row in rows.values() if row.comment_id}
+        sources = self._sources(Path(project.workspace), metas)
+        return rows, {rq: s for rq, s in sources.items() if s.number not in adopted}
+
+    def _link_parents(self, project: Project, hp: HostProject, metas: dict[str, TicketMeta]) -> int:
+        """Several tickets came from one imported issue: each ticket's issue goes under it (a sub-issue)."""
+        rows, parents = self._parents(project, metas)
+        linked = 0
+        for ticket, row in rows.items():
+            meta = metas.get(ticket)
+            source = parents.get(meta.requirement) if meta else None
+            if source is None or row.parent or row.number == source.number:
+                continue
+            self._host.add_sub_issue(hp, source.number, row.number)
+            self._repo.set_parent(project.id, ticket, source.number)
+            linked += 1
+        return linked
+
+    def _close_parents(
+        self, project: Project, hp: HostProject, metas: dict[str, TicketMeta], states: list[TicketState]
+    ) -> int:
+        """An imported issue whose tickets are all finished, at least one done, is closed with a list of
+        them (once). An adopted issue is closed by its ticket's MR instead."""
+        rows, parents = self._parents(project, metas)
+        closed = self._repo.closed_sources(project.id)
+        status = {s.id: s.status for s in states}
+        count = 0
+        for requirement, source in parents.items():
+            mine = [m for m in metas.values() if m.requirement == requirement]
+            finished = all(status.get(m.id) in FINISHED for m in mine)
+            if source.number in closed or not finished or not any(status.get(m.id) == "done" for m in mine):
+                continue
+            lines = [f"{LIMO_MARK}\nEvery ticket of this issue is finished:", ""]
+            for m in mine:
+                row = rows.get(m.id)
+                ref = f"#{row.number} " if row else ""
+                lines.append(f"- {ref}{m.id}: {m.title} — {status.get(m.id)}")
+            self._host.comment_issue(hp, source.number, "\n".join(lines))
+            self._host.close_issue(hp, source.number)
+            self._repo.mark_closed(project.id, source.number, datetime.now(UTC).isoformat())
+            count += 1
+        return count
 
     def _drop_gone(self, project: Project, hp: HostProject, rows: dict[str, IssueRow], ids: set[str]) -> int:
         """Issues of tickets no map lists any more (Revise tickets dropped them) are marked abandoned."""

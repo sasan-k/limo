@@ -176,6 +176,15 @@ class GitHubHost(HttpHost):
     def edit_issue_comment(self, project: HostProject, number: int, comment_id: str, body: str) -> None:
         self._request("PATCH", f"/repos/{self._repo(project)}/issues/comments/{comment_id}", {"body": body})
 
+    def add_sub_issue(self, project: HostProject, parent: int, child: int) -> None:
+        repo = self._repo(project)
+        child_id = self._request("GET", f"/repos/{repo}/issues/{child}")["id"]  # the API wants its id
+        self._request("POST", f"/repos/{repo}/issues/{parent}/sub_issues", {"sub_issue_id": child_id})
+
+    def close_issue(self, project: HostProject, number: int) -> None:
+        path = f"/repos/{self._repo(project)}/issues/{number}"
+        self._request("PATCH", path, {"state": "closed", "state_reason": "completed"})
+
     def get_issue(self, project: HostProject, number: int) -> HostIssue:
         base = f"/repos/{self._repo(project)}/issues/{number}"
         data = self._request("GET", base)

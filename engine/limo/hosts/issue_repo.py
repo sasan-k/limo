@@ -11,7 +11,8 @@ class IssueRow:
     url: str
     status: str
     body_hash: str = ""
-    comment_id: str = ""  # set when the ticket adopted an imported issue: the comment that carries its status
+    comment_id: str = ""  # adopted an imported issue: the comment that carries its status
+    parent: int = 0  # the imported issue this one is linked under (a sub-issue of it); 0 when none
 
 
 class IssueRepo:
@@ -22,7 +23,8 @@ class IssueRepo:
         conn = connect(self._db_path)
         try:
             rows = conn.execute(
-                "SELECT ticket, number, url, status, body_hash, comment_id FROM issues WHERE project_id = ?",
+                "SELECT ticket, number, url, status, body_hash, comment_id, parent FROM issues"
+                " WHERE project_id = ?",
                 (project_id,),
             ).fetchall()
         finally:
@@ -36,6 +38,39 @@ class IssueRepo:
                 "INSERT INTO issues (project_id, ticket, number, url, status, body_hash, comment_id)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (project_id, row.ticket, row.number, row.url, row.status, row.body_hash, row.comment_id),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def set_parent(self, project_id: str, ticket: str, parent: int) -> None:
+        conn = connect(self._db_path)
+        try:
+            conn.execute(
+                "UPDATE issues SET parent = ? WHERE project_id = ? AND ticket = ?",
+                (parent, project_id, ticket),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def closed_sources(self, project_id: str) -> set[int]:
+        """The imported issues the engine already closed."""
+        conn = connect(self._db_path)
+        try:
+            rows = conn.execute(
+                "SELECT number FROM closed_source_issues WHERE project_id = ?", (project_id,)
+            ).fetchall()
+        finally:
+            conn.close()
+        return {int(row["number"]) for row in rows}
+
+    def mark_closed(self, project_id: str, number: int, at: str) -> None:
+        conn = connect(self._db_path)
+        try:
+            conn.execute(
+                "INSERT OR IGNORE INTO closed_source_issues (project_id, number, closed_at) VALUES (?, ?, ?)",
+                (project_id, number, at),
             )
             conn.commit()
         finally:

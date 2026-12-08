@@ -25,9 +25,9 @@ class FakeIssue:
     comments: list[IssueComment] = field(default_factory=list)
     body: str = ""
     state: str = "open"
-    authors: dict[str, str] = field(
-        default_factory=dict
-    )  # comment id -> who wrote it (else the signed-in user)
+    # comment id -> who wrote it (else the signed-in user)
+    authors: dict[str, str] = field(default_factory=dict)
+    children: list[int] = field(default_factory=list)  # its sub-issues
 
 
 @dataclass
@@ -207,6 +207,16 @@ class FakeHost:
                 if not c.body.startswith(OWN_MARKS)
             ),
         )
+
+    def add_sub_issue(self, project: HostProject, parent: int, child: int) -> None:
+        self._check("add_sub_issue")
+        self.issues[parent].children.append(child)
+        self.calls.append(("add_sub_issue", f"{parent}<{child}"))
+
+    def close_issue(self, project: HostProject, number: int) -> None:
+        self._check("close_issue")
+        self.issues[number].state = "closed"
+        self.calls.append(("close_issue", number))
 
     def add_issue(self, title: str, body: str = "", labels: list[str] | None = None) -> int:
         """A human opens an issue on the host (test control)."""

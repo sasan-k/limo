@@ -169,16 +169,73 @@ def test_an_adopted_issue_gets_its_comment_edited_not_its_body(
     assert not any(call[0] == "set_issue_body" for call in host.calls)
 
 
-def test_two_tickets_open_their_own_issues(
-    client: TestClient, host: FakeHost, settings: Settings, tmp_path: Any
-) -> None:
+def _two_tickets(client: TestClient, host: FakeHost, settings: Settings, tmp_path: Any) -> int:
     _cart_done(client, settings, tmp_path)
     number = host.add_issue("Posts", "Posts can be listed and deleted.")
     client.post(IMPORT, json={"issue": str(number)})
     _ticket(settings, TWO_TICKETS)
+    _step(client)
+    return number
+
+
+def test_several_tickets_open_their_own_issues_under_the_imported_one(
+    client: TestClient, host: FakeHost, settings: Settings, tmp_path: Any
+) -> None:
+    number = _two_tickets(client, host, settings, tmp_path)
+
+    mine = {i.title: n for n, i in host.issues.items() if n != number}
+    assert sorted(mine) == ["TKT-4: Posts can be listed", "TKT-5: Posts can be deleted"]
+    assert sorted(host.issues[number].children) == sorted(mine.values())
+    assert host.issues[number].comments == []  # a parent gets no status comment
+    _step(client)
+    assert sum(1 for c in host.calls if c[0] == "add_sub_issue") == 2  # linked once
+
+
+def test_the_imported_issue_closes_once_every_ticket_is_finished(
+    client: TestClient, host: FakeHost, settings: Settings, tmp_path: Any
+) -> None:
+    number = _two_tickets(client, host, settings, tmp_path)
+    set_status(settings, "shop", "TKT-4", "done")
+    _step(client)
+    assert host.issues[number].state == "open"  # TKT-5 is still to do
+
+    set_status(settings, "shop", "TKT-5", "abandoned")
+    _step(client)
+    _step(client)
+
+    parent = host.issues[number]
+    assert parent.state == "closed"
+    assert host.calls.count(("close_issue", number)) == 1
+    [summary] = parent.comments
+    assert summary.body.startswith("<!-- agent -->\nEvery ticket of this issue is finished:")
+    assert "TKT-4: Posts can be listed — done" in summary.body
+    assert "TKT-5: Posts can be deleted — abandoned" in summary.body
+
+
+def test_an_imported_issue_whose_tickets_were_all_abandoned_stays_open(
+    client: TestClient, host: FakeHost, settings: Settings, tmp_path: Any
+) -> None:
+    number = _two_tickets(client, host, settings, tmp_path)
+    set_status(settings, "shop", "TKT-4", "abandoned")
+    set_status(settings, "shop", "TKT-5", "abandoned")
 
     _step(client)
 
-    titles = sorted(i.title for n, i in host.issues.items() if n != number)
-    assert titles == ["TKT-4: Posts can be listed", "TKT-5: Posts can be deleted"]
-    assert host.issues[number].comments == []
+    assert host.issues[number].state == "open"
+    assert not any(c[0] == "close_issue" for c in host.calls)
+
+
+def test_an_adopted_issue_is_left_to_its_mr_to_close(
+    client: TestClient, host: FakeHost, settings: Settings, tmp_path: Any
+) -> None:
+    _cart_done(client, settings, tmp_path)
+    number = host.add_issue("List posts")
+    client.post(IMPORT, json={"issue": str(number)})
+    _ticket(settings)
+    _step(client)
+    set_status(settings, "shop", "TKT-4", "done")
+
+    _step(client)
+
+    assert host.issues[number].state == "open"  # merging the MR (Closes #N) closes it on the host
+    assert host.issues[number].labels == ["agent:done"]

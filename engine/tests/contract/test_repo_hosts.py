@@ -669,3 +669,40 @@ def test_issue_comment_returns_its_id_and_can_be_edited(respx_mock, host_kind):
 
     assert cid == "55"
     assert body_of(edit) == {"body": "second"}
+
+
+def test_github_add_sub_issue_posts_the_childs_id(respx_mock):
+    host = make_host("github")
+    respx_mock.get(f"{GH_REPO}/issues/9").mock(
+        return_value=httpx.Response(200, json={"id": 9009, "number": 9})
+    )
+    post = respx_mock.post(f"{GH_REPO}/issues/4/sub_issues").mock(return_value=httpx.Response(201, json={}))
+
+    host.add_sub_issue(project_for("github"), 4, 9)
+
+    assert body_of(post) == {"sub_issue_id": 9009}
+
+
+def test_gitlab_add_sub_issue_links_the_issues(respx_mock):
+    host = make_host("gitlab")
+    respx_mock.get(GL_PROJECT).mock(return_value=httpx.Response(200, json={"id": 77}))
+    post = respx_mock.post(f"{GL_PROJECT}/issues/4/links").mock(return_value=httpx.Response(201, json={}))
+
+    host.add_sub_issue(project_for("gitlab"), 4, 9)
+
+    assert body_of(post) == {"target_project_id": 77, "target_issue_iid": 9}
+
+
+@pytest.mark.parametrize("host_kind", HOSTS)
+def test_close_issue(respx_mock, host_kind):
+    host = make_host(host_kind)
+    if host_kind == "github":
+        route = respx_mock.patch(f"{GH_REPO}/issues/4").mock(return_value=httpx.Response(200, json={}))
+        expected = {"state": "closed", "state_reason": "completed"}
+    else:
+        route = respx_mock.put(f"{GL_PROJECT}/issues/4").mock(return_value=httpx.Response(200, json={}))
+        expected = {"state_event": "close"}
+
+    host.close_issue(project_for(host_kind), 4)
+
+    assert body_of(route) == expected

@@ -202,6 +202,14 @@ class GitLabHost(HttpHost):
         path = f"{self._project(project)}/issues/{number}/notes/{comment_id}"
         self._request("PUT", path, {"body": body})
 
+    def add_sub_issue(self, project: HostProject, parent: int, child: int) -> None:
+        project_id = self._request("GET", self._project(project))["id"]
+        path = f"{self._project(project)}/issues/{parent}/links"
+        self._request("POST", path, {"target_project_id": project_id, "target_issue_iid": child})
+
+    def close_issue(self, project: HostProject, number: int) -> None:
+        self._request("PUT", f"{self._project(project)}/issues/{number}", {"state_event": "close"})
+
     def get_issue(self, project: HostProject, number: int) -> HostIssue:
         base = f"{self._project(project)}/issues/{number}"
         data = self._request("GET", base)

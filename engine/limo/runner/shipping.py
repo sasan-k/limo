@@ -247,7 +247,9 @@ class ShippingService:
             same = parse_repo(repo.git_url) == home
         except HostError:
             home, same = "", repo.git_url == project.git_url
-        return f"Closes #{row.number}" if same or not home else f"Closes {home}#{row.number}"
+        prefix = "#" if same or not home else f"{home}#"
+        closes = f"Closes {prefix}{row.number}"
+        return f"{closes}\nPart of {prefix}{row.parent}" if row.parent else closes
 
     def _title(self, project: Project, ticket: str) -> str:
         """The MR/PR title and commit subject: `type(scope): title`, type and scope from the plan."""

@@ -321,3 +321,25 @@ def test_an_mr_opened_before_the_rules_gets_them_on_its_next_check_once(
     mr.assignee = "ann"  # handed over on the host
     client.post(POLL)
     assert mr.assignee == "ann"  # applied once only
+
+
+@NO_VERIFY
+def test_a_ticket_under_an_imported_issue_says_part_of_it(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    parent = host.add_issue("Cart", "The cart needs work.")
+    source = (
+        f"---\nid: RQ-1\nsource: https://host.example/issues/{parent}\nsource_issue: {parent}\n---\n# Cart\n"
+    )
+    add_cart_project(client, tmp_path, extra={"work/requirements/RQ-1/request.md": source})
+    set_status(settings, "shop", "TKT-1", "planned")
+    llm.script = [
+        tool_use("write_file", {"path": "src/cart.py", "content": "def total() -> int:\n    return 1\n"}),
+        *_built(),
+    ]
+    wait_run(client, client.post(STEP).json()["run"]["id"])
+    assert client.post(STEP).json()["reason"] == "shipped"
+
+    issue = next(n for n, i in host.issues.items() if i.title.startswith("TKT-1:"))
+    assert issue in host.issues[parent].children
+    assert f"\n\nCloses #{issue}\nPart of #{parent}\n\n## Problem\n" in host.mrs[1].description

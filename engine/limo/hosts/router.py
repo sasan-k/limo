@@ -81,5 +81,11 @@ class RoutedHost:
     def get_issue(self, project: HostProject, number: int) -> HostIssue:
         return self._pick(project).get_issue(project, number)
 
+    def add_sub_issue(self, project: HostProject, parent: int, child: int) -> None:
+        self._pick(project).add_sub_issue(project, parent, child)
+
+    def close_issue(self, project: HostProject, number: int) -> None:
+        self._pick(project).close_issue(project, number)
+
     def issue_comments(self, project: HostProject, number: int) -> list[IssueComment]:
         return self._pick(project).issue_comments(project, number)
