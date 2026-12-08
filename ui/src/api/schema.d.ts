@@ -979,6 +979,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{name}/requirements/{rq}/revise": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revise Tickets */
+        post: operations["revise_tickets_api_projects__name__requirements__rq__revise_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{name}/requirements/{rq}/push": {
         parameters: {
             query?: never;
@@ -2267,6 +2284,11 @@ export interface components {
             /** Runs */
             runs: components["schemas"]["SpecRun"][];
             guide?: components["schemas"]["Run"] | null;
+            /**
+             * Revisable
+             * @default false
+             */
+            revisable: boolean;
         };
         /** RequirementFile */
         RequirementFile: {
@@ -2588,6 +2610,8 @@ export interface components {
          */
         TicketDetail: {
             ticket: components["schemas"]["BoardTicket"];
+            /** Brief */
+            brief?: string | null;
             /**
              * Spec
              * @default
@@ -2614,6 +2638,14 @@ export interface components {
              * @default []
              */
             waiting_on: string[];
+        };
+        /**
+         * TicketFeedback
+         * @description What to change in a requirement's tickets: spec runs again with it and may rewrite them.
+         */
+        TicketFeedback: {
+            /** Text */
+            text: string;
         };
         /**
          * TicketIssue
@@ -4952,6 +4984,42 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Run"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revise_tickets_api_projects__name__requirements__rq__revise_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                rq: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TicketFeedback"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             202: {

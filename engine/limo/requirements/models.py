@@ -40,6 +40,15 @@ class RequirementDetail(Requirement):
     files: list[RequirementFile]
     runs: list[SpecRun]
     guide: Run | None = None  # the latest guide run (writes check.md once every ticket is done)
+    revisable: bool = False  # ticketed and none of its tickets queued or past todo: Revise tickets works
+
+
+class TicketFeedback(BaseModel):
+    """What to change in a requirement's tickets: spec runs again with it and may rewrite them."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=1, max_length=20_000)
 
 
 class GuideTick(BaseModel):

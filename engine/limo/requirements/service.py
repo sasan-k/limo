@@ -31,6 +31,8 @@ from limo.requirements.paths import requirements_dir, rq_dir
 from limo.requirements.publish import RequirementPublisher
 from limo.requirements.questions import answer, open_questions
 from limo.requirements.repo import RequirementRepo, RequirementRow
+from limo.requirements.revise import add_feedback, keep_tickets, prune_briefs
+from limo.runner.repo import QueueRepo
 from limo.runner.tickets import TicketBoard
 
 RQ_ID = re.compile(r"^RQ-\d+$")
@@ -62,6 +64,7 @@ class RequirementLinks:
     events: EventBus
     publisher: RequirementPublisher  # pushes the document's files to its review branch
     reviews: ArtifactReviews  # that branch's MR
+    queue: QueueRepo  # tickets queued to plan: a requirement with one is past revising
 
 
 class RequirementService:
@@ -80,6 +83,7 @@ class RequirementService:
         self._events = links.events
         self._publisher = links.publisher
         self._reviews = links.reviews
+        self._queue = links.queue
         self._lock = threading.RLock()
 
     # ---------- intake ----------
@@ -151,6 +155,7 @@ class RequirementService:
             files=files,
             runs=runs,
             guide=guide and self._runs.get(guide.id),
+            revisable=self._not_revisable(project, row) is None,
         )
 
     # ---------- the production check guide ----------
@@ -225,6 +230,40 @@ class RequirementService:
         run = self._runs.start(project.name, RunIn(agent="spec", requirement=requirement))
         self._changed(project, requirement)
         return run
+
+    # ---------- Revise tickets ----------
+    def revise(self, project_name: str, requirement: str, text: str) -> Run:
+        """Feedback on a ticketed requirement whose tickets nobody started: spec runs again with it and
+        may rewrite, add or drop tickets (the first ones are not kept)."""
+        project = self._project(project_name)
+        if not text.strip():
+            raise Unprocessable("validation_error", "feedback must not be blank")
+        with self._lock:
+            self.settle(project)
+            row = self._row(project, requirement)
+            reason = self._not_revisable(project, row)
+            if reason is not None:
+                raise Conflict("requirement_not_revisable", reason)
+            folder = rq_dir(Path(project.workspace), requirement)
+            n = add_feedback(folder, text)
+            keep_tickets(folder, n)
+            self._publisher.publish(project, requirement, f"feedback {n}")
+            return self._start_spec(project, requirement)
+
+    def _not_revisable(self, project: Project, row: RequirementRow) -> str | None:
+        """Why its tickets can no longer be revised, or None: ticketed, every ticket todo and none queued."""
+        if row.status != "ticketed":
+            return f"{row.id} is {row.status}; only a ticketed requirement is revised"
+        tickets = json.loads(self._board.board_json(Path(project.workspace), project.name))
+        queued = self._queue.list(project.id)
+        for ticket in tickets:
+            if ticket.get("requirement") != row.id:
+                continue
+            if ticket.get("status") != "todo":
+                return f"{ticket['id']} is {ticket.get('status')}: work on the tickets has started"
+            if ticket["id"] in queued:
+                return f"{ticket['id']} is queued to plan: work on the tickets has started"
+        return None
 
     # ---------- review of its files ----------
     def push(self, project_name: str, requirement: str) -> Requirement:
@@ -333,6 +372,8 @@ class RequirementService:
         elif (failure := self._board.map_check(workspace, project.name)) is not None:
             self._set(project, row.id, "failed", f"map-check: {failure}")
         else:
+            tickets = json.loads(self._board.board_json(workspace, project.name))
+            prune_briefs(folder, {str(t["id"]) for t in tickets if t.get("requirement") == row.id})
             self._set(project, row.id, "ticketed")
 
     def _take_title(self, project: Project, requirement: str, folder: Path) -> None:

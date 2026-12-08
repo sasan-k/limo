@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Path, Response
 
 from limo.agents.models import Run
-from limo.requirements.models import GuideTick, Requirement, RequirementDetail, RequirementIn
+from limo.requirements.models import GuideTick, Requirement, RequirementDetail, RequirementIn, TicketFeedback
 from limo.requirements.service import RequirementService
 
 RQ = r"^RQ-\d+$"
@@ -38,6 +38,10 @@ def requirements_router(service: RequirementService) -> APIRouter:
     @router.post("/{rq}/spec", status_code=202, response_model=Run)
     def create_tickets(name: str, rq: Annotated[str, Path(pattern=RQ)]) -> Run:
         return service.create_tickets(name, rq)
+
+    @router.post("/{rq}/revise", status_code=202, response_model=Run)
+    def revise_tickets(name: str, rq: Annotated[str, Path(pattern=RQ)], body: TicketFeedback) -> Run:
+        return service.revise(name, rq, body.text)
 
     @router.post("/{rq}/push", response_model=Requirement)
     def push_requirement(name: str, rq: Annotated[str, Path(pattern=RQ)]) -> Requirement:

@@ -13,7 +13,7 @@ from limo.projects.models import Project
 from limo.projects.repo import ProjectRepo
 from limo.projects.ticket_repos import planned_repo
 from limo.requirements.paths import plan_rel, requirements_dir
-from limo.requirements.ticket_doc import TicketMeta, rq_blocks, ticket_spec
+from limo.requirements.ticket_doc import TicketMeta, rq_blocks, ticket_brief, ticket_spec
 from limo.runner.repo import QueueRepo, StartedRepo
 from limo.runner.tickets import TicketBoard
 
@@ -101,6 +101,7 @@ class BoardService:
         issues = {t: row.number for t, row in self._issues.for_project(project.id).items()}
         return TicketDetail(
             ticket=ticket,
+            brief=ticket_brief(workspace, meta),
             spec=ticket_spec(workspace, meta, issues),
             scenarios=[ScenarioText(id=sc, text=blocks[sc]) for sc in ticket.scenarios if sc in blocks],
             plan=plan.read_text() if plan.is_file() else None,

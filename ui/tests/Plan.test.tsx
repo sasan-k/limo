@@ -61,6 +61,7 @@ function detail(overrides: Partial<RequirementDetail> = {}): RequirementDetail {
     body: "Show tax on the cart.\n",
     files: [{ path: "map.yaml", content: "requirement: RQ-2\ntickets:\n" }],
     runs: [SPEC_RUN],
+    revisable: false,
     ...overrides,
   };
 }

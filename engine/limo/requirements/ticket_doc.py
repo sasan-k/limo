@@ -154,9 +154,18 @@ def ticket_spec(workspace: Path, ticket: TicketMeta, issues: dict[str, int]) -> 
     return "\n\n".join(parts)
 
 
+def ticket_brief(workspace: Path, ticket: TicketMeta) -> str | None:
+    """Spec's plain-words brief (tickets/TKT-n.md): what changes and what one sees after, with examples."""
+    path = rq_dir(workspace, ticket.requirement) / "tickets" / f"{ticket.id}.md"
+    text = _read(path).strip()
+    return text or None
+
+
 def ticket_body(workspace: Path, ticket: TicketMeta, issues: dict[str, int]) -> str:
-    """The issue description: the spec, then the scenarios' Gherkin and the plan (folded) once planned."""
-    parts = [ticket_spec(workspace, ticket, issues)]
+    """The issue description: the brief, the spec, then the scenarios' Gherkin and the plan (folded)."""
+    brief = ticket_brief(workspace, ticket)
+    parts = [brief] if brief else []
+    parts.append(ticket_spec(workspace, ticket, issues))
     blocks = rq_blocks(workspace, ticket.requirement)
     scenarios = [blocks[sc] for sc in ticket.scenarios if sc in blocks]
     if scenarios:

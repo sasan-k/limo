@@ -47,3 +47,10 @@ test("a ticket started by a human says so instead of the button", async () => {
   expect(await panel.findByText(/Started by you/)).toBeInTheDocument();
   expect(panel.queryByRole("button", { name: "Start build" })).toBeNull();
 });
+
+test("a ticket shows spec's plain-words brief of what it changes", async () => {
+  const brief = "## What changes\nThe cart shows tax.\n\n## After it is done\n- 2 apples at $3 → tax $0.60\n";
+  const { panel } = await openTicket({ ...detail(), brief });
+  const section = within(await panel.findByRole("region", { name: "what this ticket changes" }));
+  expect(section.getByText(/2 apples at \$3/)).toBeInTheDocument();
+});

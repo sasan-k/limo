@@ -11,6 +11,7 @@ import {
   GUIDE_FILE,
   SUMMARY_FILE,
 } from "@/components/RequirementGuide";
+import { FEEDBACK_FILE, RequirementRevise } from "@/components/RequirementRevise";
 import { ReviewBar } from "@/components/ReviewBar";
 import { RichText } from "@/components/RichText";
 import { SpecRunLog } from "@/components/SpecRunLog";
@@ -133,7 +134,9 @@ function RequestBody(props: { detail: RequirementDetail; base: string; onDeleted
 }
 
 function SpecFiles({ detail }: { detail: RequirementDetail }) {
-  const files = detail.files.filter((f) => f.path !== SUMMARY_FILE && f.path !== GUIDE_FILE);
+  const shown = (path: string) =>
+    ![SUMMARY_FILE, GUIDE_FILE, FEEDBACK_FILE].includes(path) && !path.startsWith("history/");
+  const files = detail.files.filter((f) => shown(f.path));
   if (files.length === 0) return null;
   return (
     <section aria-label="spec files" className="flex flex-col gap-2">
@@ -195,6 +198,7 @@ export function RequirementView(props: { project: string; id: string; onDeleted:
       <RequirementSummary detail={d} />
       <RequirementGuide detail={d} base={base} />
       <RequestBody detail={d} base={base} onDeleted={props.onDeleted} />
+      <RequirementRevise detail={d} base={base} />
       <SpecFiles detail={d} />
       <SpecRuns detail={d} />
     </article>

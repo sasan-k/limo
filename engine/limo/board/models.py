@@ -85,6 +85,7 @@ class TicketDetail(BaseModel):
     """One ticket: map entry and state, its scenarios' Gherkin, its plan and its runs (newest first)."""
 
     ticket: BoardTicket
+    brief: str | None = None  # spec's plain words: what changes and what one sees after, with examples
     spec: str = ""  # markdown: requirement document, scope, dependencies, REQs, NFRs, answered questions
     scenarios: list[ScenarioText]
     plan: str | None

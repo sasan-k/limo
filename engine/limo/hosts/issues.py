@@ -42,7 +42,7 @@ class IssueService:
         result = IssueSync(created=0, updated=0)
         rows = self._repo.for_project(project.id)
         live = [s for s in states if s.id in rows or s.status not in FINISHED]
-        if not live:
+        if not live and not rows:
             return result
         workspace = Path(project.workspace)
         metas = self._metas(workspace, project.name)
@@ -75,6 +75,15 @@ class IssueService:
                     self._repo.set_status(project.id, state.id, state.status)
                     changed = True
                 result.updated += int(changed)
+            result.updated += self._drop_gone(project, hp, rows, {s.id for s in states})
         except HostError as e:
             raise ExternalError("host_error", "repo host call failed") from e
         return result
+
+    def _drop_gone(self, project: Project, hp: HostProject, rows: dict[str, IssueRow], ids: set[str]) -> int:
+        """Issues of tickets no map lists any more (Revise tickets dropped them) are marked abandoned."""
+        gone = [(t, row) for t, row in rows.items() if t not in ids and row.status not in FINISHED]
+        for ticket, row in gone:
+            self._host.set_issue_status(hp, row.number, "abandoned")
+            self._repo.set_status(project.id, ticket, "abandoned")
+        return len(gone)

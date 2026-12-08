@@ -1,0 +1,110 @@
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, expect, test, vi } from "vitest";
+
+import type { Requirement, RequirementDetail } from "@/api/types";
+import { feedbackEntries } from "@/components/RequirementRevise";
+
+import { renderApp, serveApi } from "./harness";
+
+const BASE = "/api/projects/shop/requirements";
+const FEEDBACK =
+  "# Feedback on the tickets\n\n## Feedback 1 — 2026-12-07 10:00 UTC\nSplit it: engine first.\n" +
+  "**Reply:** Split TKT-4 into TKT-5 (engine) and TKT-6 (UI).\n\n" +
+  "## Feedback 2 — 2026-12-07 11:00 UTC\nDrop the UI ticket.\n";
+
+function requirement(overrides: Partial<Requirement> = {}): Requirement {
+  return {
+    id: "RQ-2",
+    title: "Tax on the cart",
+    status: "ticketed",
+    error: null,
+    created_at: "2026-11-27T10:00:00+00:00",
+    ...overrides,
+  };
+}
+
+function detail(overrides: Partial<RequirementDetail> = {}): RequirementDetail {
+  return {
+    ...requirement(),
+    body: "Show tax on the cart.\n",
+    files: [
+      { path: "map.yaml", content: "requirement: RQ-2\n" },
+      { path: "history/rev-1/map.yaml", content: "requirement: RQ-2\n" },
+    ],
+    runs: [],
+    guide: null,
+    revisable: true,
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  vi.unstubAllGlobals();
+  window.matchMedia = vi.fn().mockReturnValue({ matches: false });
+});
+
+async function openRequirement(d: RequirementDetail, extra: Record<string, unknown> = {}) {
+  const calls = serveApi({
+    current: {
+      "/api/projects": [{ name: "shop" }],
+      [BASE]: [requirement({ status: d.status })],
+      [`${BASE}/RQ-2`]: d,
+      ...extra,
+    },
+  });
+  renderApp();
+  fireEvent.click(screen.getByRole("button", { name: "Plan" }));
+  fireEvent.click(
+    await within(await screen.findByRole("list", { name: "requirements" })).findByText("Tax on the cart"),
+  );
+  const view = within(await screen.findByRole("article", { name: "requirement RQ-2" }));
+  return { view, calls };
+}
+
+test("feedback.md reads as feedback entries with spec's replies", () => {
+  expect(feedbackEntries(FEEDBACK)).toEqual([
+    {
+      n: 1,
+      at: "2026-12-07 10:00 UTC",
+      text: "Split it: engine first.",
+      reply: "Split TKT-4 into TKT-5 (engine) and TKT-6 (UI).",
+    },
+    { n: 2, at: "2026-12-07 11:00 UTC", text: "Drop the UI ticket.", reply: null },
+  ]);
+});
+
+test("feedback on ticketed tickets sends Revise tickets", async () => {
+  const { view, calls } = await openRequirement(detail(), {
+    [`POST ${BASE}/RQ-2/revise`]: { status: 202, body: {} },
+  });
+  const section = within(view.getByRole("region", { name: "feedback on the tickets" }));
+  const send = section.getByRole("button", { name: "Revise tickets" });
+  expect(send).toBeDisabled();
+  fireEvent.change(section.getByRole("textbox", { name: "feedback on the tickets" }), {
+    target: { value: "Split it" },
+  });
+  fireEvent.click(send);
+  await waitFor(() =>
+    expect(calls.find((c) => c.method === "POST")).toEqual({
+      method: "POST",
+      path: `${BASE}/RQ-2/revise`,
+      body: { text: "Split it" },
+    }),
+  );
+  expect(view.queryByText("history/rev-1/map.yaml")).toBeNull();
+});
+
+test("while spec revises, the thread shows the feedback and that spec is at work", async () => {
+  const files = [{ path: "feedback.md", content: FEEDBACK }];
+  const { view } = await openRequirement(detail({ status: "specifying", revisable: false, files }));
+  const section = within(view.getByRole("region", { name: "feedback on the tickets" }));
+  expect(section.getByText(/Split TKT-4 into TKT-5/)).toBeInTheDocument();
+  expect(section.getByText("Spec is revising the tickets…")).toBeInTheDocument();
+  expect(section.queryByRole("button", { name: "Revise tickets" })).toBeNull();
+  expect(view.queryByText("feedback.md")).toBeNull();
+});
+
+test("tickets someone started can no longer be revised", async () => {
+  const { view } = await openRequirement(detail({ revisable: false }));
+  expect(view.queryByRole("region", { name: "feedback on the tickets" })).toBeNull();
+});

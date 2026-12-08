@@ -7,14 +7,16 @@ argument-hint: RQ-n
 
 ## Input
 - Already in your prompt (never read them again): `work/requirements/RQ-n/request.md`, `context/INDEX.md`,
-  `context/glossary.md`; on a resume also this folder's `questions.md` (with answers) and what you wrote before.
+  `context/glossary.md`; on a resume also this folder's `questions.md` (with answers) and what you wrote before;
+  on a revision also `feedback.md` (see Revise).
 - On demand only: a `context/*.md` that INDEX.md routes to for this request's scope · `fx tickets work` (one line per existing ticket, for `depends_on`) · templates in this skill dir.
 - You may read only `context/` and `work/requirements/RQ-n/`; never code or other requirement documents
   (Plan reads code). Reads are cheap only when targeted: line ranges, no browsing.
 - The request may mix new features, changes and bugs: you decide what each part is.
 
 ## Output — `work/requirements/RQ-n/` (templates: `templates/`)
-`summary.md` · `reqs.md` · `questions.md` · `nfr.md` · `scenarios/*.feature` · `map.yaml` · new terms in `context/glossary.md`.
+`summary.md` · `reqs.md` · `questions.md` · `nfr.md` · `scenarios/*.feature` · `map.yaml` · `tickets/TKT-n.md`
+(one brief per ticket) · new terms in `context/glossary.md`.
 IDs are unique across the project: get the next free ones with `fx next-ids work` once, then count up.
 Never reuse or renumber an ID.
 
@@ -32,7 +34,19 @@ Never reuse or renumber an ID.
 4. **NFRs** → every N REQ → `nfr.md` row, ADR column `pending`. Do not write ADRs: Plan decides them.
 5. **Scenarios** → for each F REQ, scenarios in `scenarios/<capability>.feature`.
 6. **Tickets** → `map.yaml` (`requirement: RQ-n`, then `tickets:`).
+6b. **Briefs** → `tickets/TKT-n.md` for every ticket (template `ticket.md`): what the ticket changes in 1–3
+   plain sentences, then what one sees after it is done, each result with a concrete example. Same rules as
+   summary.md: no ids, code or jargon. A human reads it on the ticket to know what to expect.
 7. **Check** → `fx map-check work` and `fx trace-check work`. Fix your files until both print OK.
+
+## Revise (feedback on the tickets)
+`feedback.md` holds a human's feedback on the tickets you wrote, newest last (`## Feedback n — <time>`). If its
+last section has no `**Reply:**` line, this run is a revision:
+- Apply that feedback to your files: reqs, scenarios, map.yaml, briefs, summary.md; ask (step 3) if it is unclear.
+- You may rewrite every ticket. Keep a ticket's id when it stays about the same; a new or reshaped ticket gets a
+  new id (`fx next-ids work` — old files are kept under `history/`, so never reuse an id); drop tickets the
+  feedback removes (delete their briefs). Never edit `history/` or earlier feedback.
+- Last, under that section, add one line `**Reply:** <what you changed, in 1–3 plain sentences>`.
 
 ## Scenario rules
 - Tags: exactly one `@SC-n`, ≥ 1 `@REQ-n`. Concrete values (names, amounts, states). One behavior each.
@@ -51,6 +65,8 @@ Never reuse or renumber an ID.
 
 ## Done when
 - [ ] `summary.md` says in plain words what changes for the person who asked
+- [ ] every ticket in map.yaml has a `tickets/TKT-n.md` brief with examples
+- [ ] on a revision, the last feedback has your `**Reply:**`
 - [ ] map-check and trace-check print OK
 - [ ] No scenario uses a term missing from the glossary
 - [ ] Every ambiguity is a question, not an assumption

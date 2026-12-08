@@ -235,7 +235,9 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
         ProjectRepo(settings.db_path),
         runs,
         board,
-        RequirementLinks(events, RequirementPublisher(git, artifact_branches), reviews),
+        RequirementLinks(
+            events, RequirementPublisher(git, artifact_branches), reviews, QueueRepo(settings.db_path)
+        ),
     )
     applier = ActionApplier(
         board,

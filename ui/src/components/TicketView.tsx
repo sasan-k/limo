@@ -133,10 +133,24 @@ function Waits({ project, detail }: { project: string; detail: TicketDetail }) {
   );
 }
 
+/** Spec's plain-words brief: what the ticket changes and what one sees after, with examples. */
+function Brief({ brief }: { brief: string | null | undefined }) {
+  if (!brief) return null;
+  return (
+    <section
+      aria-label="what this ticket changes"
+      className="bg-tone-info-bg text-tone-info-fg rounded-md px-4 py-3"
+    >
+      <RichText text={brief} className="text-sm leading-relaxed" />
+    </section>
+  );
+}
+
 function Body({ project, detail }: { project: string; detail: TicketDetail }) {
   return (
     <>
       <Waits project={project} detail={detail} />
+      <Brief brief={detail.brief} />
       <TicketSummary project={project} id={detail.ticket.id} />
       <Facts ticket={detail.ticket} />
       <TicketSpend runs={detail.runs} />

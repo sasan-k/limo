@@ -50,6 +50,7 @@ function detail(overrides: Partial<RequirementDetail> = {}): RequirementDetail {
     ],
     runs: [],
     guide: null,
+    revisable: false,
     ...overrides,
   };
 }
