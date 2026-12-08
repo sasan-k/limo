@@ -706,3 +706,26 @@ def test_close_issue(respx_mock, host_kind):
     host.close_issue(project_for(host_kind), 4)
 
     assert body_of(route) == expected
+
+
+@pytest.mark.parametrize("host_kind", HOSTS)
+def test_clear_issue_status_removes_only_the_engines_labels(respx_mock, host_kind):
+    host = make_host(host_kind)
+    if host_kind == "github":
+        respx_mock.get(f"{GH_REPO}/issues/4/labels").mock(
+            return_value=httpx.Response(200, json=[{"name": "agent:todo"}, {"name": "bug"}])
+        )
+        gone = respx_mock.delete(f"{GH_REPO}/issues/4/labels/agent:todo").mock(
+            return_value=httpx.Response(200, json=[])
+        )
+    else:
+        respx_mock.get(f"{GL_PROJECT}/issues/4").mock(
+            return_value=httpx.Response(200, json={"labels": ["agent:todo", "limo:built", "bug"]})
+        )
+        gone = respx_mock.put(f"{GL_PROJECT}/issues/4").mock(return_value=httpx.Response(200, json={}))
+
+    host.clear_issue_status(project_for(host_kind), 4)
+
+    assert gone.called
+    if host_kind == "gitlab":
+        assert body_of(gone) == {"remove_labels": "agent:todo,limo:built"}

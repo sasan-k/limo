@@ -239,3 +239,83 @@ def test_an_adopted_issue_is_left_to_its_mr_to_close(
 
     assert host.issues[number].state == "open"  # merging the MR (Closes #N) closes it on the host
     assert host.issues[number].labels == ["agent:done"]
+
+
+ONLY_TKT_5 = """requirement: RQ-2
+tickets:
+  - id: TKT-5
+    title: Posts can be deleted
+    scope: [api]
+    scenarios: [SC-4]
+    depends_on: []
+"""
+ONLY_TKT_6 = ONLY_TKT_5.replace("TKT-5", "TKT-6").replace("deleted", "shown")
+
+
+def _adopted(client: TestClient, host: FakeHost, settings: Settings, tmp_path: Any) -> int:
+    _cart_done(client, settings, tmp_path)
+    number = host.add_issue("List posts", "Readers want a list of posts.")
+    client.post(IMPORT, json={"issue": str(number)})
+    _ticket(settings)
+    _step(client)
+    return number
+
+
+def _own(host: FakeHost, ticket: str) -> int:
+    return next(n for n, i in host.issues.items() if i.title.startswith(f"{ticket}:"))
+
+
+def test_revised_into_several_tickets_the_adopted_issue_becomes_their_parent(
+    client: TestClient, host: FakeHost, settings: Settings, tmp_path: Any
+) -> None:
+    number = _adopted(client, host, settings, tmp_path)
+    _ticket(settings, TWO_TICKETS)  # Revise tickets: TKT-4 stays, TKT-5 joins it
+
+    _step(client)
+
+    parent = host.issues[number]
+    assert sorted(parent.children) == sorted([_own(host, "TKT-4"), _own(host, "TKT-5")])
+    assert parent.labels == []  # a parent carries no ticket status
+    [note] = parent.comments  # the adoption comment now says why it let go
+    assert "revised into several" in note.body
+    assert host.issues[_own(host, "TKT-4")].labels == ["agent:todo"]
+    _step(client)
+    assert sum(1 for c in host.calls if c[0] == "create_issue") == 2  # stable on the next sync
+
+
+def test_a_dropped_adopting_ticket_lets_a_new_only_ticket_adopt_the_issue(
+    client: TestClient, host: FakeHost, settings: Settings, tmp_path: Any
+) -> None:
+    number = _adopted(client, host, settings, tmp_path)
+    _ticket(settings, ONLY_TKT_6)  # Revise tickets replaced TKT-4 with TKT-6
+
+    _step(client)
+
+    issue = host.issues[number]
+    assert not any(c[0] == "create_issue" for c in host.calls)
+    assert issue.labels == ["agent:todo"]
+    first, second = issue.comments
+    assert "TKT-4 was dropped" in first.body
+    assert "**TKT-6: Posts can be shown**" in second.body
+    board = client.get("/api/projects/shop/board").json()
+    assert next(t for t in board["tickets"] if t["id"] == "TKT-6")["issue"]["number"] == number
+
+
+def test_revised_down_to_one_ticket_it_closes_its_issue_and_adopts_the_parent(
+    client: TestClient, host: FakeHost, settings: Settings, tmp_path: Any
+) -> None:
+    number = _two_tickets(client, host, settings, tmp_path)
+    own_5, own_4 = _own(host, "TKT-5"), _own(host, "TKT-4")
+    _ticket(settings, ONLY_TKT_5)  # Revise tickets dropped TKT-4
+
+    _step(client)
+
+    assert host.issues[own_5].state == "closed"
+    assert host.issues[own_5].comments[-1].body.endswith(f"TKT-5 continues in #{number}.")
+    assert host.issues[own_4].labels == ["agent:abandoned"]
+    parent = host.issues[number]
+    assert parent.state == "open"
+    assert parent.labels == ["agent:todo"]
+    assert "**TKT-5: Posts can be deleted**" in parent.comments[-1].body
+    board = client.get("/api/projects/shop/board").json()
+    assert next(t for t in board["tickets"] if t["id"] == "TKT-5")["issue"]["number"] == number

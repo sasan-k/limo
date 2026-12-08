@@ -210,6 +210,16 @@ class GitLabHost(HttpHost):
     def close_issue(self, project: HostProject, number: int) -> None:
         self._request("PUT", f"{self._project(project)}/issues/{number}", {"state_event": "close"})
 
+    def clear_issue_status(self, project: HostProject, number: int) -> None:
+        path = f"{self._project(project)}/issues/{number}"
+        ours = [
+            label
+            for label in self._request("GET", path)["labels"]
+            if label.startswith((_LIMO_PREFIX, _OLD_PREFIX))
+        ]
+        if ours:
+            self._request("PUT", path, {"remove_labels": ",".join(ours)})
+
     def get_issue(self, project: HostProject, number: int) -> HostIssue:
         base = f"{self._project(project)}/issues/{number}"
         data = self._request("GET", base)

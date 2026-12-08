@@ -218,6 +218,12 @@ class FakeHost:
         self.issues[number].state = "closed"
         self.calls.append(("close_issue", number))
 
+    def clear_issue_status(self, project: HostProject, number: int) -> None:
+        self._check("clear_issue_status")
+        issue = self.issues[number]
+        issue.labels = [label for label in issue.labels if not label.startswith(("agent:", "limo:"))]
+        self.calls.append(("clear_issue_status", number))
+
     def add_issue(self, title: str, body: str = "", labels: list[str] | None = None) -> int:
         """A human opens an issue on the host (test control)."""
         number = len(self.issues) + 1

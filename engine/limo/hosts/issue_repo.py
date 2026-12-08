@@ -43,6 +43,36 @@ class IssueRepo:
         finally:
             conn.close()
 
+    def repoint(self, project_id: str, row: IssueRow) -> None:
+        """The ticket's issue is now `row`'s (it took over the imported issue, or left it for its own)."""
+        conn = connect(self._db_path)
+        try:
+            conn.execute(
+                "UPDATE issues SET number = ?, url = ?, status = ?, body_hash = ?, comment_id = ?, parent = ?"
+                " WHERE project_id = ? AND ticket = ?",
+                (
+                    row.number,
+                    row.url,
+                    row.status,
+                    row.body_hash,
+                    row.comment_id,
+                    row.parent,
+                    project_id,
+                    row.ticket,
+                ),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def delete(self, project_id: str, ticket: str) -> None:
+        conn = connect(self._db_path)
+        try:
+            conn.execute("DELETE FROM issues WHERE project_id = ? AND ticket = ?", (project_id, ticket))
+            conn.commit()
+        finally:
+            conn.close()
+
     def set_parent(self, project_id: str, ticket: str, parent: int) -> None:
         conn = connect(self._db_path)
         try:

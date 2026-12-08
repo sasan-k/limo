@@ -54,9 +54,11 @@ class IssueService:
             return result
         workspace = Path(project.workspace)
         metas = self._metas(workspace, project.name)
-        numbers = {ticket: row.number for ticket, row in rows.items()}
         hp = HostProject(name=project.name, git_url=project.git_url, kind=project.host)
         try:
+            result.updated += self._reshape(project, hp, metas)
+            rows = self._repo.for_project(project.id)
+            numbers = {ticket: row.number for ticket, row in rows.items()}
             for state in live:
                 row = rows.get(state.id)
                 meta = metas.get(state.id)
@@ -176,6 +178,70 @@ class IssueService:
             self._repo.mark_closed(project.id, source.number, datetime.now(UTC).isoformat())
             count += 1
         return count
+
+    def _reshape(self, project: Project, hp: HostProject, metas: dict[str, TicketMeta]) -> int:
+        """Revise tickets changed how many tickets an imported issue has: a ticket that adopted it and now has
+        siblings gets its own issue (the imported one becomes their parent); one that was dropped lets it go;
+        the only ticket left under a parent closes its own issue and adopts the parent."""
+        rows = self._repo.for_project(project.id)
+        sources = self._sources(Path(project.workspace), metas)
+        count = 0
+        for ticket, row in rows.items():
+            meta = metas.get(ticket)
+            if row.comment_id and meta is None:
+                self._release(hp, row, f"{ticket} was dropped when its tickets were revised.")
+                self._repo.delete(project.id, ticket)
+                count += 1
+            elif row.comment_id and meta is not None and self._siblings(meta, metas) > 1:
+                self._split(project, hp, row, meta)
+                count += 1
+            elif (
+                not row.comment_id
+                and meta is not None
+                and (source := sources.get(meta.requirement)) is not None
+                and row.parent == source.number
+                and self._siblings(meta, metas) == 1
+                and not any(r.comment_id and r.number == source.number for r in rows.values())
+            ):
+                self._merge(project, hp, row, meta, source)
+                count += 1
+        return count
+
+    @staticmethod
+    def _siblings(meta: TicketMeta, metas: dict[str, TicketMeta]) -> int:
+        return sum(1 for m in metas.values() if m.requirement == meta.requirement)
+
+    def _release(self, hp: HostProject, row: IssueRow, why: str) -> None:
+        """The adopted issue is no longer a ticket's: its comment says why and its status label goes."""
+        text = f"{LIMO_MARK}\nThe agent no longer works on this issue as one ticket: {why}"
+        self._host.edit_issue_comment(hp, row.number, row.comment_id, text)
+        self._host.clear_issue_status(hp, row.number)
+
+    def _split(self, project: Project, hp: HostProject, row: IssueRow, meta: TicketMeta) -> None:
+        """The adopting ticket now has siblings: it opens its own issue; the imported one becomes the parent
+        (`_link_parents` puts every ticket's issue under it)."""
+        self._release(hp, row, "its tickets were revised into several, each with its own issue under this.")
+        body = ticket_body(Path(project.workspace), meta, {})
+        ref = self._host.create_issue(hp, f"{meta.id}: {meta.title}", body)
+        self._host.set_issue_status(hp, ref.number, row.status)  # sync moves it on if the ticket moved
+        self._repo.repoint(project.id, IssueRow(meta.id, ref.number, ref.url, row.status, _hash(body)))
+
+    def _merge(
+        self,
+        project: Project,
+        hp: HostProject,
+        row: IssueRow,
+        meta: TicketMeta,
+        source: IssueSource,
+    ) -> None:
+        """The only ticket left under an imported issue closes its own issue and adopts the imported one."""
+        self._host.comment_issue(hp, row.number, f"{LIMO_MARK}\n{meta.id} continues in #{source.number}.")
+        self._host.close_issue(hp, row.number)
+        body = ticket_body(Path(project.workspace), meta, {})
+        comment = self._host.comment_issue(hp, source.number, _adopted_comment(meta.id, meta, body))
+        self._host.set_issue_status(hp, source.number, row.status)
+        adopted = IssueRow(meta.id, source.number, source.url, row.status, _hash(body), comment)
+        self._repo.repoint(project.id, adopted)
 
     def _drop_gone(self, project: Project, hp: HostProject, rows: dict[str, IssueRow], ids: set[str]) -> int:
         """Issues of tickets no map lists any more (Revise tickets dropped them) are marked abandoned."""

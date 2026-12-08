@@ -185,6 +185,12 @@ class GitHubHost(HttpHost):
         path = f"/repos/{self._repo(project)}/issues/{number}"
         self._request("PATCH", path, {"state": "closed", "state_reason": "completed"})
 
+    def clear_issue_status(self, project: HostProject, number: int) -> None:
+        base = f"/repos/{self._repo(project)}/issues/{number}"
+        for label in self._request("GET", f"{base}/labels"):
+            if label["name"].startswith((_LIMO_PREFIX, _OLD_PREFIX)):
+                self._request("DELETE", f"{base}/labels/{quote(label['name'], safe=':')}")
+
     def get_issue(self, project: HostProject, number: int) -> HostIssue:
         base = f"/repos/{self._repo(project)}/issues/{number}"
         data = self._request("GET", base)

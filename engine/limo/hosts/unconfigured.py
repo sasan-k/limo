@@ -67,6 +67,9 @@ class UnconfiguredHost:
     def close_issue(self, project: HostProject, number: int) -> None:
         raise HostError("repo host adapter not configured")
 
+    def clear_issue_status(self, project: HostProject, number: int) -> None:
+        raise HostError("repo host adapter not configured")
+
     def issue_comments(self, project: HostProject, number: int) -> list[IssueComment]:
         raise HostError("repo host adapter not configured")
 

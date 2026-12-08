@@ -152,6 +152,10 @@ class RepoHost(Protocol):
         """Close the issue as completed."""
         ...
 
+    def clear_issue_status(self, project: HostProject, number: int) -> None:
+        """Remove the engine's status label (`agent:<status>`, old `limo:<status>`) from the issue."""
+        ...
+
     def issue_comments(self, project: HostProject, number: int) -> list[IssueComment]: ...
 
 
