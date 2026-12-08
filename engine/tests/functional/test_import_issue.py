@@ -325,3 +325,79 @@ def test_revised_down_to_one_ticket_it_closes_its_issue_and_adopts_the_parent(
     assert "**TKT-5: Posts can be deleted**" in parent.comments[-1].body
     board = client.get("/api/projects/shop/board").json()
     assert next(t for t in board["tickets"] if t["id"] == "TKT-5")["issue"]["number"] == number
+
+
+def test_an_unchanged_issue_shows_no_change(client: TestClient, host: FakeHost, tmp_path: Any) -> None:
+    add_cart_project(client, tmp_path, queue=False)
+    number = host.add_issue("List posts", "text")
+    client.post(IMPORT, json={"issue": str(number)})
+    host.comment_issue(None, number, "<!-- agent -->\nstatus")  # type: ignore[arg-type]  # the agent's own
+
+    assert client.get("/api/projects/shop/requirements/RQ-2").json()["source_change"] is None
+    r = client.post("/api/projects/shop/requirements/RQ-2/source")
+    assert r.status_code == 409
+    assert r.json()["error"]["code"] == "issue_unchanged"
+
+
+def test_an_edited_issue_rewrites_a_new_requirement(
+    client: TestClient, host: FakeHost, tmp_path: Any
+) -> None:
+    add_cart_project(client, tmp_path, queue=False)
+    number = host.add_issue("List posts", "Readers want posts.")
+    client.post(IMPORT, json={"issue": str(number)})
+    host.issues[number].body = "Readers want posts, newest first."
+    host.issue_reply(number, "And paged, please.", "alice")
+
+    change = client.get("/api/projects/shop/requirements/RQ-2").json()["source_change"]
+    assert change["action"] == "update"
+    assert "newest first" in change["text"] and "And paged, please." in change["text"]
+
+    assert client.post("/api/projects/shop/requirements/RQ-2/source").status_code == 200
+
+    detail = client.get("/api/projects/shop/requirements/RQ-2").json()
+    assert "newest first" in detail["body"]
+    assert detail["source_change"] is None
+    assert detail["source"]["number"] == number
+
+
+def test_an_edited_issue_revises_tickets_nobody_started(
+    client: TestClient, llm: Any, host: FakeHost, settings: Settings, tmp_path: Any
+) -> None:
+    from tests.functional.test_requirements import _ticket_outputs
+
+    add_cart_project(client, tmp_path, queue=False)
+    number = host.add_issue("Tax on the cart", "Show tax.")
+    client.post(IMPORT, json={"issue": str(number)})
+    llm.script = _ticket_outputs()
+    wait_run(client, client.post("/api/projects/shop/requirements/RQ-2/spec").json()["id"])
+    assert client.get("/api/projects/shop/requirements/RQ-2").json()["status"] == "ticketed"
+    host.issues[number].body = "Show tax, in EUR."
+
+    assert client.get("/api/projects/shop/requirements/RQ-2").json()["source_change"]["action"] == "revise"
+    llm.script = _ticket_outputs()
+    r = client.post("/api/projects/shop/requirements/RQ-2/source")
+
+    assert r.status_code == 200
+    detail = client.get("/api/projects/shop/requirements/RQ-2").json()
+    feedback = next(f["content"] for f in detail["files"] if f["path"] == "feedback.md")
+    assert "The issue changed since it was imported" in feedback and "in EUR" in feedback
+    assert detail["runs"][-1]["run"]["agent"] == "spec"
+
+
+def test_an_edited_issue_of_started_work_is_only_shown(
+    client: TestClient, llm: Any, host: FakeHost, settings: Settings, tmp_path: Any
+) -> None:
+    from tests.functional.test_requirements import _ticket_outputs
+
+    add_cart_project(client, tmp_path, queue=False)
+    number = host.add_issue("Tax on the cart", "Show tax.")
+    client.post(IMPORT, json={"issue": str(number)})
+    llm.script = _ticket_outputs()
+    wait_run(client, client.post("/api/projects/shop/requirements/RQ-2/spec").json()["id"])
+    set_status(settings, "shop", "TKT-4", "planned")
+    host.issues[number].body = "Show tax, in EUR."
+
+    assert client.get("/api/projects/shop/requirements/RQ-2").json()["source_change"]["action"] == "none"
+    r = client.post("/api/projects/shop/requirements/RQ-2/source")
+    assert r.status_code == 409
+    assert r.json()["error"]["code"] == "requirement_started"

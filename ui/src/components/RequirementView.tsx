@@ -22,6 +22,7 @@ import {
   GUIDE_FILE,
   SUMMARY_FILE,
 } from "@/components/RequirementGuide";
+import { IssueChange } from "@/components/IssueChange";
 import { FEEDBACK_FILE, RequirementRevise } from "@/components/RequirementRevise";
 import { ReviewBar } from "@/components/ReviewBar";
 import { RichText } from "@/components/RichText";
@@ -234,6 +235,10 @@ export function RequirementView(props: { project: string; id: string; onDeleted:
         </Notice>
       )}
       {d.error && <ErrorNote message={d.error} />}
+      <IssueChange
+        detail={d}
+        base={`/api/projects/${encodeURIComponent(props.project)}/requirements/${props.id}`}
+      />
       <RequirementSummary detail={d} />
       <RequirementGuide detail={d} base={base} />
       <RequestBody detail={d} base={base} onDeleted={props.onDeleted} />

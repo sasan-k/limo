@@ -45,12 +45,20 @@ class SpecRun(BaseModel):
     calls: list[ToolCall]
 
 
+class SourceChange(BaseModel):
+    """The imported issue changed since it was brought in: what it says now, and what bringing it in does."""
+
+    text: str  # the request as the issue now reads
+    action: Literal["update", "revise", "none"]  # rewrite request.md · Revise tickets with it · work started
+
+
 class RequirementDetail(Requirement):
     body: str
     files: list[RequirementFile]
     runs: list[SpecRun]
     guide: Run | None = None  # the latest guide run (writes check.md once every ticket is done)
     revisable: bool = False  # ticketed and none of its tickets queued or past todo: Revise tickets works
+    source_change: SourceChange | None = None  # its issue changed since import (checked on open)
 
 
 class TicketFeedback(BaseModel):

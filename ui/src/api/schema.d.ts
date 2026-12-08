@@ -978,6 +978,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{name}/requirements/{rq}/source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bring In Issue */
+        post: operations["bring_in_issue_api_projects__name__requirements__rq__source_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{name}/requirements/{rq}": {
         parameters: {
             query?: never;
@@ -2373,6 +2390,7 @@ export interface components {
              * @default false
              */
             revisable: boolean;
+            source_change?: components["schemas"]["SourceChange"] | null;
         };
         /** RequirementFile */
         RequirementFile: {
@@ -2635,6 +2653,19 @@ export interface components {
             first_context_tokens: number;
             /** Turns */
             turns: components["schemas"]["TurnPoint"][];
+        };
+        /**
+         * SourceChange
+         * @description The imported issue changed since it was brought in: what it says now, and what bringing it in does.
+         */
+        SourceChange: {
+            /** Text */
+            text: string;
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "update" | "revise" | "none";
         };
         /**
          * SpecRun
@@ -5045,6 +5076,38 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Requirement"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bring_in_issue_api_projects__name__requirements__rq__source_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                rq: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -1,10 +1,11 @@
 """Import issue: an issue on the project's host becomes a requirement document (RQ-n) that names it as its
 source. Spec then runs on it like on any requirement; a ticket of it may take the issue over (adopt it)."""
 
+import hashlib
 import re
 from pathlib import Path
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from limo.common.errors import Unprocessable
 from limo.hosts.ports import HostError, HostIssue
@@ -18,6 +19,7 @@ ISSUE_URL = re.compile(
 SOURCE = re.compile(r"^source: (\S+)$", re.M)
 SOURCE_ISSUE = re.compile(r"^source_issue: (\d+)$", re.M)
 SOURCE_BRANCH = re.compile(r"^source_branch: (\S+)$", re.M)
+SOURCE_HASH = re.compile(r"^source_hash: ([0-9a-f]+)$", re.M)
 SOURCE_PR = re.compile(r"^source_pr: (\d+) (\S+)$", re.M)
 STARTED_FILE = "started.md"  # what the existing branch already holds, for spec and plan
 DIGEST_LIMIT = 30_000  # characters of the existing branch's diff kept in started.md
@@ -32,6 +34,9 @@ class IssueSource(BaseModel):
     branch: str = ""  # a branch already started on the issue, which one ticket continues
     pr: int = 0  # that branch's open MR/PR
     pr_url: str = ""
+    hash: str = Field(
+        default="", exclude=True
+    )  # the issue's text (title, body, comments) when it was imported or last brought in
 
 
 def issue_number(text: str, git_url: str) -> int:
@@ -84,6 +89,11 @@ def started_note(source: IssueSource) -> str:
     )
 
 
+def issue_hash(issue: HostIssue) -> str:
+    """What an edit changes: the issue's title, text and human comments (none the agent wrote)."""
+    return hashlib.sha256(request_body(issue).encode()).hexdigest()[:16]
+
+
 def source_lines(source: IssueSource | None) -> str:
     """The request.md front matter lines that name the source issue ("" when there is none)."""
     if source is None:
@@ -93,6 +103,8 @@ def source_lines(source: IssueSource | None) -> str:
         lines += f"source_branch: {source.branch}\n"
     if source.pr:
         lines += f"source_pr: {source.pr} {source.pr_url}\n"
+    if source.hash:
+        lines += f"source_hash: {source.hash}\n"
     return lines
 
 
@@ -105,12 +117,14 @@ def read_source(request: str) -> IssueSource | None:
     if url is None or number is None:
         return None
     branch, pr = SOURCE_BRANCH.search(front.group(1)), SOURCE_PR.search(front.group(1))
+    digest = SOURCE_HASH.search(front.group(1))
     return IssueSource(
         number=int(number.group(1)),
         url=url.group(1),
         branch=branch.group(1) if branch else "",
         pr=int(pr.group(1)) if pr else 0,
         pr_url=pr.group(2) if pr else "",
+        hash=digest.group(1) if digest else "",
     )
 
 

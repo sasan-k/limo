@@ -65,11 +65,15 @@ def requirements_router(service: RequirementService) -> APIRouter:
 
 
 def _import_routes(router: APIRouter, service: RequirementService) -> None:
-    """Import issue: an issue on the project's repo becomes a new requirement."""
+    """Import issue: an issue on the project's repo becomes a new requirement; its later edits come in."""
 
     @router.post("/import", status_code=201, response_model=Requirement)
     def import_issue(name: str, body: ImportIssueIn) -> Requirement:
         return service.import_issue(name, body.issue)
+
+    @router.post("/{rq}/source", response_model=Requirement)
+    def bring_in_issue(name: str, rq: Annotated[str, Path(pattern=RQ)]) -> Requirement:
+        return service.bring_in(name, rq)
 
 
 def _guide_routes(router: APIRouter, service: RequirementService) -> None:

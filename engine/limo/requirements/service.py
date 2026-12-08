@@ -8,7 +8,7 @@ import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 
 from limo.agents.guide_context import GUIDE_FILE
 from limo.agents.models import Run, RunIn
@@ -25,6 +25,7 @@ from limo.requirements.importing import (
     DIGEST_LIMIT,
     STARTED_FILE,
     IssueSource,
+    issue_hash,
     issue_number,
     read_source,
     request_body,
@@ -38,6 +39,7 @@ from limo.requirements.models import (
     RequirementFile,
     RequirementIn,
     RequirementStatus,
+    SourceChange,
     SpecRun,
 )
 from limo.requirements.paths import requirements_dir, rq_dir
@@ -135,6 +137,7 @@ class RequirementService:
             if taken is not None:
                 raise Conflict("issue_imported", f"issue #{number} is already imported as {taken}")
             source, digest = self._started(project, hp, number, found.url)
+            source = source.model_copy(update={"hash": issue_hash(found)})
             body = request_body(found) + (f"\n\n{started_note(source)}" if digest else "")
             requirement = self._add(
                 project, body, source, {STARTED_FILE: started_text(source, digest)} if digest else {}
@@ -251,7 +254,66 @@ class RequirementService:
             runs=runs,
             guide=guide and self._runs.get(guide.id),
             revisable=self._not_revisable(project, row) is None,
+            source_change=self._source_change(project, row),
         )
+
+    # ---------- its issue changed since import ----------
+    def _issue_now(self, project: Project, source: IssueSource) -> tuple[str, str] | None:
+        """The imported issue's request text and hash as the host has them now; None when the host cannot
+        say (logged) or it is unchanged."""
+        hp = HostProject(name=project.name, git_url=project.git_url, kind=project.host)
+        try:
+            found = self._host.get_issue(hp, source.number)
+        except HostError as e:
+            log.warning("issue #%s not checked for changes: %s", source.number, e)
+            return None
+        now = issue_hash(found)
+        if not source.hash or now == source.hash:
+            return None
+        body = request_body(found)
+        return (body + f"\n\n{started_note(source)}" if source.branch else body), now
+
+    def _change_action(self, project: Project, row: RequirementRow) -> Literal["update", "revise", "none"]:
+        if row.status in EDITABLE:
+            return "update"
+        return "revise" if self._not_revisable(project, row) is None else "none"
+
+    def _source_change(self, project: Project, row: RequirementRow) -> SourceChange | None:
+        source = self._source(project, row.id)
+        now = self._issue_now(project, source) if source is not None else None
+        if now is None:
+            return None
+        return SourceChange(text=now[0], action=self._change_action(project, row))
+
+    def bring_in(self, project_name: str, requirement: str) -> Requirement:
+        """Bring the imported issue's changes in: a new requirement's request.md is rewritten from it; a
+        ticketed one whose tickets nobody started gets Revise tickets with the issue's new text. Once its
+        tickets are under way the change is only shown (409 requirement_started)."""
+        project = self._project(project_name)
+        with self._lock:
+            self.settle(project)
+            row = self._row(project, requirement)
+            source = self._source(project, requirement)
+            now = self._issue_now(project, source) if source is not None else None
+            if source is None or now is None:
+                raise Conflict(
+                    "issue_unchanged", f"{requirement}'s issue has not changed since it was brought in"
+                )
+            text, digest = now
+            action = self._change_action(project, row)
+            if action == "none":
+                raise Conflict("requirement_started", f"work on {requirement}'s tickets has started")
+            folder = rq_dir(Path(project.workspace), requirement)
+            updated = source.model_copy(update={"hash": digest})
+            if action == "revise":  # first: a refusal (spec busy) leaves the change to bring in later
+                feedback = f"The issue changed since it was imported. It now reads:\n\n{text}"
+                self.revise(project_name, requirement, feedback)
+            request = (folder / "request.md").read_text()
+            body = text if action == "update" else _body(request)
+            self._write_request(folder, requirement, row.created_at, body, updated)
+            self._publisher.publish(project, requirement, "issue changed")
+        self._changed(project, requirement)
+        return self._summary(project, self._row(project, requirement))
 
     # ---------- the production check guide ----------
     def guide_due(self, project: Project) -> str | None:
