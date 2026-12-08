@@ -7,6 +7,7 @@ from limo.hosts.ports import (
     OWN_MARKS,
     CiState,
     HostError,
+    HostIssue,
     HostProject,
     IssueComment,
     IssueRef,
@@ -168,9 +169,32 @@ class GitHubHost(HttpHost):
         base = f"/repos/{self._repo(project)}/issues/{number}"
         self._request("POST", f"{base}/labels", {"labels": [label]})
 
-    def comment_issue(self, project: HostProject, number: int, body: str) -> None:
+    def comment_issue(self, project: HostProject, number: int, body: str) -> str:
         base = f"/repos/{self._repo(project)}/issues/{number}"
-        self._request("POST", f"{base}/comments", {"body": body})
+        return str(self._request("POST", f"{base}/comments", {"body": body}).get("id") or "")
+
+    def edit_issue_comment(self, project: HostProject, number: int, comment_id: str, body: str) -> None:
+        self._request("PATCH", f"/repos/{self._repo(project)}/issues/comments/{comment_id}", {"body": body})
+
+    def get_issue(self, project: HostProject, number: int) -> HostIssue:
+        base = f"/repos/{self._repo(project)}/issues/{number}"
+        data = self._request("GET", base)
+        if "pull_request" in data:
+            raise HostError(f"github #{number} is a pull request, not an issue")
+        comments = self._request("GET", f"{base}/comments?per_page=100")
+        return HostIssue(
+            number=number,
+            url=str(data["html_url"]),
+            title=str(data["title"]),
+            body=str(data.get("body") or ""),
+            state="open" if data["state"] == "open" else "closed",
+            labels=tuple(str(label["name"]) for label in data.get("labels") or []),
+            comments=tuple(
+                ReviewComment(str(c["id"]), c["body"] or "", _login(c))
+                for c in comments
+                if (c["body"] or "").strip() and not c["body"].startswith(OWN_MARKS)
+            ),
+        )
 
     def issue_comments(self, project: HostProject, number: int) -> list[IssueComment]:
         base = f"/repos/{self._repo(project)}/issues/{number}"

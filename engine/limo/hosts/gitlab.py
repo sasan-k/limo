@@ -5,6 +5,7 @@ from limo.hosts.http import HttpHost
 from limo.hosts.ports import (
     OWN_MARKS,
     HostError,
+    HostIssue,
     HostProject,
     IssueComment,
     IssueRef,
@@ -193,8 +194,33 @@ class GitLabHost(HttpHost):
     def add_issue_label(self, project: HostProject, number: int, label: str) -> None:
         self._request("PUT", f"{self._project(project)}/issues/{number}", {"add_labels": label})
 
-    def comment_issue(self, project: HostProject, number: int, body: str) -> None:
-        self._request("POST", f"{self._project(project)}/issues/{number}/notes", {"body": body})
+    def comment_issue(self, project: HostProject, number: int, body: str) -> str:
+        note = self._request("POST", f"{self._project(project)}/issues/{number}/notes", {"body": body})
+        return str(note.get("id") or "")
+
+    def edit_issue_comment(self, project: HostProject, number: int, comment_id: str, body: str) -> None:
+        path = f"{self._project(project)}/issues/{number}/notes/{comment_id}"
+        self._request("PUT", path, {"body": body})
+
+    def get_issue(self, project: HostProject, number: int) -> HostIssue:
+        base = f"{self._project(project)}/issues/{number}"
+        data = self._request("GET", base)
+        notes = self._notes(f"{base}/{NOTES}")
+        return HostIssue(
+            number=number,
+            url=str(data["web_url"]),
+            title=str(data["title"]),
+            body=str(data.get("description") or ""),
+            state="open" if data["state"] == "opened" else "closed",
+            labels=tuple(str(label) for label in data.get("labels") or []),
+            comments=tuple(
+                ReviewComment(
+                    str(n["id"]), n["body"] or "", str((n.get("author") or {}).get("username") or "")
+                )
+                for n in notes
+                if not n["system"] and (n["body"] or "").strip() and not n["body"].startswith(OWN_MARKS)
+            ),
+        )
 
     def issue_comments(self, project: HostProject, number: int) -> list[IssueComment]:
         notes = self._notes(f"{self._project(project)}/issues/{number}/{NOTES}")

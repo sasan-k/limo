@@ -10,6 +10,7 @@ from limo.hosts.github import GitHubHost
 from limo.hosts.gitlab import GitLabHost
 from limo.hosts.ports import (
     HostError,
+    HostIssue,
     HostProject,
     IssueComment,
     MergeRequestRef,
@@ -550,3 +551,121 @@ def test_a_host_error_keeps_the_hosts_reason(respx_mock, host_kind):
     assert "405: 405 Method Not Allowed: approvals required x" in str(error.value)
     assert len(str(error.value)) < 400
     assert "limo-gh-token" not in str(error.value) and "limo-gl-token" not in str(error.value)
+
+
+def test_github_get_issue_reads_text_labels_and_human_comments(respx_mock):
+    host = make_host("github")
+    respx_mock.get(f"{GH_REPO}/issues/7").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "number": 7,
+                "html_url": "https://github.com/acme/shop/issues/7",
+                "title": "List posts",
+                "body": "Readers want posts.",
+                "state": "open",
+                "labels": [{"name": "feature"}],
+            },
+        )
+    )
+    respx_mock.get(f"{GH_REPO}/issues/7/comments?per_page=100").mock(
+        return_value=httpx.Response(
+            200,
+            json=[
+                {"id": 1, "body": "Newest first", "user": {"login": "alice"}},
+                {"id": 2, "body": "<!-- agent -->\nstatus", "user": {"login": "bot"}},
+                {"id": 3, "body": " ", "user": {"login": "bob"}},
+            ],
+        )
+    )
+
+    issue = host.get_issue(project_for("github"), 7)
+
+    assert issue == HostIssue(
+        7,
+        "https://github.com/acme/shop/issues/7",
+        "List posts",
+        "Readers want posts.",
+        "open",
+        ("feature",),
+        (ReviewComment("1", "Newest first", "alice"),),
+    )
+
+
+def test_github_get_issue_refuses_a_pull_request(respx_mock):
+    host = make_host("github")
+    respx_mock.get(f"{GH_REPO}/issues/8").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "number": 8,
+                "html_url": "u",
+                "title": "t",
+                "body": "",
+                "state": "open",
+                "pull_request": {},
+            },
+        )
+    )
+
+    with pytest.raises(HostError, match="pull request"):
+        host.get_issue(project_for("github"), 8)
+
+
+def test_gitlab_get_issue_reads_text_labels_and_human_notes(respx_mock):
+    host = make_host("gitlab")
+    respx_mock.get(f"{GL_PROJECT}/issues/7").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "iid": 7,
+                "web_url": "https://gitlab.test/acme/shop/-/issues/7",
+                "title": "List posts",
+                "description": None,
+                "state": "closed",
+                "labels": ["feature"],
+            },
+        )
+    )
+    respx_mock.get(f"{GL_PROJECT}/issues/7/notes?sort=asc&per_page=100&page=1").mock(
+        return_value=httpx.Response(
+            200,
+            json=[
+                {"id": 1, "body": "Newest first", "system": False, "author": {"username": "alice"}},
+                {"id": 2, "body": "changed the title", "system": True, "author": {"username": "alice"}},
+            ],
+        )
+    )
+
+    issue = host.get_issue(project_for("gitlab"), 7)
+
+    assert issue.body == ""
+    assert issue.state == "closed"
+    assert issue.labels == ("feature",)
+    assert issue.comments == (ReviewComment("1", "Newest first", "alice"),)
+
+
+@pytest.mark.parametrize("host_kind", HOSTS)
+def test_issue_comment_returns_its_id_and_can_be_edited(respx_mock, host_kind):
+    host = make_host(host_kind)
+    project = project_for(host_kind)
+    if host_kind == "github":
+        respx_mock.post(f"{GH_REPO}/issues/3/comments").mock(
+            return_value=httpx.Response(201, json={"id": 55})
+        )
+        edit = respx_mock.patch(f"{GH_REPO}/issues/comments/55").mock(
+            return_value=httpx.Response(200, json={})
+        )
+    else:
+        respx_mock.post(f"{GL_PROJECT}/issues/3/notes").mock(
+            return_value=httpx.Response(201, json={"id": 55})
+        )
+        edit = respx_mock.put(f"{GL_PROJECT}/issues/3/notes/55").mock(
+            return_value=httpx.Response(200, json={})
+        )
+
+    cid = host.comment_issue(project, 3, "first")
+    host.edit_issue_comment(project, 3, cid, "second")
+
+    assert cid == "55"
+    assert body_of(edit) == {"body": "second"}

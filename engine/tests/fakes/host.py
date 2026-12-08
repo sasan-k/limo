@@ -6,6 +6,7 @@ from pathlib import Path
 from limo.hosts.ports import (
     OWN_MARKS,
     HostError,
+    HostIssue,
     HostProject,
     IssueComment,
     IssueRef,
@@ -23,6 +24,10 @@ class FakeIssue:
     labels: list[str]
     comments: list[IssueComment] = field(default_factory=list)
     body: str = ""
+    state: str = "open"
+    authors: dict[str, str] = field(
+        default_factory=dict
+    )  # comment id -> who wrote it (else the signed-in user)
 
 
 @dataclass
@@ -167,11 +172,54 @@ class FakeHost:
             issue.labels.append(label)
         self.calls.append(("add_issue_label", number))
 
-    def comment_issue(self, project: HostProject, number: int, body: str) -> None:
+    def comment_issue(self, project: HostProject, number: int, body: str) -> str:
         self._check("comment_issue")
         issue = self.issues[number]
-        issue.comments.append(IssueComment(f"k{len(issue.comments) + 1}", body, True))
+        cid = f"k{len(issue.comments) + 1}"
+        issue.comments.append(IssueComment(cid, body, True))
         self.calls.append(("comment_issue", number))
+        return cid
+
+    def edit_issue_comment(self, project: HostProject, number: int, comment_id: str, body: str) -> None:
+        self._check("edit_issue_comment")
+        issue = self.issues[number]
+        issue.comments = [
+            IssueComment(c.id, body, c.mine) if c.id == comment_id else c for c in issue.comments
+        ]
+        self.calls.append(("edit_issue_comment", number))
+
+    def get_issue(self, project: HostProject, number: int) -> HostIssue:
+        self._check("get_issue")
+        self.calls.append(("get_issue", number))
+        if number not in self.issues:
+            raise HostError("fake: no such issue")
+        issue = self.issues[number]
+        return HostIssue(
+            number=number,
+            url=f"https://host.example/issues/{number}",
+            title=issue.title,
+            body=issue.body,
+            state="open" if issue.state == "open" else "closed",
+            labels=tuple(issue.labels),
+            comments=tuple(
+                ReviewComment(c.id, c.body, issue.authors.get(c.id, self.me))
+                for c in issue.comments
+                if not c.body.startswith(OWN_MARKS)
+            ),
+        )
+
+    def add_issue(self, title: str, body: str = "", labels: list[str] | None = None) -> int:
+        """A human opens an issue on the host (test control)."""
+        number = len(self.issues) + 1
+        self.issues[number] = FakeIssue(title=title, labels=list(labels or []), body=body)
+        return number
+
+    def issue_reply(self, number: int, body: str, author: str) -> None:
+        """A human comments on an issue (test control)."""
+        issue = self.issues[number]
+        cid = f"k{len(issue.comments) + 1}"
+        issue.comments.append(IssueComment(cid, body, False))
+        issue.authors[cid] = author
 
     def issue_comments(self, project: HostProject, number: int) -> list[IssueComment]:
         self._check("issue_comments")

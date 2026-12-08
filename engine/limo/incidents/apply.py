@@ -190,7 +190,7 @@ class ActionApplier:
         except Conflict:
             return False
         issue = self._issues.for_project(ctx.project.id).get(ctx.incident.ticket)
-        if issue is not None:
+        if issue is not None and not issue.comment_id:  # an adopted issue keeps its human title
             self._host.set_issue_title(
                 self._host_project(ctx), issue.number, f"{ctx.incident.ticket}: {title}"
             )

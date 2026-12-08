@@ -16,9 +16,11 @@ from limo.artifacts.models import review_of
 from limo.artifacts.service import ArtifactReviews
 from limo.common.errors import Conflict, ExternalError, NotFound, Unprocessable
 from limo.events.bus import EventBus
+from limo.hosts.ports import HostError, HostProject, RepoHost
 from limo.inbox.models import InboxItem
 from limo.projects.models import Project
 from limo.projects.repo import ProjectRepo
+from limo.requirements.importing import IssueSource, issue_number, read_source, request_body, source_lines
 from limo.requirements.models import (
     Requirement,
     RequirementDetail,
@@ -65,6 +67,7 @@ class RequirementLinks:
     publisher: RequirementPublisher  # pushes the document's files to its review branch
     reviews: ArtifactReviews  # that branch's MR
     queue: QueueRepo  # tickets queued to plan: a requirement with one is past revising
+    host: RepoHost  # reads the issue Import issue brings in
 
 
 class RequirementService:
@@ -84,6 +87,7 @@ class RequirementService:
         self._publisher = links.publisher
         self._reviews = links.reviews
         self._queue = links.queue
+        self._host = links.host
         self._lock = threading.RLock()
 
     # ---------- intake ----------
@@ -91,15 +95,52 @@ class RequirementService:
         project = self._project(project_name)
         _check_body(data.body)
         with self._lock:
-            requirement = self._next_id(project)
-            created_at = datetime.now(UTC).isoformat()
-            folder = rq_dir(Path(project.workspace), requirement)
-            folder.mkdir(parents=True)
-            self._write_request(folder, requirement, created_at, data.body)
-            self._repo.add(project.id, requirement, created_at)
-            self._publisher.publish(project, requirement, "request")
+            requirement = self._add(project, data.body, None)
         self._changed(project, requirement)
         return self._summary(project, self._row(project, requirement))
+
+    def import_issue(self, project_name: str, issue: str) -> Requirement:
+        """Import issue: an open issue on the project's (first) repo becomes a new requirement whose
+        request.md holds its title, text and comments and names it as the source. Each issue once."""
+        project = self._project(project_name)
+        number = issue_number(issue, project.git_url)
+        hp = HostProject(name=project.name, git_url=project.git_url, kind=project.host)
+        try:
+            found = self._host.get_issue(hp, number)
+        except HostError as e:
+            raise ExternalError("host_error", f"could not read issue #{number}: {e}") from e
+        if found.state != "open":
+            raise Conflict("issue_closed", f"issue #{number} is closed")
+        with self._lock:
+            taken = self._imported(project, number)
+            if taken is not None:
+                raise Conflict("issue_imported", f"issue #{number} is already imported as {taken}")
+            source = IssueSource(number=number, url=found.url)
+            requirement = self._add(project, request_body(found), source)
+        self._changed(project, requirement)
+        return self._summary(project, self._row(project, requirement))
+
+    def _add(self, project: Project, body: str, source: IssueSource | None) -> str:
+        requirement = self._next_id(project)
+        created_at = datetime.now(UTC).isoformat()
+        folder = rq_dir(Path(project.workspace), requirement)
+        folder.mkdir(parents=True)
+        self._write_request(folder, requirement, created_at, body, source)
+        self._repo.add(project.id, requirement, created_at)
+        self._publisher.publish(project, requirement, "request")
+        return requirement
+
+    def _imported(self, project: Project, number: int) -> str | None:
+        """The requirement already imported from issue `number`, or None."""
+        for row in self._repo.list(project.id):
+            source = self._source(project, row.id)
+            if source is not None and source.number == number:
+                return row.id
+        return None
+
+    def _source(self, project: Project, requirement: str) -> IssueSource | None:
+        request = rq_dir(Path(project.workspace), requirement) / "request.md"
+        return read_source(request.read_text()) if request.is_file() else None
 
     def update(self, project_name: str, requirement: str, data: RequirementIn) -> Requirement:
         project = self._project(project_name)
@@ -107,7 +148,11 @@ class RequirementService:
         with self._lock:
             row = self._editable(project, requirement)
             self._write_request(
-                rq_dir(Path(project.workspace), requirement), requirement, row.created_at, data.body
+                rq_dir(Path(project.workspace), requirement),
+                requirement,
+                row.created_at,
+                data.body,
+                self._source(project, requirement),  # an edit keeps the issue it came from
             )
             self._publisher.publish(project, requirement, "request edited")
         self._changed(project, requirement)
@@ -411,15 +456,17 @@ class RequirementService:
         numbers += [int(row.id[3:]) for row in self._repo.list(project.id)]
         return f"RQ-{max(numbers, default=0) + 1}"
 
-    def _write_request(self, folder: Path, requirement: str, created_at: str, body: str) -> None:
-        text = f"---\nid: {requirement}\ncreated: {created_at}\n---\n{body.rstrip()}\n"
+    def _write_request(
+        self, folder: Path, requirement: str, created_at: str, body: str, source: IssueSource | None = None
+    ) -> None:
+        front = f"id: {requirement}\ncreated: {created_at}\n{source_lines(source)}"
+        text = f"---\n{front}---\n{body.rstrip()}\n"
         (folder / "request.md").write_text(text)
 
     def _summary(self, project: Project, row: RequirementRow) -> Requirement:
-        title = row.title
-        if title is None:
-            request = rq_dir(Path(project.workspace), row.id) / "request.md"
-            title = _first_line(_body(request.read_text())) if request.is_file() else row.id
+        request = rq_dir(Path(project.workspace), row.id) / "request.md"
+        text = request.read_text() if request.is_file() else ""
+        title = row.title or (_first_line(_body(text)) if text else row.id)
         return Requirement(
             id=row.id,
             title=title,
@@ -427,6 +474,7 @@ class RequirementService:
             error=row.error,
             created_at=row.created_at,
             review=review_of(self._publisher.record(project, row.id)),
+            source=read_source(text),
         )
 
     def _changed(self, project: Project, requirement: str) -> None:

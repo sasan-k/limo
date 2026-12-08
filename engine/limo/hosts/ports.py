@@ -56,6 +56,19 @@ class IssueComment:
 
 
 @dataclass(frozen=True)
+class HostIssue:
+    """An issue as the host has it: what Import issue reads into a requirement."""
+
+    number: int
+    url: str
+    title: str
+    body: str
+    state: Literal["open", "closed"]
+    labels: tuple[str, ...] = ()
+    comments: tuple[ReviewComment, ...] = ()  # human comments, oldest first; none the engine wrote
+
+
+@dataclass(frozen=True)
 class RepoPermissions:
     can_push: bool
 
@@ -119,7 +132,17 @@ class RepoHost(Protocol):
 
     def add_issue_label(self, project: HostProject, number: int, label: str) -> None: ...
 
-    def comment_issue(self, project: HostProject, number: int, body: str) -> None: ...
+    def comment_issue(self, project: HostProject, number: int, body: str) -> str:
+        """Post `body` on the issue; returns the new comment's id."""
+        ...
+
+    def edit_issue_comment(self, project: HostProject, number: int, comment_id: str, body: str) -> None:
+        """Replace the text of comment `comment_id` on the issue."""
+        ...
+
+    def get_issue(self, project: HostProject, number: int) -> HostIssue:
+        """The issue's title, body, state, labels and human comments; HostError when it is not an issue."""
+        ...
 
     def issue_comments(self, project: HostProject, number: int) -> list[IssueComment]: ...
 

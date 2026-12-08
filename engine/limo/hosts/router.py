@@ -2,6 +2,7 @@ from typing import Protocol
 
 from limo.hosts.ports import (
     HostError,
+    HostIssue,
     HostProject,
     IssueComment,
     IssueRef,
@@ -71,8 +72,14 @@ class RoutedHost:
     def add_issue_label(self, project: HostProject, number: int, label: str) -> None:
         self._pick(project).add_issue_label(project, number, label)
 
-    def comment_issue(self, project: HostProject, number: int, body: str) -> None:
-        self._pick(project).comment_issue(project, number, body)
+    def comment_issue(self, project: HostProject, number: int, body: str) -> str:
+        return self._pick(project).comment_issue(project, number, body)
+
+    def edit_issue_comment(self, project: HostProject, number: int, comment_id: str, body: str) -> None:
+        self._pick(project).edit_issue_comment(project, number, comment_id, body)
+
+    def get_issue(self, project: HostProject, number: int) -> HostIssue:
+        return self._pick(project).get_issue(project, number)
 
     def issue_comments(self, project: HostProject, number: int) -> list[IssueComment]:
         return self._pick(project).issue_comments(project, number)

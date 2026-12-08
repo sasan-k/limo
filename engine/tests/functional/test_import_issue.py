@@ -1,0 +1,184 @@
+"""Import issue: a host issue becomes a requirement; its only ticket adopts the issue (no new one)."""
+
+from typing import Any
+
+from fastapi.testclient import TestClient
+
+from limo.config import Settings
+from tests.builders import add_cart_project, set_status, wait_run, write_workspace_file
+from tests.fakes.host import FakeHost
+from tests.functional.test_issues import POSTS_FEATURE, POSTS_MAP
+
+IMPORT = "/api/projects/shop/requirements/import"
+TWO_TICKETS = (
+    POSTS_MAP
+    + """  - id: TKT-5
+    title: Posts can be deleted
+    scope: [api]
+    scenarios: [SC-4]
+    depends_on: []
+"""
+)
+
+
+def _step(client: TestClient) -> None:
+    r = client.post("/api/projects/shop/step")
+    assert r.status_code == 200
+    if r.json()["run"] is not None:
+        wait_run(client, r.json()["run"]["id"])
+
+
+def _cart_done(client: TestClient, settings: Settings, tmp_path: Any) -> None:
+    """The cart project with its RQ-1 tickets done, so only the imported requirement's tickets sync."""
+    add_cart_project(client, tmp_path, queue=False)
+    for ticket in ("TKT-1", "TKT-2", "TKT-3"):
+        set_status(settings, "shop", ticket, "done")
+
+
+def _ticket(settings: Settings, map_yaml: str = POSTS_MAP) -> None:
+    write_workspace_file(settings, "shop", "work/requirements/RQ-2/map.yaml", map_yaml)
+    write_workspace_file(settings, "shop", "work/requirements/RQ-2/scenarios/a.feature", POSTS_FEATURE)
+
+
+def test_import_issue_makes_a_requirement_from_its_text_and_comments(
+    client: TestClient, host: FakeHost, settings: Settings, tmp_path: Any
+) -> None:
+    add_cart_project(client, tmp_path, queue=False)
+    number = host.add_issue("List posts", "Readers want a list of posts.", ["feature"])
+    host.issue_reply(number, "Newest first, please.", "alice")
+    host.issue_reply(number, "<!-- agent -->\nstatus", "dev")  # the engine's own comment is left out
+
+    r = client.post(IMPORT, json={"issue": f"#{number}"})
+
+    assert r.status_code == 201
+    body = r.json()
+    assert body["id"] == "RQ-2"
+    assert body["status"] == "new"
+    assert body["title"] == "List posts"
+    assert body["source"] == {"number": number, "url": f"https://host.example/issues/{number}"}
+    detail = client.get("/api/projects/shop/requirements/RQ-2").json()
+    assert "Readers want a list of posts." in detail["body"]
+    assert "(labels: feature)" in detail["body"]
+    assert "**@alice:**\n\nNewest first, please." in detail["body"]
+    assert "status" not in detail["body"]
+
+
+def test_an_edit_keeps_the_source_issue(client: TestClient, host: FakeHost, tmp_path: Any) -> None:
+    add_cart_project(client, tmp_path, queue=False)
+    number = host.add_issue("List posts", "text")
+    client.post(IMPORT, json={"issue": str(number)})
+
+    r = client.put("/api/projects/shop/requirements/RQ-2", json={"body": "# List posts\n\nbetter text"})
+
+    assert r.status_code == 200
+    assert r.json()["source"]["number"] == number
+
+
+def test_an_issue_is_imported_once(client: TestClient, host: FakeHost, tmp_path: Any) -> None:
+    add_cart_project(client, tmp_path, queue=False)
+    number = host.add_issue("List posts")
+    assert client.post(IMPORT, json={"issue": str(number)}).status_code == 201
+
+    r = client.post(IMPORT, json={"issue": f"#{number}"})
+
+    assert r.status_code == 409
+    assert r.json()["error"]["code"] == "issue_imported"
+    assert "RQ-2" in r.json()["error"]["message"]
+
+
+def test_a_closed_issue_is_not_imported(client: TestClient, host: FakeHost, tmp_path: Any) -> None:
+    add_cart_project(client, tmp_path, queue=False)
+    number = host.add_issue("Old")
+    host.issues[number].state = "closed"
+
+    r = client.post(IMPORT, json={"issue": str(number)})
+
+    assert r.status_code == 409
+    assert r.json()["error"]["code"] == "issue_closed"
+
+
+def test_an_issue_of_another_repo_or_a_bad_reference_is_refused(
+    client: TestClient, host: FakeHost, tmp_path: Any
+) -> None:
+    add_cart_project(client, tmp_path, queue=False)
+
+    other = client.post(IMPORT, json={"issue": "https://github.com/someone/else/issues/3"})
+    nonsense = client.post(IMPORT, json={"issue": "posts please"})
+
+    assert other.status_code == 422
+    assert other.json()["error"]["code"] == "issue_other_repo"
+    assert nonsense.status_code == 422
+    assert not any(call[0] == "get_issue" for call in host.calls)
+
+
+def test_a_host_failure_is_502_and_makes_nothing(client: TestClient, host: FakeHost, tmp_path: Any) -> None:
+    add_cart_project(client, tmp_path, queue=False)
+
+    r = client.post(IMPORT, json={"issue": "42"})  # no such issue
+
+    assert r.status_code == 502
+    assert r.json()["error"]["code"] == "host_error"
+    assert [rq["id"] for rq in client.get("/api/projects/shop/requirements").json()] == []
+
+
+def test_the_only_ticket_adopts_the_imported_issue(
+    client: TestClient, host: FakeHost, settings: Settings, tmp_path: Any
+) -> None:
+    _cart_done(client, settings, tmp_path)
+    number = host.add_issue("List posts", "Readers want a list of posts.")
+    client.post(IMPORT, json={"issue": str(number)})
+    _ticket(settings)
+
+    _step(client)
+
+    assert not any(call[0] == "create_issue" for call in host.calls)
+    issue = host.issues[number]
+    assert issue.title == "List posts"  # the human's title and text stay
+    assert issue.body == "Readers want a list of posts."
+    assert issue.labels == ["agent:todo"]
+    [comment] = issue.comments
+    assert comment.body.startswith("<!-- agent -->")
+    assert "**TKT-4: Posts can be listed**" in comment.body
+    board = client.get("/api/projects/shop/board").json()
+    ticket = next(t for t in board["tickets"] if t["id"] == "TKT-4")
+    assert ticket["issue"]["number"] == number
+
+
+def test_an_adopted_issue_gets_its_comment_edited_not_its_body(
+    client: TestClient, host: FakeHost, settings: Settings, tmp_path: Any
+) -> None:
+    _cart_done(client, settings, tmp_path)
+    number = host.add_issue("List posts", "Readers want a list of posts.")
+    client.post(IMPORT, json={"issue": str(number)})
+    _ticket(settings)
+    _step(client)
+    set_status(settings, "shop", "TKT-4", "abandoned")
+    write_workspace_file(settings, "shop", "work/requirements/RQ-2/scenarios/a.feature", POSTS_FEATURE + "\n")
+    write_workspace_file(
+        settings, "shop", "work/plans/TKT-4.md", "---\nticket: TKT-4\n---\n# Plan\n\nA new plan.\n"
+    )
+
+    _step(client)
+
+    issue = host.issues[number]
+    assert issue.body == "Readers want a list of posts."
+    assert issue.labels == ["agent:abandoned"]
+    assert len(issue.comments) == 1
+    assert ("edit_issue_comment", number) in host.calls
+    assert "A new plan." in issue.comments[0].body
+    assert not any(call[0] == "set_issue_body" for call in host.calls)
+
+
+def test_two_tickets_open_their_own_issues(
+    client: TestClient, host: FakeHost, settings: Settings, tmp_path: Any
+) -> None:
+    _cart_done(client, settings, tmp_path)
+    number = host.add_issue("Posts", "Posts can be listed and deleted.")
+    client.post(IMPORT, json={"issue": str(number)})
+    _ticket(settings, TWO_TICKETS)
+
+    _step(client)
+
+    titles = sorted(i.title for n, i in host.issues.items() if n != number)
+    assert titles == ["TKT-4: Posts can be listed", "TKT-5: Posts can be deleted"]
+    assert host.issues[number].comments == []

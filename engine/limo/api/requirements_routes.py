@@ -3,7 +3,14 @@ from typing import Annotated
 from fastapi import APIRouter, Path, Response
 
 from limo.agents.models import Run
-from limo.requirements.models import GuideTick, Requirement, RequirementDetail, RequirementIn, TicketFeedback
+from limo.requirements.models import (
+    GuideTick,
+    ImportIssueIn,
+    Requirement,
+    RequirementDetail,
+    RequirementIn,
+    TicketFeedback,
+)
 from limo.requirements.service import RequirementService
 
 RQ = r"^RQ-\d+$"
@@ -15,6 +22,8 @@ def requirements_router(service: RequirementService) -> APIRouter:
     @router.post("", status_code=201, response_model=Requirement)
     def create_requirement(name: str, body: RequirementIn) -> Requirement:
         return service.create(name, body)
+
+    _import_routes(router, service)
 
     @router.get("", response_model=list[Requirement])
     def list_requirements(name: str) -> list[Requirement]:
@@ -53,6 +62,14 @@ def requirements_router(service: RequirementService) -> APIRouter:
 
     _guide_routes(router, service)
     return router
+
+
+def _import_routes(router: APIRouter, service: RequirementService) -> None:
+    """Import issue: an issue on the project's repo becomes a new requirement."""
+
+    @router.post("/import", status_code=201, response_model=Requirement)
+    def import_issue(name: str, body: ImportIssueIn) -> Requirement:
+        return service.import_issue(name, body.issue)
 
 
 def _guide_routes(router: APIRouter, service: RequirementService) -> None:

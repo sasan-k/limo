@@ -132,6 +132,50 @@ test("Intake saves the pasted body as a new requirement and opens it", async () 
   });
 });
 
+test("Import issue makes a requirement from an issue and shows where it came from", async () => {
+  const source = { number: 12, url: "https://github.com/acme/shop/issues/12" };
+  const imported = requirement({ id: "RQ-5", title: "List posts", status: "new", source });
+  const routes = {
+    current: {
+      "/api/projects": [{ name: "shop" }],
+      [BASE]: [] as Requirement[],
+      [`POST ${BASE}/import`]: { status: 201, body: imported },
+      [`${BASE}/RQ-5`]: detail({ ...imported, files: [], runs: [] }),
+    } as Record<string, unknown>,
+  };
+  const calls = serveApi(routes);
+  await openPlan();
+  const button = screen.getByRole("button", { name: "Import issue" });
+  expect(button).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Issue"), { target: { value: "#12" } });
+  routes.current[BASE] = [imported];
+  fireEvent.click(button);
+  const view = within(await screen.findByRole("article", { name: "requirement RQ-5" }));
+  expect(view.getByRole("link", { name: /Imported from issue #12/ })).toHaveAttribute("href", source.url);
+  expect(calls.find((c) => c.method === "POST")).toEqual({
+    method: "POST",
+    path: `${BASE}/import`,
+    body: { issue: "#12" },
+  });
+});
+
+test("Import issue shows why the host refused it", async () => {
+  serveApi({
+    current: {
+      "/api/projects": [{ name: "shop" }],
+      [BASE]: [] as Requirement[],
+      [`POST ${BASE}/import`]: {
+        status: 409,
+        body: { error: { code: "issue_imported", message: "issue #12 is already imported as RQ-3" } },
+      },
+    },
+  });
+  await openPlan();
+  fireEvent.change(screen.getByLabelText("Issue"), { target: { value: "12" } });
+  fireEvent.click(screen.getByRole("button", { name: "Import issue" }));
+  expect(await screen.findByText(/already imported as RQ-3/)).toBeInTheDocument();
+});
+
 test("Create tickets starts spec for a new requirement; a failed one offers a retry", async () => {
   const routes = {
     current: {

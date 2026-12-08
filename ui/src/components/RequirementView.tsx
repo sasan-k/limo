@@ -1,5 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileText, MessageCircleQuestion, Pencil, Play, RotateCcw, Trash2 } from "lucide-react";
+import {
+  CircleDot,
+  ExternalLink,
+  FileText,
+  MessageCircleQuestion,
+  Pencil,
+  Play,
+  RotateCcw,
+  Trash2,
+} from "lucide-react";
 import { useState } from "react";
 
 import { deleteResource, getJson, postJson, putJson } from "@/api/client";
@@ -169,6 +178,22 @@ function SpecRuns({ detail }: { detail: RequirementDetail }) {
   );
 }
 
+/** The host issue the document was imported from, opened in a new tab. */
+function SourceIssue({ source }: { source: NonNullable<RequirementDetail["source"]> }) {
+  return (
+    <a
+      href={source.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="text-muted-foreground flex w-fit items-center gap-1 text-xs font-medium hover:underline"
+    >
+      <CircleDot aria-hidden className="size-3.5" />
+      Imported from issue #{source.number}
+      <ExternalLink aria-hidden className="size-3" />
+    </a>
+  );
+}
+
 /** One requirement document: its request, the files spec wrote, and what each spec run loaded. */
 export function RequirementView(props: { project: string; id: string; onDeleted: () => void }) {
   const base = `/api/projects/${encodeURIComponent(props.project)}/requirements/${props.id}`;
@@ -188,6 +213,7 @@ export function RequirementView(props: { project: string; id: string; onDeleted:
           <StatusBadge kind="requirement" status={d.status} />
         </div>
         <h2 className="text-lg font-semibold">{d.title}</h2>
+        {d.source && <SourceIssue source={d.source} />}
       </header>
       {d.status === "questions" && (
         <Notice tone="warning" icon={MessageCircleQuestion}>

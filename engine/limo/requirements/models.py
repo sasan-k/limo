@@ -4,6 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from limo.agents.models import Run, ToolCall
 from limo.artifacts.models import ArtifactReview
+from limo.requirements.importing import IssueSource
 
 RequirementStatus = Literal["new", "specifying", "questions", "ticketed", "done", "failed"]
 
@@ -14,6 +15,14 @@ class RequirementIn(BaseModel):
     body: str = Field(min_length=1, max_length=200_000)
 
 
+class ImportIssueIn(BaseModel):
+    """Import issue: the issue's number (`123`, `#123`) or URL on the project's repo."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    issue: str = Field(min_length=1, max_length=500)
+
+
 class Requirement(BaseModel):
     id: str
     title: str
@@ -21,6 +30,7 @@ class Requirement(BaseModel):
     error: str | None
     created_at: str
     review: ArtifactReview | None = None  # the branch its files wait on for review (limo/RQ-n)
+    source: IssueSource | None = None  # the host issue it was imported from
 
 
 class RequirementFile(BaseModel):

@@ -961,6 +961,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{name}/requirements/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import Issue */
+        post: operations["import_issue_api_projects__name__requirements_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{name}/requirements/{rq}": {
         parameters: {
             query?: never;
@@ -1875,6 +1892,14 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /**
+         * ImportIssueIn
+         * @description Import issue: the issue's number (`123`, `#123`) or URL on the project's repo.
+         */
+        ImportIssueIn: {
+            /** Issue */
+            issue: string;
+        };
         /** InFlightCall */
         InFlightCall: {
             /** Name */
@@ -1948,6 +1973,16 @@ export interface components {
             run_id: string | null;
             /** Human Input */
             human_input: boolean;
+        };
+        /**
+         * IssueSource
+         * @description The host issue a requirement was imported from.
+         */
+        IssueSource: {
+            /** Number */
+            number: number;
+            /** Url */
+            url: string;
         };
         /**
          * IssueSync
@@ -2276,6 +2311,7 @@ export interface components {
             /** Created At */
             created_at: string;
             review?: components["schemas"]["ArtifactReview"] | null;
+            source?: components["schemas"]["IssueSource"] | null;
         };
         /**
          * RequirementCost
@@ -2309,6 +2345,7 @@ export interface components {
             /** Created At */
             created_at: string;
             review?: components["schemas"]["ArtifactReview"] | null;
+            source?: components["schemas"]["IssueSource"] | null;
             /** Body */
             body: string;
             /** Files */
@@ -4953,6 +4990,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RequirementIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Requirement"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_issue_api_projects__name__requirements_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportIssueIn"];
             };
         };
         responses: {

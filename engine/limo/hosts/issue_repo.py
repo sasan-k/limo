@@ -11,6 +11,7 @@ class IssueRow:
     url: str
     status: str
     body_hash: str = ""
+    comment_id: str = ""  # set when the ticket adopted an imported issue: the comment that carries its status
 
 
 class IssueRepo:
@@ -21,7 +22,7 @@ class IssueRepo:
         conn = connect(self._db_path)
         try:
             rows = conn.execute(
-                "SELECT ticket, number, url, status, body_hash FROM issues WHERE project_id = ?",
+                "SELECT ticket, number, url, status, body_hash, comment_id FROM issues WHERE project_id = ?",
                 (project_id,),
             ).fetchall()
         finally:
@@ -32,9 +33,9 @@ class IssueRepo:
         conn = connect(self._db_path)
         try:
             conn.execute(
-                "INSERT INTO issues (project_id, ticket, number, url, status, body_hash)"
-                " VALUES (?, ?, ?, ?, ?, ?)",
-                (project_id, row.ticket, row.number, row.url, row.status, row.body_hash),
+                "INSERT INTO issues (project_id, ticket, number, url, status, body_hash, comment_id)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (project_id, row.ticket, row.number, row.url, row.status, row.body_hash, row.comment_id),
             )
             conn.commit()
         finally:
