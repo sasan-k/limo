@@ -389,6 +389,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{name}/tickets/{ticket}/build-model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Build Model */
+        put: operations["set_build_model_api_projects__name__tickets__ticket__build_model_put"];
+        post?: never;
+        /** Reset Build Model */
+        delete: operations["reset_build_model_api_projects__name__tickets__ticket__build_model_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/agents/{name}/files": {
         parameters: {
             query?: never;
@@ -1630,6 +1648,20 @@ export interface components {
             /** Agent */
             agent?: ("architecture" | "spec" | "plan" | "build" | "verify" | "close" | "resolver" | "guide") | null;
         };
+        /** BuildModel */
+        BuildModel: {
+            /** Model */
+            model: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "user" | "plan" | "agent";
+            /** Complexity */
+            complexity?: ("low" | "medium" | "high") | null;
+            /** Plan Model */
+            plan_model?: string | null;
+        };
         /** CommitAuthor */
         CommitAuthor: {
             /** Name */
@@ -2638,6 +2670,7 @@ export interface components {
              * @default []
              */
             waiting_on: string[];
+            build_model?: components["schemas"]["BuildModel"] | null;
         };
         /**
          * TicketFeedback
@@ -3720,6 +3753,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TicketDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_build_model_api_projects__name__tickets__ticket__build_model_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                ticket: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildModel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_build_model_api_projects__name__tickets__ticket__build_model_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                ticket: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildModel"];
                 };
             };
             /** @description Validation Error */

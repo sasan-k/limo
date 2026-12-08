@@ -15,6 +15,7 @@ from limo.agents.architecture_context import (
     run_mode,
     run_repo,
 )
+from limo.agents.build_model import BuildModels
 from limo.agents.build_windows import Window, plan_steps, progress_rel, window_passed, windows
 from limo.agents.cli_runner import CliRunner
 from limo.agents.context_pack import doc_files, parse_context_pack, step_files
@@ -112,6 +113,7 @@ class RunStores:
     gate: StageGate
     audit: ContextAudit = field(default_factory=lambda: ContextAudit(Path(), enabled=False))
     repos: ProjectRepos | None = None  # a project's repos: an architecture run may work on any of them
+    build_models: BuildModels | None = None  # a ticket's build model; None: the agent's
 
 
 @dataclass(frozen=True)
@@ -180,7 +182,7 @@ class RunService:
             raise NotFound("project_not_found", f"project {project_name} not found")
         if data.agent in ("spec", "guide") and data.requirement is None:
             raise Unprocessable("requirement_required", f"a {data.agent} run needs a requirement (RQ-n)")
-        model = self._stores.agent_settings.get(data.agent) or self._config.models[data.agent]
+        model = self._model(project, data)
         attempts = self._stores.runs.count_attempts(project.id, data.requirement, data.ticket, data.agent)
         attempt = attempts + 1
         run = Run(
@@ -204,6 +206,12 @@ class RunService:
         self._events.publish("run.started", project.id, _payload(run))
         self._pool.submit(self._execute, run, project.id)
         return run
+
+    def _model(self, project: Project, data: RunIn) -> str:
+        """A ticket's build: its own build model; any other run: the agent's."""
+        if data.agent == "build" and data.ticket and self._stores.build_models is not None:
+            return self._stores.build_models.resolve(project, data.ticket).model
+        return self._stores.agent_settings.get(data.agent) or self._config.models[data.agent]
 
     def latest_for_requirement(self, project_id: str, agent: str, requirement: str) -> Run | None:
         return self._stores.runs.latest_for_requirement(project_id, agent, requirement)

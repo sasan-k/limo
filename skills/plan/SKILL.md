@@ -72,6 +72,13 @@ is still a `<repo>/` folder); write only under `work/`.
 Front matter `change: <type>(<scope>)` names the MR title and commit (Conventional Commits): the type that fits the
 change (feat new behaviour, fix a defect, refactor, perf, test, docs, build, ci, chore) and as scope the one area of
 code it changes, a short lowercase word. A split part has its own.
+Front matter `complexity:` picks the model Build runs with (a human can still change it on the ticket). Judge what
+Build must do with this plan, not the feature's size:
+- `low` (Haiku 5.5): every step is mechanical — names, signatures and snippets given; one area, existing patterns.
+- `medium` (Sonnet 5): several files or layers, some judgement within the plan (wiring, tests to make pass, a
+  migration), or a fix pass on review comments.
+- `high` (Opus 4.8): concurrency, security-sensitive code, tricky algorithms or data migrations, a large
+  refactor, or a revision after a failed build. In doubt between two, pick the higher.
 New decision (pattern, lib, protocol, data ownership, or an `nfr.md` row it touches whose ADR column is `pending`):
 1. its *what* as a rule line in Doc updates for the snapshot file it belongs in — that is what agents follow;
 2. a record for humans: `context/adr/ADR-n.md` from `read_ref adr.md`, n from `fx next-adr work context/adr TKT-n`

@@ -12,6 +12,7 @@ export type TicketMove = components["schemas"]["TicketMove"];
 export type ResolverAudit = components["schemas"]["ResolverAudit"];
 export type AuditRun = components["schemas"]["AuditRun"];
 export type TicketDetail = components["schemas"]["TicketDetail"];
+export type BuildModel = components["schemas"]["BuildModel"];
 export type InboxItem = components["schemas"]["InboxItem"];
 export type RunnerSwitch = components["schemas"]["RunnerSwitch"];
 export type Project = components["schemas"]["Project"];

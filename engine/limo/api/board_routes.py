@@ -2,6 +2,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Path, Query
 
+from limo.agents.build_model import BuildModel
+from limo.agents.models import ModelIn
 from limo.board.models import (
     REQUIREMENT_MAX_LENGTH,
     REQUIREMENT_PATTERN,
@@ -36,5 +38,13 @@ def board_router(service: BoardService) -> APIRouter:
     @router.get("/api/projects/{name}/board/{ticket}", response_model=TicketDetail)
     def get_ticket(name: str, ticket: Annotated[str, Path(pattern=TKT)]) -> TicketDetail:
         return service.ticket(name, ticket)
+
+    @router.put("/api/projects/{name}/tickets/{ticket}/build-model", response_model=BuildModel)
+    def set_build_model(name: str, ticket: Annotated[str, Path(pattern=TKT)], body: ModelIn) -> BuildModel:
+        return service.set_build_model(name, ticket, body.model)
+
+    @router.delete("/api/projects/{name}/tickets/{ticket}/build-model", response_model=BuildModel)
+    def reset_build_model(name: str, ticket: Annotated[str, Path(pattern=TKT)]) -> BuildModel:
+        return service.set_build_model(name, ticket, None)
 
     return router

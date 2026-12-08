@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from limo.agents.activity import RunActivity
 from limo.agents.agent_cli import AgentCliRepo, AgentCliSettings
 from limo.agents.agent_service import AgentService
+from limo.agents.build_model import BuildModels, TicketModelRepo
 from limo.agents.cli_runner import CliConfig, CliRunner
 from limo.agents.mcp import McpGateway
 from limo.agents.model_list import ModelCatalog, ModelListRepo
@@ -180,6 +181,9 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     approval_repo = ApprovalRepo(settings.db_path)
     project_repos = ProjectRepos(RepoRepo(settings.db_path))
     audit = ContextAudit(settings.transcripts_dir, settings.context_audit)
+    build_models = BuildModels(
+        TicketModelRepo(settings.db_path), agent_settings, settings.build_models, models["build"]
+    )
     runs = RunService(
         RunStores(
             RunRepo(settings.db_path),
@@ -191,6 +195,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             ApprovalGate(approval_repo, ProjectRepo(settings.db_path), board),
             audit,
             project_repos,
+            build_models,
         ),
         Backends(deps.llm, cli, activity),
         tools,
@@ -343,6 +348,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             MoveRepo(settings.db_path),
             StartedRepo(settings.db_path),
         ),
+        build_models,
     )
     app.include_router(board_router(board_service))
     app.include_router(

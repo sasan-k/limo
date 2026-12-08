@@ -6,6 +6,7 @@ scope: [<tags>]
 revision: <0 = first plan; n = after nth escalation>
 run: <all | fix-<k>>  # which steps Build runs; all = from clean code
 repo: <name>  # multi-repo projects only: the one repo this ticket changes
+complexity: <low | medium | high>  # picks Build's model: low → Haiku 5.5, medium → Sonnet 5, high → Opus 4.8
 change: <type>(<scope>)  # the MR title and commit: <type>(<scope>): <ticket title>; type: feat|fix|refactor|perf|test|docs|build|ci|chore; scope: the area of code it changes, one short lowercase word (e.g. hierarchies, api)
 read: [<every file read while planning, e.g. context/api.md, src/orders/OrderService.ts:10-60>]
 ---

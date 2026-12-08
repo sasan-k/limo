@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+from limo.agents.build_model import BuildModel, BuildModels
 from limo.agents.plan_context import BATCH
 from limo.agents.service import RunService
 from limo.board.models import BatchPlan, Board, BoardTicket, ScenarioText, TicketDetail, TicketIssue, TicketMr
@@ -25,7 +26,9 @@ class BoardService:
         tickets: TicketBoard,
         runs: RunService,
         queues: tuple[QueueRepo, MergeRequestRepo, IssueRepo, MoveRepo, StartedRepo],
+        build_models: BuildModels | None = None,
     ) -> None:
+        self._build_models = build_models
         self._projects = projects
         self._mrs = queues[1]
         self._issues = queues[2]
@@ -109,7 +112,15 @@ class BoardService:
             moves=self._moves.for_ticket(project.name, ticket.id),
             started=ticket.id in self._started.list(project.id),
             waiting_on=[d for d in ticket.depends_on if d not in done and d != ticket.part_of],
+            build_model=self._build_models.resolve(project, ticket.id) if self._build_models else None,
         )
+
+    def set_build_model(self, project_name: str, ticket_id: str, model: str | None) -> BuildModel:
+        """A human's build model for the ticket's next build runs; None returns to the plan's pick."""
+        project = self._project(project_name)
+        if self._build_models is None or not any(t.id == ticket_id for t in self._board(project)):
+            raise NotFound("ticket_not_found", f"ticket {ticket_id} not found")
+        return self._build_models.set(project, ticket_id, model)
 
     def _project(self, name: str) -> Project:
         project = self._projects.get_by_name(name)

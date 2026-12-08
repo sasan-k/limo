@@ -55,6 +55,12 @@ class Settings(BaseSettings):
         "close": "claude-sonnet-5-5",
         "guide": "claude-haiku-5-5",  # the production check guide of a done requirement: short, cheap
     }
+    # Build model per ticket by the plan's `complexity:` (a human can still pick another on the ticket)
+    build_models: dict[str, str] = {
+        "low": "claude-haiku-5-5",
+        "medium": "claude-sonnet-5",
+        "high": "claude-opus-4-8",
+    }
     max_turns: int = 50
     build_window_steps: int = Field(default=10, ge=0)  # plan steps per build session; 0: one session
     context_audit: bool = False  # record agent session transcripts (ADR-22); switchable at /api/context-audit

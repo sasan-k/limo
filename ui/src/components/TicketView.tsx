@@ -5,6 +5,7 @@ import type { RefObject } from "react";
 
 import { getJson } from "@/api/client";
 import type { Run, TicketDetail } from "@/api/types";
+import { BuildModelPicker } from "@/components/BuildModelPicker";
 import { CheckMrButton } from "@/components/CheckMrButton";
 import { ErrorNote, Loading } from "@/components/Notice";
 import { TicketAskResolver } from "@/components/TicketAskResolver";
@@ -34,7 +35,8 @@ function Chip({ children, className }: { children: string; className: string }) 
 }
 
 /** Requirement in its hue; tries turn warning-colored once a stage needed a retry. */
-function Facts({ ticket }: { ticket: TicketDetail["ticket"] }) {
+function Facts({ project, detail }: { project: string; detail: TicketDetail }) {
+  const { ticket } = detail;
   const retried = (n: number) => (n > 1 ? "bg-tone-warning-bg text-tone-warning-fg" : "bg-muted");
   return (
     <dl className="grid grid-cols-[max-content_1fr] items-center gap-x-4 gap-y-1.5 text-sm">
@@ -59,6 +61,14 @@ function Facts({ ticket }: { ticket: TicketDetail["ticket"] }) {
         <Chip className={retried(ticket.plan_tries)}>{`plan ${ticket.plan_tries}`}</Chip>
         <Chip className={retried(ticket.build_tries)}>{`build ${ticket.build_tries}`}</Chip>
       </dd>
+      {detail.build_model && (
+        <>
+          <dt className="text-muted-foreground">Build model</dt>
+          <dd>
+            <BuildModelPicker project={project} ticket={ticket.id} value={detail.build_model} />
+          </dd>
+        </>
+      )}
     </dl>
   );
 }
@@ -152,7 +162,7 @@ function Body({ project, detail }: { project: string; detail: TicketDetail }) {
       <Waits project={project} detail={detail} />
       <Brief brief={detail.brief} />
       <TicketSummary project={project} id={detail.ticket.id} />
-      <Facts ticket={detail.ticket} />
+      <Facts project={project} detail={detail} />
       <TicketSpend runs={detail.runs} />
       <TicketHistory moves={detail.moves} />
       {detail.spec && (
