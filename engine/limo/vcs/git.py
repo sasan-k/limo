@@ -327,6 +327,25 @@ class GitOps:
             return False
         raise GitError(fetched.stderr)
 
+    def branch_digest(self, workspace: Path, branch: str, base: str, limit: int) -> str | None:
+        """What origin's `branch` adds to origin's `base`: its commits, changed files and diff (cut at `limit`
+        characters), as markdown; None when origin has no such branch."""
+        if not self.fetch_branch(workspace, branch) or not self.fetch_branch(workspace, base):
+            return None
+        span = f"origin/{base}...origin/{branch}"
+        log = self._git(workspace, "log", "--format=- %h %s (%an)", f"origin/{base}..origin/{branch}")
+        files = self._git(workspace, "diff", "--stat", span)
+        diff = self._git(workspace, "diff", span)
+        for result in (log, files, diff):
+            self._check(result)
+        text = diff.stdout
+        cut = f"\n… (cut at {limit} characters of {len(text)})\n" if len(text) > limit else ""
+        return (
+            f"## Commits\n\n{log.stdout.strip() or '(none yet)'}\n\n"
+            f"## Files changed\n\n```\n{files.stdout.rstrip()}\n```\n\n"
+            f"## Diff\n\n```diff\n{text[:limit].rstrip()}\n```\n{cut}"
+        )
+
     def behind(self, workspace: Path, base: str) -> bool:
         """origin's `base` (fetched now) has commits the checked-out branch lacks."""
         self.fetch(workspace)

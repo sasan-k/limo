@@ -24,6 +24,13 @@ def _built(status: str = "built") -> list[object]:
     return [tool_use("run_command", {"argv": ["fx", "set", "work", "TKT-1", f"status={status}"]}), final()]
 
 
+def _rename() -> object:
+    """A fix pass's code change."""
+    return tool_use(
+        "write_file", {"path": "src/cart.py", "content": "def cart_total() -> int:\n    return 0\n"}
+    )
+
+
 def _build_and_ship(client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path) -> None:
     add_cart_project(client, tmp_path)
     set_status(settings, "shop", "TKT-1", "planned")
@@ -69,6 +76,9 @@ def test_review_comments_go_to_a_build_fix_pass_and_the_reviewers_are_asked_agai
     assert get_status(settings, "shop", "TKT-1") == "planned"
     report = "work/reports/TKT-1-build-review-1.md"
     llm.script = [
+        tool_use(
+            "write_file", {"path": "src/cart.py", "content": "def cart_total() -> int:\n    return 0\n"}
+        ),
         tool_use("write_file", {"path": report, "content": "- rename: done, total() is cart_total()\n"}),
         *_built(),
     ]
@@ -218,7 +228,7 @@ def test_with_no_reviewers_set_the_commenters_are_asked_again(
     _build_and_ship(client, llm, settings, tmp_path)
     host.request_changes(1, "rename total()", author="ann")
     assert client.post(POLL).json()["changes_requested"] == ["TKT-1"]
-    llm.script = [*_built()]
+    llm.script = [_rename(), *_built()]
     wait_run(client, client.post(STEP).json()["run"]["id"])
     assert client.post(STEP).json()["reason"] == "shipped"
     client.post(POLL)
@@ -370,3 +380,43 @@ def test_a_merge_left_open_with_nothing_to_change_is_concluded_before_the_push(
     assert client.post(STEP).json()["reason"] == "shipped"
     assert _remote_file(tmp_path, "CLAUDE.md") == "house rules, edited by a reviewer\n"
     assert "return 1" in _remote_file(tmp_path, "src/cart.py")
+
+
+@NO_VERIFY
+def test_a_fix_pass_that_changes_nothing_does_not_ask_again(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    """A reviewer bot answers every ask with "still working": that reply starts a fix pass with nothing to
+    change, and asking again would make it reply again, round after round."""
+    _build_and_ship(client, llm, settings, tmp_path)
+    assert client.put("/api/projects/shop/repos/shop/reviewers", json={"reviewers": ["proxima"]}).is_success
+    host.request_changes(1, "rename total()", author="ann")
+    client.post(POLL)
+    llm.script = [_rename(), *_built()]
+    wait_run(client, client.post(STEP).json()["run"]["id"])
+    client.post(STEP)
+    asks = sum(1 for n in host.mrs[1].notes if n.body.startswith(LIMO_MARK))
+    host.request_changes(1, "I'm still working on an earlier request on this one", author="proxima")
+    assert client.post(POLL).json()["changes_requested"] == ["TKT-1"]
+    llm.script = _built()  # nothing to fix
+    wait_run(client, client.post(STEP).json()["run"]["id"])
+    assert client.post(STEP).json()["reason"] == "shipped"
+    client.post(POLL)
+    assert sum(1 for n in host.mrs[1].notes if n.body.startswith(LIMO_MARK)) == asks
+
+
+@NO_VERIFY
+def test_an_approved_mr_is_not_asked_again(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    _build_and_ship(client, llm, settings, tmp_path)
+    assert client.put("/api/projects/shop/repos/shop/reviewers", json={"reviewers": ["proxima"]}).is_success
+    host.approve(1)
+    host.request_changes(1, "Approved, the review came back clean. Nit: rename total()", author="proxima")
+    assert client.post(POLL).json()["changes_requested"] == ["TKT-1"]
+    llm.script = [_rename(), *_built()]
+    wait_run(client, client.post(STEP).json()["run"]["id"])
+    assert client.post(STEP).json()["reason"] == "shipped"
+    client.post(POLL)
+    assert host.mrs[1].reviewers == []
+    assert not any("please review and approve" in n.body for n in host.mrs[1].notes[1:])

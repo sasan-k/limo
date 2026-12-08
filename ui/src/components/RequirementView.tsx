@@ -3,6 +3,8 @@ import {
   CircleDot,
   ExternalLink,
   FileText,
+  GitBranch,
+  GitPullRequest,
   MessageCircleQuestion,
   Pencil,
   Play,
@@ -180,17 +182,28 @@ function SpecRuns({ detail }: { detail: RequirementDetail }) {
 
 /** The host issue the document was imported from, opened in a new tab. */
 function SourceIssue({ source }: { source: NonNullable<RequirementDetail["source"]> }) {
+  const link = "text-muted-foreground flex w-fit items-center gap-1 text-xs font-medium hover:underline";
   return (
-    <a
-      href={source.url}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="text-muted-foreground flex w-fit items-center gap-1 text-xs font-medium hover:underline"
-    >
-      <CircleDot aria-hidden className="size-3.5" />
-      Imported from issue #{source.number}
-      <ExternalLink aria-hidden className="size-3" />
-    </a>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <a href={source.url} target="_blank" rel="noopener noreferrer" className={link}>
+        <CircleDot aria-hidden className="size-3.5" />
+        Imported from issue #{source.number}
+        <ExternalLink aria-hidden className="size-3" />
+      </a>
+      {source.branch && (
+        <span className="text-muted-foreground flex items-center gap-1 text-xs font-medium">
+          <GitBranch aria-hidden className="size-3.5" />
+          continues <span className="font-mono">{source.branch}</span>
+        </span>
+      )}
+      {source.pr && source.pr_url ? (
+        <a href={source.pr_url} target="_blank" rel="noopener noreferrer" className={link}>
+          <GitPullRequest aria-hidden className="size-3.5" />
+          MR/PR #{source.pr}
+          <ExternalLink aria-hidden className="size-3" />
+        </a>
+      ) : null}
+    </div>
   );
 }
 

@@ -6,6 +6,7 @@ from pathlib import Path
 from limo.projects.models import Project, Repo
 from limo.projects.ticket_repos import ProjectRepos
 from limo.vcs.git import GitError, GitOps
+from limo.vcs.ticket_branches import ContinuedBranch, TicketBranchRepo
 
 log = logging.getLogger(__name__)
 
@@ -70,10 +71,22 @@ class TicketWorkspaces:
     (`DEPENDENCY_DIRS`) link to the repo workspace's, so tools like tsc and eslint run there. Removed once the
     ticket is done or abandoned."""
 
-    def __init__(self, git: GitOps, root: Path, repos: ProjectRepos) -> None:
+    def __init__(
+        self, git: GitOps, root: Path, repos: ProjectRepos, branches: TicketBranchRepo | None = None
+    ) -> None:
         self._git = git
         self._root = root
         self._repos = repos
+        self._branches = branches
+
+    def continued(self, project: Project, ticket: str) -> ContinuedBranch | None:
+        """The branch already started on the ticket's imported issue that it continues, or None."""
+        return self._branches.get(project.id, ticket) if self._branches is not None else None
+
+    def branch(self, project: Project, ticket: str) -> str:
+        """The ticket's branch: the one it continues, else `limo/<ticket>`."""
+        continued = self.continued(project, ticket)
+        return continued.branch if continued is not None else ticket_branch(ticket)
 
     def path(self, project: Project, ticket: str) -> Path:
         return ticket_workspace(self._root, project.name, ticket)
@@ -96,7 +109,7 @@ class TicketWorkspaces:
 
     def _create(self, project: Project, repo: Repo, path: Path, ticket: str) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        self._git.add_worktree(Path(repo.workspace), path, ticket_branch(ticket), repo.default_branch)
+        self._git.add_worktree(Path(repo.workspace), path, self.branch(project, ticket), repo.default_branch)
         shared = Path(project.workspace) / WORK
         link = path / WORK
         if link.is_dir() and not link.is_symlink():
@@ -122,7 +135,8 @@ class TicketWorkspaces:
         if self._git.merging(path):
             return self._git.unmerged(path)
         base = self.repo(project, ticket).default_branch
-        refs = [ref for ref in (ticket_branch(ticket), base) if self._behind(path, ref, ticket)]
+        own = self.branch(project, ticket)
+        refs = [ref for ref in (own, base) if self._behind(path, ref, own)]
         if not refs:
             return []
         self._git.commit_all(path, f"Limo: work in progress before merging origin/{refs[0]}", LINKED)
@@ -164,11 +178,13 @@ class TicketWorkspaces:
     def behind_remote(self, project: Project, ticket: str) -> bool:
         """origin's copy of the ticket's branch has commits the worktree lacks: a push would be rejected."""
         path = self.path(project, ticket)
-        return path.is_dir() and self._behind(path, ticket_branch(ticket), ticket)
+        own = self.branch(project, ticket)
+        return path.is_dir() and self._behind(path, own, own)
 
-    def _behind(self, path: Path, ref: str, ticket: str) -> bool:
-        """origin's `ref` (fetched now) has commits HEAD lacks; the ticket's own branch is fetched by name."""
-        if ref == ticket_branch(ticket) and not self._git.fetch_branch(path, ref):
+    def _behind(self, path: Path, ref: str, own: str) -> bool:
+        """origin's `ref` (fetched now) has commits HEAD lacks; the ticket's own branch (`own`) is fetched by
+        name."""
+        if ref == own and not self._git.fetch_branch(path, ref):
             return False
         return self._git.behind(path, ref)
 
@@ -185,7 +201,7 @@ class TicketWorkspaces:
             return None
         base = self.repo(project, ticket).default_branch
         behind = self._git.behind_count(path, base)
-        branch = ticket_branch(ticket)
+        branch = self.branch(project, ticket)
         if behind is None:
             return f"{branch}: not compared with origin/{base}"
         if behind == 0:
@@ -203,7 +219,7 @@ class TicketWorkspaces:
         if path.is_dir():
             self._git.fetch(path)
             base = self.repo(project, ticket).default_branch
-            to = self._git.restart_point(path, ticket_branch(ticket), base)
+            to = self._git.restart_point(path, self.branch(project, ticket), base)
             self._git.reset_workspace(path, KEEP_ON_RESET, to)
             link_dependencies(Path(self.repo(project, ticket).workspace), path)
 

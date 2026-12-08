@@ -30,7 +30,7 @@ from datetime import datetime, timezone
 
 STATUSES = {"todo", "planned", "built", "verified", "review", "done", "blocked", "abandoned", "awaiting_approval"}
 ADR_STATUSES = {"proposed", "accepted", "rejected"}
-KEYS = ["id", "title", "scope", "scenarios", "depends_on", "part_of"]
+KEYS = ["id", "title", "scope", "scenarios", "depends_on", "part_of", "continues"]
 STATE_KEYS = ["status", "build_tries", "plan_tries"]
 LIST_KEYS = {"scope", "scenarios", "depends_on"}
 INT_KEYS = {"build_tries", "plan_tries"}
@@ -252,8 +252,8 @@ def cmd_tickets(work):
 
 def cmd_board(work):
     _, tickets = load_tickets(work)
-    keys = ["id", "title", "requirement", "status", "scope", "scenarios", "depends_on", "part_of", "build_tries",
-            "plan_tries"]
+    keys = ["id", "title", "requirement", "status", "scope", "scenarios", "depends_on", "part_of", "continues",
+            "build_tries", "plan_tries"]
     print(json.dumps([{k: t.get(k, [] if k in LIST_KEYS else "") for k in keys} for t in tickets]))
 
 

@@ -55,7 +55,13 @@ def test_import_issue_makes_a_requirement_from_its_text_and_comments(
     assert body["id"] == "RQ-2"
     assert body["status"] == "new"
     assert body["title"] == "List posts"
-    assert body["source"] == {"number": number, "url": f"https://host.example/issues/{number}"}
+    assert body["source"] == {
+        "number": number,
+        "url": f"https://host.example/issues/{number}",
+        "branch": "",
+        "pr": 0,
+        "pr_url": "",
+    }
     detail = client.get("/api/projects/shop/requirements/RQ-2").json()
     assert "Readers want a list of posts." in detail["body"]
     assert "(labels: feature)" in detail["body"]

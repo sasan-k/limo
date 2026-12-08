@@ -6,6 +6,7 @@ from limo.hosts.ports import (
     HostProject,
     IssueComment,
     IssueRef,
+    LinkedWork,
     MergeRequestRef,
     MrChanges,
     MrStatus,
@@ -80,6 +81,9 @@ class RoutedHost:
 
     def get_issue(self, project: HostProject, number: int) -> HostIssue:
         return self._pick(project).get_issue(project, number)
+
+    def linked_work(self, project: HostProject, number: int) -> list[LinkedWork]:
+        return self._pick(project).linked_work(project, number)
 
     def add_sub_issue(self, project: HostProject, parent: int, child: int) -> None:
         self._pick(project).add_sub_issue(project, parent, child)

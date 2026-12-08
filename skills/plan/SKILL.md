@@ -15,6 +15,9 @@ Already in your task (do not read them again): the context docs of 2 and `layout
 2. Always: `context/INDEX.md`, `code-rules.md`, `security.md`, `performance.md`, `testing.md`
 3. Context files the INDEX routing table names for this ticket's scope
 4. Plans of `depends_on` tickets — Design section only
+4b. Ticket with `continues: <branch>` in map.yaml: `work/requirements/RQ-n/started.md` (the branch's commits and
+   diff). That code is already on the branch Build works on: plan only what is still missing, keep what fits,
+   and name in Design what you keep and what you change.
 5. Code: reference files from layout.md first; grep + line ranges; ≤ 15 code files. Count them: past 15, stop
    reading and plan from what you have; a file you only need for one signature is a grep, not a read.
 Revision (plan exists): read the latest `work/reports/TKT-n-verify-*.md` or `TKT-n-build-*.md`; change only what it

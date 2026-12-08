@@ -33,6 +33,7 @@ class MrRecord:
     approved: bool = False  # approved on the host at the last check
     auto_merge: str = ""  # '' not checked | on | off (repo setting) | waiting (depends_on) | refused
     auto_merge_error: str = ""  # the host's reason when refused
+    asked_sha: str = ""  # the MR's head commit when its reviewers were last asked
 
 
 def _record(row: sqlite3.Row) -> MrRecord:
@@ -74,7 +75,7 @@ class MergeRequestRepo:
             rows = conn.execute(
                 "SELECT id, project_id, ticket, number, url, branch, state,"
                 " last_review_id, needs_push, auto_merge_pending, ask_pending, checked_sha, ruled, seen,"
-                " approved, auto_merge, auto_merge_error"
+                " approved, auto_merge, auto_merge_error, asked_sha"
                 " FROM merge_requests"
                 " WHERE project_id = ? AND state = 'open' ORDER BY id",
                 (project_id,),
@@ -90,7 +91,7 @@ class MergeRequestRepo:
             rows = conn.execute(
                 "SELECT id, project_id, ticket, number, url, branch, state,"
                 " last_review_id, needs_push, auto_merge_pending, ask_pending, checked_sha, ruled, seen,"
-                " approved, auto_merge, auto_merge_error"
+                " approved, auto_merge, auto_merge_error, asked_sha"
                 " FROM merge_requests"
                 " WHERE project_id = ? ORDER BY id",
                 (project_id,),
@@ -163,6 +164,14 @@ class MergeRequestRepo:
         conn = connect(self._db_path)
         try:
             conn.execute("UPDATE merge_requests SET ask_pending = ? WHERE id = ?", (value, mr_id))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def set_asked(self, mr_id: int, sha: str) -> None:
+        conn = connect(self._db_path)
+        try:
+            conn.execute("UPDATE merge_requests SET asked_sha = ? WHERE id = ?", (sha, mr_id))
             conn.commit()
         finally:
             conn.close()

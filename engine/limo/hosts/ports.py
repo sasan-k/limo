@@ -69,6 +69,15 @@ class HostIssue:
 
 
 @dataclass(frozen=True)
+class LinkedWork:
+    """Work already started on an issue: a branch of the repo, and its open MR/PR when it has one."""
+
+    branch: str
+    pr: int = 0
+    pr_url: str = ""
+
+
+@dataclass(frozen=True)
 class RepoPermissions:
     can_push: bool
 
@@ -144,6 +153,12 @@ class RepoHost(Protocol):
         """The issue's title, body, state, labels and human comments; HostError when it is not an issue."""
         ...
 
+    def linked_work(self, project: HostProject, number: int) -> list[LinkedWork]:
+        """Branches of the repo already tied to the issue, open MRs/PRs that close it first (GitHub: PRs whose
+        text closes it, branches linked under Development; GitLab: related open MRs, branches named
+        `<number>-…`). Forks are left out: their branches cannot be pushed to."""
+        ...
+
     def add_sub_issue(self, project: HostProject, parent: int, child: int) -> None:
         """Put issue `child` under issue `parent` (GitHub: a sub-issue; GitLab: a linked issue)."""
         ...
@@ -163,6 +178,14 @@ class RepoAccess(Protocol):
     def repo_access(self, project: HostProject) -> RepoPermissions:
         """What the configured token may do on the project's repo; HostError when it cannot see it."""
         ...
+
+
+def unique_work(found: list[LinkedWork]) -> list[LinkedWork]:
+    """One entry per branch, the first (an MR/PR before a bare branch)."""
+    seen: dict[str, LinkedWork] = {}
+    for work in found:
+        seen.setdefault(work.branch, work)
+    return list(seen.values())
 
 
 def new_since(comments: list[ReviewComment], last_id: str | None) -> list[ReviewComment]:

@@ -1,6 +1,7 @@
 # Ticket map — strict format, parsed by fx. Do not add other keys.
 # Status + tries are not here: they live in the engine DB (`fx status`, `fx set`).
 # scope: tags from context/INDEX.md. scenarios: ≤ 6. depends_on: ticket ids (DAG, no cycles).
+# continues: optional, on one ticket only: the branch already started that request.md names (see started.md).
 requirement: RQ-<n>
 tickets:
   - id: TKT-1

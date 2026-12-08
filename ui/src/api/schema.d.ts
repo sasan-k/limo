@@ -1983,6 +1983,21 @@ export interface components {
             number: number;
             /** Url */
             url: string;
+            /**
+             * Branch
+             * @default
+             */
+            branch: string;
+            /**
+             * Pr
+             * @default 0
+             */
+            pr: number;
+            /**
+             * Pr Url
+             * @default
+             */
+            pr_url: string;
         };
         /**
          * IssueSync

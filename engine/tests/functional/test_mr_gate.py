@@ -248,6 +248,7 @@ def test_an_mr_still_waiting_to_ask_is_asked_on_the_next_check_while_its_pipelin
     mr = repo.open_for_ticket(project.id, "TKT-1")
     assert mr is not None
     repo.set_ask_pending(mr.id, "new")
+    repo.set_asked(mr.id, "")  # such an MR was never asked
     host.mrs[1].ci = "running"
     client.post(POLL)
     assert host.mrs[1].reviewers == ["proxima"]

@@ -10,6 +10,7 @@ from limo.hosts.ports import (
     HostProject,
     IssueComment,
     IssueRef,
+    LinkedWork,
     MergeRequestRef,
     MrChanges,
     MrStatus,
@@ -28,6 +29,7 @@ class FakeIssue:
     # comment id -> who wrote it (else the signed-in user)
     authors: dict[str, str] = field(default_factory=dict)
     children: list[int] = field(default_factory=list)  # its sub-issues
+    linked: list[LinkedWork] = field(default_factory=list)  # work already started on it
 
 
 @dataclass
@@ -207,6 +209,11 @@ class FakeHost:
                 if not c.body.startswith(OWN_MARKS)
             ),
         )
+
+    def linked_work(self, project: HostProject, number: int) -> list[LinkedWork]:
+        self._check("linked_work")
+        self.calls.append(("linked_work", number))
+        return list(self.issues[number].linked)
 
     def add_sub_issue(self, project: HostProject, parent: int, child: int) -> None:
         self._check("add_sub_issue")

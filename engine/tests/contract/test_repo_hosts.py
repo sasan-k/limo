@@ -13,6 +13,7 @@ from limo.hosts.ports import (
     HostIssue,
     HostProject,
     IssueComment,
+    LinkedWork,
     MergeRequestRef,
     MrChanges,
     MrStatus,
@@ -729,3 +730,88 @@ def test_clear_issue_status_removes_only_the_engines_labels(respx_mock, host_kin
     assert gone.called
     if host_kind == "gitlab":
         assert body_of(gone) == {"remove_labels": "agent:todo,limo:built"}
+
+
+def test_github_linked_work_reads_closing_prs_and_linked_branches(respx_mock):
+    host = make_host("github")
+    route = respx_mock.post(f"{GH}/graphql").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "data": {
+                    "repository": {
+                        "issue": {
+                            "closedByPullRequestsReferences": {
+                                "nodes": [
+                                    {
+                                        "number": 9,
+                                        "url": "https://github.com/acme/shop/pull/9",
+                                        "headRefName": "7-tax",
+                                        "state": "OPEN",
+                                        "headRepository": {"nameWithOwner": "acme/shop"},
+                                    },
+                                    {
+                                        "number": 10,
+                                        "url": "u",
+                                        "headRefName": "fork-tax",
+                                        "state": "OPEN",
+                                        "headRepository": {"nameWithOwner": "someone/shop"},
+                                    },
+                                ]
+                            },
+                            "linkedBranches": {
+                                "nodes": [{"ref": {"name": "7-tax"}}, {"ref": {"name": "7-more"}}]
+                            },
+                        }
+                    }
+                }
+            },
+        )
+    )
+
+    work = host.linked_work(project_for("github"), 7)
+
+    assert work == [LinkedWork("7-tax", 9, "https://github.com/acme/shop/pull/9"), LinkedWork("7-more")]
+    assert body_of(route)["variables"] == {"owner": "acme", "name": "shop", "number": 7}
+
+
+def test_gitlab_linked_work_reads_related_mrs_and_issue_branches(respx_mock):
+    host = make_host("gitlab")
+    respx_mock.get(f"{GL_PROJECT}/issues/7/related_merge_requests").mock(
+        return_value=httpx.Response(
+            200,
+            json=[
+                {
+                    "iid": 3,
+                    "web_url": "w3",
+                    "source_branch": "7-tax",
+                    "state": "opened",
+                    "source_project_id": 1,
+                    "target_project_id": 1,
+                },
+                {
+                    "iid": 4,
+                    "web_url": "w4",
+                    "source_branch": "old",
+                    "state": "merged",
+                    "source_project_id": 1,
+                    "target_project_id": 1,
+                },
+                {
+                    "iid": 5,
+                    "web_url": "w5",
+                    "source_branch": "fork",
+                    "state": "opened",
+                    "source_project_id": 2,
+                    "target_project_id": 1,
+                },
+            ],
+        )
+    )
+    respx_mock.get(f"{GL_PROJECT}/repository/branches?search=%5E7-").mock(
+        return_value=httpx.Response(200, json=[{"name": "7-tax"}, {"name": "7-docs"}])
+    )
+
+    work = host.linked_work(project_for("gitlab"), 7)
+
+    assert work == [LinkedWork("7-tax", 3, "w3"), LinkedWork("7-docs")]

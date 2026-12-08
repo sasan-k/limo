@@ -17,6 +17,10 @@ ISSUE_URL = re.compile(
 )
 SOURCE = re.compile(r"^source: (\S+)$", re.M)
 SOURCE_ISSUE = re.compile(r"^source_issue: (\d+)$", re.M)
+SOURCE_BRANCH = re.compile(r"^source_branch: (\S+)$", re.M)
+SOURCE_PR = re.compile(r"^source_pr: (\d+) (\S+)$", re.M)
+STARTED_FILE = "started.md"  # what the existing branch already holds, for spec and plan
+DIGEST_LIMIT = 30_000  # characters of the existing branch's diff kept in started.md
 FRONT = re.compile(r"\A---\n(.*?)\n---\n", re.S)
 
 
@@ -25,6 +29,9 @@ class IssueSource(BaseModel):
 
     number: int
     url: str
+    branch: str = ""  # a branch already started on the issue, which one ticket continues
+    pr: int = 0  # that branch's open MR/PR
+    pr_url: str = ""
 
 
 def issue_number(text: str, git_url: str) -> int:
@@ -57,9 +64,36 @@ def request_body(issue: HostIssue) -> str:
     return "\n\n".join(parts)
 
 
+def started_text(source: IssueSource, digest: str) -> str:
+    """started.md: the work already on the issue's branch, which the ticket that continues it builds on."""
+    pr = f" (open MR/PR #{source.pr}: {source.pr_url})" if source.pr else ""
+    return (
+        f"# Work already started on issue #{source.number}\n\n"
+        f"Branch `{source.branch}`{pr} already holds the commits below. The ticket that continues it"
+        " builds on this branch: its plan covers only what is still missing.\n\n"
+        f"{digest}"
+    )
+
+
+def started_note(source: IssueSource) -> str:
+    """The line request.md gets when the issue already has a branch."""
+    pr = f" with open MR/PR #{source.pr}" if source.pr else ""
+    return (
+        f"Work already started: branch `{source.branch}`{pr}; its commits and diff are in {STARTED_FILE}."
+        " Mark the ticket whose scenarios that code covers with `continues: <branch>`."
+    )
+
+
 def source_lines(source: IssueSource | None) -> str:
     """The request.md front matter lines that name the source issue ("" when there is none)."""
-    return f"source: {source.url}\nsource_issue: {source.number}\n" if source else ""
+    if source is None:
+        return ""
+    lines = f"source: {source.url}\nsource_issue: {source.number}\n"
+    if source.branch:
+        lines += f"source_branch: {source.branch}\n"
+    if source.pr:
+        lines += f"source_pr: {source.pr} {source.pr_url}\n"
+    return lines
 
 
 def read_source(request: str) -> IssueSource | None:
@@ -70,7 +104,14 @@ def read_source(request: str) -> IssueSource | None:
     url, number = SOURCE.search(front.group(1)), SOURCE_ISSUE.search(front.group(1))
     if url is None or number is None:
         return None
-    return IssueSource(number=int(number.group(1)), url=url.group(1))
+    branch, pr = SOURCE_BRANCH.search(front.group(1)), SOURCE_PR.search(front.group(1))
+    return IssueSource(
+        number=int(number.group(1)),
+        url=url.group(1),
+        branch=branch.group(1) if branch else "",
+        pr=int(pr.group(1)) if pr else 0,
+        pr_url=pr.group(2) if pr else "",
+    )
 
 
 def requirement_source(workspace: Path, requirement: str) -> IssueSource | None:

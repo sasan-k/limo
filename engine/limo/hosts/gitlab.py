@@ -9,11 +9,13 @@ from limo.hosts.ports import (
     HostProject,
     IssueComment,
     IssueRef,
+    LinkedWork,
     MergeRequestRef,
     MrChanges,
     MrStatus,
     RepoPermissions,
     ReviewComment,
+    unique_work,
 )
 from limo.hosts.repo_url import repo_host
 
@@ -201,6 +203,18 @@ class GitLabHost(HttpHost):
     def edit_issue_comment(self, project: HostProject, number: int, comment_id: str, body: str) -> None:
         path = f"{self._project(project)}/issues/{number}/notes/{comment_id}"
         self._request("PUT", path, {"body": body})
+
+    def linked_work(self, project: HostProject, number: int) -> list[LinkedWork]:
+        base = self._project(project)
+        mrs = self._request("GET", f"{base}/issues/{number}/related_merge_requests") or []
+        found = [
+            LinkedWork(str(mr["source_branch"]), int(mr["iid"]), str(mr["web_url"]))
+            for mr in mrs
+            if mr.get("state") == "opened" and mr.get("source_project_id") == mr.get("target_project_id")
+        ]
+        branches = self._request("GET", f"{base}/repository/branches?search=%5E{number}-") or []
+        found += [LinkedWork(str(b["name"])) for b in branches]
+        return unique_work(found)
 
     def add_sub_issue(self, project: HostProject, parent: int, child: int) -> None:
         project_id = self._request("GET", self._project(project))["id"]

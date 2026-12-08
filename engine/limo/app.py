@@ -101,6 +101,7 @@ from limo.store.db import migrate
 from limo.summary.repo import SummaryRepo
 from limo.summary.service import SummarySources, TicketSummarizer, api_backend, cli_backend
 from limo.vcs.git import GitOps
+from limo.vcs.ticket_branches import TicketBranchRepo
 from limo.vcs.views import PlanViews
 from limo.vcs.worktrees import TicketWorkspaces
 
@@ -217,7 +218,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     )
     git = GitOps(deps.executor, settings.command_timeout_s)
     workspace_lock = threading.RLock()  # one git checkout per project: runner steps and architecture
-    worktrees = TicketWorkspaces(git, settings.tickets_dir, project_repos)
+    worktrees = TicketWorkspaces(git, settings.tickets_dir, project_repos, TicketBranchRepo(settings.db_path))
     views = PlanViews(settings.views_dir, settings.tickets_dir, project_repos)
     reviewers = ReviewerRepo(settings.db_path)
     labels = LabelRepo(settings.db_path)
@@ -241,7 +242,13 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
         runs,
         board,
         RequirementLinks(
-            events, RequirementPublisher(git, artifact_branches), reviews, QueueRepo(settings.db_path), host
+            events,
+            RequirementPublisher(git, artifact_branches),
+            reviews,
+            QueueRepo(settings.db_path),
+            host,
+            git,
+            TicketBranchRepo(settings.db_path),
         ),
     )
     applier = ActionApplier(

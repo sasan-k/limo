@@ -133,7 +133,13 @@ test("Intake saves the pasted body as a new requirement and opens it", async () 
 });
 
 test("Import issue makes a requirement from an issue and shows where it came from", async () => {
-  const source = { number: 12, url: "https://github.com/acme/shop/issues/12" };
+  const source = {
+    number: 12,
+    url: "https://github.com/acme/shop/issues/12",
+    branch: "12-posts",
+    pr: 9,
+    pr_url: "https://github.com/acme/shop/pull/9",
+  };
   const imported = requirement({ id: "RQ-5", title: "List posts", status: "new", source });
   const routes = {
     current: {
@@ -152,6 +158,8 @@ test("Import issue makes a requirement from an issue and shows where it came fro
   fireEvent.click(button);
   const view = within(await screen.findByRole("article", { name: "requirement RQ-5" }));
   expect(view.getByRole("link", { name: /Imported from issue #12/ })).toHaveAttribute("href", source.url);
+  expect(view.getByText("12-posts")).toBeInTheDocument();
+  expect(view.getByRole("link", { name: /MR\/PR #9/ })).toHaveAttribute("href", source.pr_url);
   expect(calls.find((c) => c.method === "POST")).toEqual({
     method: "POST",
     path: `${BASE}/import`,

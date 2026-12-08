@@ -4,6 +4,7 @@ from limo.hosts.ports import (
     HostProject,
     IssueComment,
     IssueRef,
+    LinkedWork,
     MergeRequestRef,
     MrChanges,
     MrStatus,
@@ -59,6 +60,9 @@ class UnconfiguredHost:
         raise HostError("repo host adapter not configured")
 
     def get_issue(self, project: HostProject, number: int) -> HostIssue:
+        raise HostError("repo host adapter not configured")
+
+    def linked_work(self, project: HostProject, number: int) -> list[LinkedWork]:
         raise HostError("repo host adapter not configured")
 
     def add_sub_issue(self, project: HostProject, parent: int, child: int) -> None:

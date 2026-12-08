@@ -1,6 +1,7 @@
 """Requirement documents (RQ-n): intake, the manual "Create tickets" spec run, its questions, and status."""
 
 import json
+import logging
 import re
 import shutil
 import threading
@@ -16,11 +17,21 @@ from limo.artifacts.models import review_of
 from limo.artifacts.service import ArtifactReviews
 from limo.common.errors import Conflict, ExternalError, NotFound, Unprocessable
 from limo.events.bus import EventBus
-from limo.hosts.ports import HostError, HostProject, RepoHost
+from limo.hosts.ports import HostError, HostProject, LinkedWork, RepoHost
 from limo.inbox.models import InboxItem
 from limo.projects.models import Project
 from limo.projects.repo import ProjectRepo
-from limo.requirements.importing import IssueSource, issue_number, read_source, request_body, source_lines
+from limo.requirements.importing import (
+    DIGEST_LIMIT,
+    STARTED_FILE,
+    IssueSource,
+    issue_number,
+    read_source,
+    request_body,
+    source_lines,
+    started_note,
+    started_text,
+)
 from limo.requirements.models import (
     Requirement,
     RequirementDetail,
@@ -36,6 +47,10 @@ from limo.requirements.repo import RequirementRepo, RequirementRow
 from limo.requirements.revise import add_feedback, keep_tickets, prune_briefs
 from limo.runner.repo import QueueRepo
 from limo.runner.tickets import TicketBoard
+from limo.vcs.git import GitError, GitOps
+from limo.vcs.ticket_branches import ContinuedBranch, TicketBranchRepo
+
+log = logging.getLogger(__name__)
 
 RQ_ID = re.compile(r"^RQ-\d+$")
 ITEM = re.compile(r"^q\.([a-z0-9][a-z0-9-]*)\.(RQ-\d+)\.(Q-\d+)$")
@@ -68,6 +83,8 @@ class RequirementLinks:
     reviews: ArtifactReviews  # that branch's MR
     queue: QueueRepo  # tickets queued to plan: a requirement with one is past revising
     host: RepoHost  # reads the issue Import issue brings in
+    git: GitOps  # reads a branch already started on it
+    branches: TicketBranchRepo  # which ticket continues that branch
 
 
 class RequirementService:
@@ -88,6 +105,8 @@ class RequirementService:
         self._reviews = links.reviews
         self._queue = links.queue
         self._host = links.host
+        self._git = links.git
+        self._branches = links.branches
         self._lock = threading.RLock()
 
     # ---------- intake ----------
@@ -115,16 +134,47 @@ class RequirementService:
             taken = self._imported(project, number)
             if taken is not None:
                 raise Conflict("issue_imported", f"issue #{number} is already imported as {taken}")
-            source = IssueSource(number=number, url=found.url)
-            requirement = self._add(project, request_body(found), source)
+            source, digest = self._started(project, hp, number, found.url)
+            body = request_body(found) + (f"\n\n{started_note(source)}" if digest else "")
+            requirement = self._add(
+                project, body, source, {STARTED_FILE: started_text(source, digest)} if digest else {}
+            )
         self._changed(project, requirement)
         return self._summary(project, self._row(project, requirement))
 
-    def _add(self, project: Project, body: str, source: IssueSource | None) -> str:
+    def _started(self, project: Project, hp: HostProject, number: int, url: str) -> tuple[IssueSource, str]:
+        """The issue as a source, with the first branch already started on it (an MR/PR's before a bare
+        branch's) and that branch's digest; no branch when the host or git cannot tell (logged, not fatal)."""
+        bare = IssueSource(number=number, url=url)
+        try:
+            linked: list[LinkedWork] = self._host.linked_work(hp, number)
+        except HostError as e:
+            log.warning("issue #%s: linked branches not read: %s", number, e)
+            return bare, ""
+        base = project.repo().default_branch
+        for work in linked:
+            if work.branch == base or work.branch.startswith("limo/"):
+                continue
+            try:
+                digest = self._git.branch_digest(Path(project.workspace), work.branch, base, DIGEST_LIMIT)
+            except GitError as e:
+                log.warning("issue #%s: branch %s not read: %s", number, work.branch, e)
+                continue
+            if digest is not None:
+                return bare.model_copy(
+                    update={"branch": work.branch, "pr": work.pr, "pr_url": work.pr_url}
+                ), digest
+        return bare, ""
+
+    def _add(
+        self, project: Project, body: str, source: IssueSource | None, files: dict[str, str] | None = None
+    ) -> str:
         requirement = self._next_id(project)
         created_at = datetime.now(UTC).isoformat()
         folder = rq_dir(Path(project.workspace), requirement)
         folder.mkdir(parents=True)
+        for name, text in (files or {}).items():
+            (folder / name).write_text(text)
         self._write_request(folder, requirement, created_at, body, source)
         self._repo.add(project.id, requirement, created_at)
         self._publisher.publish(project, requirement, "request")
@@ -419,7 +469,25 @@ class RequirementService:
         else:
             tickets = json.loads(self._board.board_json(workspace, project.name))
             prune_briefs(folder, {str(t["id"]) for t in tickets if t.get("requirement") == row.id})
+            self._mark_continuing(project, row.id, tickets)
             self._set(project, row.id, "ticketed")
+
+    def _mark_continuing(self, project: Project, requirement: str, tickets: list[dict[str, object]]) -> None:
+        """The ticket that continues the branch already started on the imported issue: the one spec marked
+        `continues: <that branch>` (another branch name is ignored: only the issue's own branch is taken),
+        else the requirement's only ticket. At most one."""
+        source = self._source(project, requirement)
+        if source is None or not source.branch:
+            return
+        mine = [str(t["id"]) for t in tickets if t.get("requirement") == requirement]
+        marked = [
+            str(t["id"])
+            for t in tickets
+            if t.get("requirement") == requirement and t.get("continues") == source.branch
+        ]
+        chosen = marked[:1] or (mine if len(mine) == 1 else [])
+        found = {t: ContinuedBranch(source.branch, source.pr) for t in chosen}
+        self._branches.set_for_requirement(project.id, requirement, found)
 
     def _take_title(self, project: Project, requirement: str, folder: Path) -> None:
         reqs = folder / "reqs.md"

@@ -11,17 +11,26 @@ from limo.hosts.ports import (
     HostProject,
     IssueComment,
     IssueRef,
+    LinkedWork,
     MergeRequestRef,
     MrChanges,
     MrStatus,
     RepoPermissions,
     ReviewComment,
     host_reason,
+    unique_work,
 )
 
 _LIMO_PREFIX = "agent:"  # issue status label
 _OLD_PREFIX = "limo:"  # the label prefix before 2026-12-06, removed on the next status change
 _CHECK_FAILED = {"failure", "timed_out", "cancelled", "action_required", "startup_failure"}
+
+
+_LINKED = """query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) { issue(number: $number) {
+    closedByPullRequestsReferences(first: 10, includeClosedPrs: false) {
+      nodes { number url headRefName state headRepository { nameWithOwner } } }
+    linkedBranches(first: 10) { nodes { ref { name } } } } } }"""
 
 
 def _login(item: dict[str, Any]) -> str:
@@ -175,6 +184,27 @@ class GitHubHost(HttpHost):
 
     def edit_issue_comment(self, project: HostProject, number: int, comment_id: str, body: str) -> None:
         self._request("PATCH", f"/repos/{self._repo(project)}/issues/comments/{comment_id}", {"body": body})
+
+    def linked_work(self, project: HostProject, number: int) -> list[LinkedWork]:
+        repo = self._repo(project)
+        owner, name = repo.split("/", 1)
+        result = self._request(
+            "POST",
+            "/graphql",
+            {"query": _LINKED, "variables": {"owner": owner, "name": name, "number": number}},
+        )
+        issue = (((result or {}).get("data") or {}).get("repository") or {}).get("issue") or {}
+        found = [
+            LinkedWork(str(pr["headRefName"]), int(pr["number"]), str(pr["url"]))
+            for pr in (issue.get("closedByPullRequestsReferences") or {}).get("nodes") or []
+            if pr.get("state") == "OPEN" and (pr.get("headRepository") or {}).get("nameWithOwner") == repo
+        ]
+        found += [
+            LinkedWork(str(node["ref"]["name"]))
+            for node in (issue.get("linkedBranches") or {}).get("nodes") or []
+            if node.get("ref")
+        ]
+        return unique_work(found)
 
     def add_sub_issue(self, project: HostProject, parent: int, child: int) -> None:
         repo = self._repo(project)

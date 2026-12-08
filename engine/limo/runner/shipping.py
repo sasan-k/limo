@@ -26,7 +26,7 @@ from limo.runner.models import PollResult
 from limo.runner.mr_text import mr_description, mr_title
 from limo.runner.tickets import TicketBoard, TicketRef
 from limo.vcs.git import GitError, GitOps
-from limo.vcs.worktrees import LINKED, TicketWorkspaces, ticket_branch
+from limo.vcs.worktrees import LINKED, TicketWorkspaces
 
 log = logging.getLogger(__name__)
 
@@ -165,7 +165,7 @@ class ShippingService:
         is found by poll and sent to a fix pass), push, and open its MR/PR on the ticket's repo or update it.
         The description is rewritten on every push and the reviewers are asked right away, pipeline or
         not. `waiting`: a depends_on ticket is not done yet, so auto-merge is turned on later."""
-        branch = ticket_branch(ticket)
+        branch = self._worktrees.branch(project, ticket)
         subject = self._title(project, ticket)
         mr = self._mrs.open_for_ticket(project.id, ticket)
         if not self._push(project, ticket, subject):
@@ -173,7 +173,8 @@ class ShippingService:
         if mr is not None:
             self._mrs.set_needs_push(mr.id, False)
             self._mrs.set_ask_pending(mr.id, "fix")
-            self._describe(project, ticket, mr.number)
+            if not self._taken_over(project, ticket, mr.number):
+                self._describe(project, ticket, mr.number)
             self._ask_now(project, ticket)
             return
         host_project, base = self._host_project(project, ticket)
@@ -190,12 +191,31 @@ class ShippingService:
         mr = self._mrs.open_for_ticket(project.id, ticket)
         if mr is not None:  # also for an MR an earlier, failed ship opened: its reviewers were never asked
             self._mrs.set_ask_pending(mr.id, "new")
-        self._describe(project, ticket, ref.number)
-        if mr is not None:
-            self._apply_rules(project, mr)
+        if self._taken_over(project, ticket, ref.number):
+            self._announce(host_project, ticket, ref.number)
+        else:
+            self._describe(project, ticket, ref.number)
+            if mr is not None:
+                self._apply_rules(project, mr)
         self._ask_now(project, ticket)
         if opened and mr is not None:
             self._open_auto_merge(project, mr, waiting)
+
+    def _taken_over(self, project: Project, ticket: str, number: int) -> bool:
+        """The MR/PR was a human's, opened on the issue's branch before the ticket continued it: its title,
+        description, assignee and labels stay theirs."""
+        continued = self._worktrees.continued(project, ticket)
+        return continued is not None and continued.pr == number
+
+    def _announce(self, host_project: HostProject, ticket: str, number: int) -> None:
+        """Say once on a taken-over MR/PR that the agent now pushes to it."""
+        text = (
+            f"{LIMO_MARK}\nThe agent continues this work as {ticket}: its commits go on top of this branch."
+        )
+        try:
+            self._host.comment_merge_request(host_project, number, text)
+        except HostError as e:
+            log.warning("MR %s of %s: takeover not announced: %s", number, ticket, e)
 
     def _push(self, project: Project, ticket: str, subject: str) -> bool:
         """Commit the ticket's code (the plan and stage reports stay in Limo's local work/ dir), merge
@@ -214,7 +234,7 @@ class ShippingService:
             if files and self._worktrees.behind_remote(project, ticket):
                 self._hold_for_remote(project, ticket, files)
                 return False
-            self._git.push(workspace, ticket_branch(ticket))
+            self._git.push(workspace, self._worktrees.branch(project, ticket))
         except GitError as e:
             raise ExternalError("git_failed", "git command failed") from e
         return True
@@ -223,7 +243,7 @@ class ShippingService:
         """origin's copy of the branch has commits (pushed by someone else) that conflict with the local ones:
         never force-push over them; a Build fix pass merges them, resolves the conflicts and pushes again."""
         workspace = Path(project.workspace)
-        branch = ticket_branch(ticket)
+        branch = self._worktrees.branch(project, ticket)
         note = (
             f"origin/{branch} has commits this branch lacks that conflict with it in {', '.join(files)}:"
             f" merge origin/{branch}, keep both sides' intent, and resolve the conflicts."
@@ -298,7 +318,9 @@ class ShippingService:
     def _ask(self, project: Project, mr: MrRecord) -> None:
         """Ask the repo's reviewers (Settings) to review and approve, with only the checks to make (the fix
         pass's answers are not quoted: short asks); after a fix pass with no reviewers set, the commenters.
-        A host error only logs."""
+        Never when the MR is approved, or when its head is the one they were last asked about: a reviewer
+        bot's "still working" reply or edited verdict starts a fix pass that changes nothing, and asking
+        again made it reply again, round after round. A host error only logs."""
         workspace = Path(project.workspace)
         repo = self._worktrees.repo(project, mr.ticket)
         users = self._reviewers.get(project.id, repo.name)
@@ -308,10 +330,14 @@ class ShippingService:
             users = users or list(dict.fromkeys(authors))
         host_project, _ = self._host_project(project, mr.ticket)
         try:
+            status = self._host.merge_request_status(host_project, mr.number)
+            if status.approved or (status.head_sha and status.head_sha == mr.asked_sha):
+                return  # approved, or nothing new since the last ask
             asked = self._host.request_review(host_project, mr.number, users) if users else []
             self._host.comment_merge_request(
                 host_project, mr.number, f"{LIMO_MARK}\n{_ask(asked, mr.ticket)}"
             )
+            self._mrs.set_asked(mr.id, status.head_sha)
         except HostError as e:
             log.warning("MR %s of %s: review not requested: %s", mr.number, mr.ticket, e)
 

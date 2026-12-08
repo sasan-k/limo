@@ -62,6 +62,9 @@ last section has no `**Reply:**` line, this run is a revision:
 - Each scenario in exactly one ticket. `depends_on` only when a ticket truly needs another's behavior;
   it may name tickets of earlier requirement documents.
 - `scope` from INDEX.md tags. New tickets start `todo` automatically.
+- Work already started: when request.md says a branch already holds code for it (details in `started.md`), give
+  the one ticket whose scenarios that code covers `continues: <that branch>`; it builds on the branch and its
+  brief says so. Only that branch name; at most one ticket. With one ticket only, the engine marks it anyway.
 
 ## Done when
 - [ ] `summary.md` says in plain words what changes for the person who asked
