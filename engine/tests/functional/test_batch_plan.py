@@ -117,3 +117,73 @@ def test_plan_reads_the_latest_default_branch(
     llm.script = [final()]
     wait_run(client, client.post(PLAN).json()["id"])
     assert (settings.workspaces_dir / "shop" / "src" / "merged.py").read_text() == "NEW = 1\n"
+
+
+def _push_upstream(tmp_path: Path, files: dict[str, str]) -> None:
+    """Another ticket merged: commit `files` on origin's main."""
+    clone = tmp_path / f"other-{len(list(tmp_path.glob('other-*')))}"
+    subprocess.run(["git", "clone", "-q", str(tmp_path / "shop.git"), str(clone)], check=True)
+    for rel, text in files.items():
+        (clone / rel).write_text(text)
+    git = ["git", "-C", str(clone), "-c", "user.name=x", "-c", "user.email=x@x"]
+    subprocess.run([*git, "add", "."], check=True)
+    subprocess.run([*git, "commit", "-qm", "another ticket merged"], check=True)
+    subprocess.run([*git, "push", "-q", "origin", "main"], check=True)
+
+
+def test_plan_reads_origins_latest_code_even_when_the_clone_cannot_catch_up(
+    client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
+) -> None:
+    """The clone has a local change in a file that changed upstream, so it cannot fast-forward: the plan
+    still reads origin's latest default branch, not the clone's old or changed code."""
+    _fresh_cart(client, settings, tmp_path)
+    clone = settings.workspaces_dir / "shop"
+    (clone / "src" / "cart.py").write_text("LOCAL EDIT\n")
+    _push_upstream(tmp_path, {"src/cart.py": "UPSTREAM = 2\n", "src/merged.py": "NEW = 1\n"})
+    llm.script = [
+        tool_use("read_file", {"path": "shop/src/cart.py"}, "tu_1"),
+        tool_use("read_file", {"path": "shop/src/merged.py"}, "tu_2"),
+        final(),
+    ]
+    wait_run(client, client.post(PLAN).json()["id"])
+    results = [
+        str(m["content"])
+        for r in llm.requests
+        for m in r.messages
+        if m["role"] == "user" and "tool_result" in str(m)
+    ]
+    assert any("UPSTREAM = 2" in r for r in results) and any("NEW = 1" in r for r in results)
+    assert not any("LOCAL EDIT" in r for r in results)
+    assert (clone / "src" / "cart.py").read_text() == "LOCAL EDIT\n"  # the clone's own change is untouched
+
+
+def test_a_clone_with_unrelated_local_changes_still_catches_up(
+    client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
+) -> None:
+    """Local changes in files that did not change upstream no longer keep the clone behind for good."""
+    _fresh_cart(client, settings, tmp_path)
+    clone = settings.workspaces_dir / "shop"
+    (clone / "src" / "cart.py").write_text("LOCAL EDIT\n")
+    _push_upstream(tmp_path, {"src/merged.py": "NEW = 1\n"})
+    llm.script = [final()]
+    wait_run(client, client.post(PLAN).json()["id"])
+    assert (clone / "src" / "merged.py").read_text() == "NEW = 1\n"
+    assert (clone / "src" / "cart.py").read_text() == "LOCAL EDIT\n"
+
+
+def test_a_re_plan_on_a_branch_that_conflicts_with_main_is_told_so(
+    client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
+) -> None:
+    """The ticket's branch conflicts with main, so the merge before the stage is left for Build: the re-plan's
+    note says its branch is behind, so it does not plan against code that is not there."""
+    add_cart_project(client, tmp_path)
+    tree = settings.tickets_dir / "shop" / "TKT-1"
+    set_status(settings, "shop", "TKT-1", "planned")
+    llm.script = [final()]
+    wait_run(client, client.post(STEP).json()["run"]["id"])  # a build makes the worktree
+    (tree / "src" / "cart.py").write_text("mine\n")
+    _push_upstream(tmp_path, {"src/cart.py": "theirs\n"})
+    set_status(settings, "shop", "TKT-1", "todo")
+    run = client.post(STEP).json()["run"]
+    assert (run["agent"], run["ticket"]) == ("plan", "TKT-1")
+    assert "limo/TKT-1: 1 commits behind origin/main" in run["note"]

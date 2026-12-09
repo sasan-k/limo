@@ -173,6 +173,21 @@ class GitOps:
         if pushed.code != 0:
             raise GitError(pushed.stderr)
 
+    def snapshot(self, repo: Path, path: Path, base: str) -> None:
+        """A read-only checkout of origin's latest `base` at `path` (a detached worktree of `repo`), made or
+        moved there now; whatever the clone itself has checked out, changed or committed is not seen."""
+        self.fetch(repo)
+        if (path / ".git").is_file():
+            moved = self._git(path, "checkout", "--detach", "--force", f"origin/{base}")
+            if moved.code == 0:
+                self._git(path, "clean", "-fdq")
+                return
+            self.remove_worktree(repo, path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        added = self._git(repo, "worktree", "add", "--detach", "--force", str(path), f"origin/{base}")
+        if added.code != 0:
+            raise GitError(added.stderr)
+
     def push_as(self, workspace: Path, branch: str) -> None:
         """Push the checked-out commit to origin's `branch` (a branch of its own, e.g. a follow-up)."""
         pushed = self._git(workspace, "push", "origin", f"HEAD:refs/heads/{branch}")

@@ -209,7 +209,20 @@ class RunnerService:
         else:
             fresh = data.agent == "build" and data.args is None and full_rebuild(project, ticket)
             self._start_branch(project, ticket, fresh=fresh, keep_conflicts=data.agent == "build")
+            data = self._with_freshness(project, data)
         return StepResult(run=self._runs.start(project.name, data), reason="started")
+
+    def _with_freshness(self, project: Project, data: RunIn) -> RunIn:
+        """A stage other than Build on a branch still behind the default branch (the merge conflicted, so it
+        was left for Build): its note says so, so it does not plan or judge against code that is not there
+        yet. Build starts with the conflicting merge in progress instead."""
+        if data.agent == "build" or data.ticket is None:
+            return data
+        line = self._worktrees.freshness(project, data.ticket)
+        if line is None or " behind " not in line:
+            return data
+        note = f"{data.note}\n{line}" if data.note else line
+        return data.model_copy(update={"note": note[:NOTE_LIMIT]})
 
     def plan_batch(self, project_name: str) -> Run:
         """Plan on the Board: one plan run writes the first plan of every queued ticket still in todo (in

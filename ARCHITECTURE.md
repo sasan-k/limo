@@ -177,7 +177,7 @@ flowchart LR
     TOOLS -->|read/write, run tests| WT[(Ticket worktree per ticket:<br/>.factory/tickets/project/TKT-n<br/>branch limo/TKT-n · code<br/>latest default branch merged in before each stage, resolver run and push<br/>(uncommitted code committed first; conflicts left for Build to resolve))]
     WT -->|work/ link| WS[(Project workspace = first repo:<br/>cloned target repo on default branch<br/>context/ + shared work/)]
     WT -.->|made from the repo its plan names| RS[(More repos:<br/>.factory/repos/project/repo<br/>each with its own context/)]
-    RT -->|multi-repo plan| PV[(Plan view:<br/>.factory/views/project/TKT-n<br/>work link + one link per repo<br/>writes only work/)]
+    RT -->|plan: batch or multi-repo| PV[(Plan view:<br/>.factory/views/project/TKT-n or batch<br/>work link + one link per repo:<br/>the ticket's worktree, else .latest/repo =<br/>origin's latest default branch, fetched each plan<br/>writes only work/)]
     PV --> WS
     PV --> RS
     RT -->|claude -p · Agent CLI setting:<br/>Claude login or ANTHROPIC_API_KEY| CC[Claude Code CLI]

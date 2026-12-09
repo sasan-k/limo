@@ -160,18 +160,22 @@ class TicketWorkspaces:
 
     def refresh_repos(self, project: Project) -> None:
         """Bring every repo clone of the project up to origin's default branch before a plan reads it (plans
-        read the clones, not a ticket worktree). Fast-forward only, and only on a clean default branch;
-        otherwise (or offline) the clone is read as it is."""
+        views read a checkout of origin's latest default branch; spec and guide read the clone). Fast-forward
+        only, on the default branch; local changes stay (git refuses only when an incoming change would
+        overwrite one): a clone with Limo's local edits must not stay behind for good."""
         for repo in self._repos.all(project):
             workspace = Path(repo.workspace)
             try:
                 self._git.fetch(workspace)
                 if self._git.current_branch(workspace) != repo.default_branch:
                     continue
-                if self._git.changed_tracked(workspace):
-                    log.warning("%s: clone has local changes; not updated before plan", repo.name)
-                elif not self._git.fast_forward(workspace, repo.default_branch):
-                    log.warning("%s: clone has diverged from origin; not updated before plan", repo.name)
+                if not self._git.fast_forward(workspace, repo.default_branch):
+                    log.warning(
+                        "%s: clone not fast-forwarded to origin/%s (local commits, or local changes in files"
+                        " that changed upstream)",
+                        repo.name,
+                        repo.default_branch,
+                    )
             except GitError as e:
                 log.warning("%s: clone not updated before plan: %s", repo.name, e)
 
