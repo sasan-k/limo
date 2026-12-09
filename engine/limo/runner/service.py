@@ -514,8 +514,11 @@ class RunnerService:
 
     def _remove_worktrees(self, project: Project, finished: set[str]) -> None:
         """A done or abandoned ticket's worktree is deleted; its branch stays. A worktree that cannot be
-        removed is logged and tried again next step: it must never stop the runner for other tickets."""
-        for ticket in set(self._worktrees.tickets(project)) & finished:
+        removed is logged and tried again next step: it must never stop the runner for other tickets. Never
+        while a run of the ticket is under way (an MR merged by hand during a fix pass): the run still works
+        in it; it goes on the first step after the run ends."""
+        busy = self._runs.active_tickets(project.id)
+        for ticket in (set(self._worktrees.tickets(project)) & finished) - busy:
             try:
                 self._worktrees.remove(project, ticket)
             except (GitError, OSError) as e:

@@ -2,6 +2,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 from limo.config import Settings
@@ -11,7 +12,7 @@ from limo.projects.ticket_repos import ProjectRepos
 from limo.vcs.git import GitOps
 from limo.vcs.worktrees import TicketWorkspaces
 from tests.builders import CART_PLAN, add_cart_project, set_status, ticket_dir, wait_run
-from tests.fakes.llm import FakeLlm, resolver_responder, tool_use
+from tests.fakes.llm import FakeLlm, blocking_build, resolver_responder, tool_use
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -110,6 +111,26 @@ def test_a_finished_tickets_leftover_folder_git_no_longer_tracks_is_deleted(
     assert _step(client)["reason"] != "error"
     assert not worktree.exists()
     assert (workspace / "work/plans/TKT-1.md").read_text() == CART_PLAN
+
+
+@pytest.mark.parametrize("settings", [{"max_concurrent_tickets": 2}], indirect=True)
+def test_a_worktree_stays_while_a_run_of_its_finished_ticket_is_under_way(
+    client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
+) -> None:
+    """The MR merged by hand during a fix pass makes the ticket done while Build still works in its
+    worktree: the worktree is kept until that run ends, then removed on the next step."""
+    add_cart_project(client, tmp_path)
+    project = ProjectRepo(settings.db_path).get_by_name("shop")
+    assert project is not None
+    worktree = _worktrees(settings).ensure(project, "TKT-1")
+    llm.responder = blocking_build(settings.skills_dir, 1.0)
+    r = client.post("/api/projects/shop/runs", json={"agent": "build", "ticket": "TKT-1"})
+    set_status(settings, "shop", "TKT-1", "done")
+    assert _step(client)["reason"] != "run_active"  # a free slot: the step reaches the worktree cleanup
+    assert (worktree / ".git").is_file()  # still a worktree: the run works in it
+    wait_run(client, r.json()["id"])
+    _step(client)
+    assert not worktree.exists()
 
 
 def test_ft_20_4_build_reads_outside_its_worktree(
