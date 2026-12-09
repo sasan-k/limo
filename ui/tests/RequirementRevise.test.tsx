@@ -34,6 +34,7 @@ function detail(overrides: Partial<RequirementDetail> = {}): RequirementDetail {
     runs: [],
     guide: null,
     revisable: true,
+    cancel_blocker: "",
     ...overrides,
   };
 }
@@ -107,4 +108,23 @@ test("while spec revises, the thread shows the feedback and that spec is at work
 test("tickets someone started can no longer be revised", async () => {
   const { view } = await openRequirement(detail({ revisable: false }));
   expect(view.queryByRole("region", { name: "feedback on the tickets" })).toBeNull();
+});
+
+test("cancel asks once more, then posts cancel", async () => {
+  const { view, calls } = await openRequirement(detail(), {
+    [`POST ${BASE}/RQ-2/cancel`]: { status: 204, body: null },
+  });
+  const section = within(view.getByRole("region", { name: "cancel requirement" }));
+  fireEvent.click(section.getByRole("button", { name: "Cancel requirement" }));
+  expect(section.getByText(/Cancel RQ-2 and all its tickets\?/)).toBeInTheDocument();
+  fireEvent.click(section.getByRole("button", { name: "Yes, cancel it" }));
+  await waitFor(() =>
+    expect(calls.find((c) => c.method === "POST")).toMatchObject({ path: `${BASE}/RQ-2/cancel` }),
+  );
+});
+
+test("a requirement with built work says why it cannot be cancelled", async () => {
+  const { view } = await openRequirement(detail({ cancel_blocker: "TKT-4 is already built" }));
+  expect(view.getByText("Cannot cancel: TKT-4 is already built.")).toBeInTheDocument();
+  expect(view.queryByRole("button", { name: "Cancel requirement" })).toBeNull();
 });

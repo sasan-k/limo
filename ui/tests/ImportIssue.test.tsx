@@ -25,6 +25,7 @@ function detail(overrides: Partial<RequirementDetail> = {}): RequirementDetail {
     files: [],
     runs: [],
     revisable: false,
+    cancel_blocker: "",
     ...overrides,
   };
 }

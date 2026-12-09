@@ -61,7 +61,18 @@ def requirements_router(service: RequirementService) -> APIRouter:
         return service.open_mr(name, rq)
 
     _guide_routes(router, service)
+    _cancel_routes(router, service)
     return router
+
+
+def _cancel_routes(router: APIRouter, service: RequirementService) -> None:
+    """Cancel: a requirement nothing of which is built goes with all its tickets (409
+    requirement_not_cancellable with the reason)."""
+
+    @router.post("/{rq}/cancel", status_code=204)
+    def cancel_requirement(name: str, rq: Annotated[str, Path(pattern=RQ)]) -> Response:
+        service.cancel(name, rq)
+        return Response(status_code=204)
 
 
 def _import_routes(router: APIRouter, service: RequirementService) -> None:

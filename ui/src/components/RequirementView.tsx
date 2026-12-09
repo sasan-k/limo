@@ -23,6 +23,7 @@ import {
   SUMMARY_FILE,
 } from "@/components/RequirementGuide";
 import { IssueChange } from "@/components/IssueChange";
+import { RequirementCancel } from "@/components/RequirementCancel";
 import { FEEDBACK_FILE, RequirementRevise } from "@/components/RequirementRevise";
 import { ReviewBar } from "@/components/ReviewBar";
 import { RichText } from "@/components/RichText";
@@ -243,6 +244,7 @@ export function RequirementView(props: { project: string; id: string; onDeleted:
       <RequirementGuide detail={d} base={base} />
       <RequestBody detail={d} base={base} onDeleted={props.onDeleted} />
       <RequirementRevise detail={d} base={base} />
+      <RequirementCancel detail={d} base={base} onCancelled={props.onDeleted} />
       <SpecFiles detail={d} />
       <SpecRuns detail={d} />
     </article>

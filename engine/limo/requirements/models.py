@@ -58,6 +58,7 @@ class RequirementDetail(Requirement):
     runs: list[SpecRun]
     guide: Run | None = None  # the latest guide run (writes check.md once every ticket is done)
     revisable: bool = False  # ticketed and none of its tickets queued or past todo: Revise tickets works
+    cancel_blocker: str = ""  # why Cancel is refused ('' : it can be cancelled with all its tickets)
     source_change: SourceChange | None = None  # its issue changed since import (checked on open)
 
 

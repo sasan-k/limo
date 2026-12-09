@@ -62,6 +62,7 @@ function detail(overrides: Partial<RequirementDetail> = {}): RequirementDetail {
     files: [{ path: "map.yaml", content: "requirement: RQ-2\ntickets:\n" }],
     runs: [SPEC_RUN],
     revisable: false,
+    cancel_blocker: "",
     ...overrides,
   };
 }

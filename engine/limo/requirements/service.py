@@ -21,6 +21,7 @@ from limo.hosts.ports import HostError, HostProject, LinkedWork, RepoHost
 from limo.inbox.models import InboxItem
 from limo.projects.models import Project
 from limo.projects.repo import ProjectRepo
+from limo.requirements.cancel import RequirementCancel
 from limo.requirements.importing import (
     DIGEST_LIMIT,
     STARTED_FILE,
@@ -87,6 +88,7 @@ class RequirementLinks:
     host: RepoHost  # reads the issue Import issue brings in
     git: GitOps  # reads a branch already started on it
     branches: TicketBranchRepo  # which ticket continues that branch
+    cancel: RequirementCancel | None = None  # Cancel: the requirement and its tickets go
 
 
 class RequirementService:
@@ -109,6 +111,7 @@ class RequirementService:
         self._host = links.host
         self._git = links.git
         self._branches = links.branches
+        self._cancel = links.cancel
         self._lock = threading.RLock()
 
     # ---------- intake ----------
@@ -225,6 +228,28 @@ class RequirementService:
             self._publisher.discard(project, requirement)
         self._changed(project, requirement)
 
+    def cancel(self, project_name: str, requirement: str) -> None:
+        """Cancel a requirement whose tickets are not built yet: their issues are closed with a note, the
+        tickets and every file made for them and for the document go, and so does its review branch."""
+        project = self._project(project_name)
+        if self._cancel is None:
+            raise Conflict("cancel_unavailable", "cancel is not set up")
+        with self._lock:
+            self.settle(project)
+            row = self._row(project, requirement)
+            reason = self._cancel.blocker(project, requirement, row.status)
+            if reason is not None:
+                raise Conflict("requirement_not_cancellable", reason)
+            self._cancel.cancel(project, requirement)
+            self._repo.delete(project.id, requirement)
+            self._publisher.discard(project, requirement)
+        self._changed(project, requirement)
+
+    def _cancel_blocker(self, project: Project, row: RequirementRow) -> str | None:
+        if self._cancel is None:
+            return "cancel is not set up"
+        return self._cancel.blocker(project, row.id, row.status)
+
     # ---------- reading ----------
     def summaries(self, project_name: str) -> list[Requirement]:
         project = self._project(project_name)
@@ -259,6 +284,7 @@ class RequirementService:
             runs=runs,
             guide=guide and self._runs.get(guide.id),
             revisable=self._not_revisable(project, row) is None,
+            cancel_blocker=self._cancel_blocker(project, row) or "",
             source_change=self._source_change(project, row),
         )
 

@@ -87,6 +87,7 @@ from limo.projects.service import ProjectService
 from limo.projects.ticket_repos import ProjectRepos
 from limo.prompts.repo import PromptSaveRepo
 from limo.prompts.service import PromptService
+from limo.requirements.cancel import CancelStores, RequirementCancel
 from limo.requirements.index import BoardRequirementIndex
 from limo.requirements.publish import RequirementPublisher
 from limo.requirements.repo import RequirementRepo
@@ -249,6 +250,18 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             host,
             git,
             TicketBranchRepo(settings.db_path),
+            RequirementCancel(
+                host,
+                board,
+                runs,
+                git,
+                CancelStores(
+                    IssueRepo(settings.db_path),
+                    MergeRequestRepo(settings.db_path),
+                    QueueRepo(settings.db_path),
+                    StartedRepo(settings.db_path),
+                ),
+            ),
         ),
     )
     applier = ActionApplier(

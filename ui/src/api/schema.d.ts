@@ -1116,6 +1116,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{name}/requirements/{rq}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Requirement */
+        post: operations["cancel_requirement_api_projects__name__requirements__rq__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{name}/architecture": {
         parameters: {
             query?: never;
@@ -2407,6 +2424,11 @@ export interface components {
              * @default false
              */
             revisable: boolean;
+            /**
+             * Cancel Blocker
+             * @default
+             */
+            cancel_blocker: string;
             source_change?: components["schemas"]["SourceChange"] | null;
         };
         /** RequirementFile */
@@ -5426,6 +5448,36 @@ export interface operations {
                 "application/json": components["schemas"]["GuideTick"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_requirement_api_projects__name__requirements__rq__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                rq: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             204: {
