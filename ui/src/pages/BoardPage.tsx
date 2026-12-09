@@ -3,7 +3,7 @@ import { useCallback, useState, type DragEvent, type ReactNode } from "react";
 
 import { TICKET_DRAG, useBoard, useQueue } from "@/api/board";
 import { getJson } from "@/api/client";
-import type { AgentCard, Board, BoardTicket, CostTotals, InboxItem } from "@/api/types";
+import type { AgentCard, Board, BoardTicket, CostTotals, InboxItem, RecentRun } from "@/api/types";
 import { BoardFilterBar } from "@/components/BoardFilterBar";
 import { ErrorNote, Loading } from "@/components/Notice";
 import { PageHeader } from "@/components/PageHeader";
@@ -128,6 +128,18 @@ function agentActivity(card: AgentCard): Activity {
     : { kind: "stuck", label: `stuck ${doing}` };
 }
 
+/** Every ticket of the project with a run under way. An agent card shows only that agent's latest run, so
+ * with two builds at once the older ticket would look idle and drop back to planning. */
+function useRunningTickets(project: string): [string, Activity][] {
+  const runs = useQuery({
+    queryKey: ["agent-runs"],
+    queryFn: () => getJson<RecentRun[]>("/api/agent-runs?limit=100"),
+  });
+  return (Array.isArray(runs.data) ? runs.data : [])
+    .filter((r) => r.project === project && r.ticket && (r.status === "running" || r.status === "queued"))
+    .map((r) => [r.ticket!, { kind: "working", label: `${DOING[r.agent] ?? r.agent}…` }]);
+}
+
 /** What is happening to each ticket of the project right now: an agent working on it, an agent stuck on it,
  * or a hold waiting for a human in the inbox. An agent beats a hold. */
 function useTicketActivity(project: string): ReadonlyMap<string, Activity> {
@@ -136,6 +148,7 @@ function useTicketActivity(project: string): ReadonlyMap<string, Activity> {
     queryFn: () => getJson<AgentCard[]>("/api/agent-cards"),
   });
   const inbox = useQuery({ queryKey: ["inbox"], queryFn: () => getJson<InboxItem[]>("/api/inbox") });
+  const running = useRunningTickets(project);
   const holds = (Array.isArray(inbox.data) ? inbox.data : []).filter(
     (i) => i.project === project && i.ticket,
   );
@@ -143,6 +156,7 @@ function useTicketActivity(project: string): ReadonlyMap<string, Activity> {
   return new Map<string, Activity>([
     ...holds.map((i): [string, Activity] => [i.ticket!, { kind: "waiting", label: "waiting for you" }]),
     ...busy.map((a): [string, Activity] => [a.ticket!, agentActivity(a)]),
+    ...running,
   ]);
 }
 

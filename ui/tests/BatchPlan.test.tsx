@@ -100,3 +100,38 @@ test("Planned tickets wait in planning, saying what they wait for", async () => 
   expect(within(planning).getByText("planned · waiting for TKT-1")).toBeInTheDocument();
   expect(within(planning).getByText("planned · waiting for a run slot")).toBeInTheDocument();
 });
+
+test("Two builds at once both show in building, not only the agent's latest", async () => {
+  const run = (id: string, ticket: string) => ({
+    id,
+    project: "shop",
+    agent: "build",
+    requirement: null,
+    ticket,
+    status: "running",
+    attempt: 1,
+    started_at: "2026-12-08T10:00:00+00:00",
+    finished_at: null,
+    result: "running",
+    outcome: "running",
+    cost: "$0.00",
+  });
+  serveApi({
+    current: {
+      "/api/projects": [{ name: "shop" }],
+      "/api/projects/shop/board": {
+        ...BOARD,
+        tickets: [ticket("TKT-1", "planned"), ticket("TKT-2", "planned")],
+        queued: [],
+      },
+      "/api/agent-runs?limit=100": [run("r2", "TKT-2"), run("r1", "TKT-1")],
+    },
+  });
+  renderApp("Board");
+  await screen.findByTestId("ticket-TKT-1");
+  const building = screen.getByRole("region", { name: "building" });
+  expect(await within(building).findAllByText("building…")).toHaveLength(2);
+  expect(
+    within(screen.getByRole("region", { name: "planning" })).queryByText(/waiting for a run slot/),
+  ).toBeNull();
+});
