@@ -56,9 +56,13 @@ last section has no `**Reply:**` line, this run is a revision:
   (auth, validation, not-found…) are NOT scenarios — Plan covers them in its operation matrix.
 
 ## Ticket rules
-- Ticket = smallest set of scenarios that delivers an observable outcome. ≤ 4 scenarios.
-- One layer per ticket where you can: a UI scenario that needs data or an action the API in `context/` does not
-  list gets a separate engine ticket first (the UI ticket `depends_on` it). A ticket should fit a plan of ≤ 15 steps.
+- Fewest tickets: every ticket costs a full plan, build and review, so start from one ticket for the whole
+  request and split only when one ticket would exceed 6 scenarios or a plan of ~15 steps, or when a part is
+  worth shipping on its own first. Each ticket delivers an observable outcome.
+- Keep together, never split for: a feature's API and its UI (one ticket, unless together they exceed the
+  limit; then the engine part first and the UI ticket `depends_on` it); a behavior and its rules, errors or
+  edge cases; how filters or options combine; "still works as before" checks of the behavior being changed.
+- Before writing map.yaml, merge any two tickets that fit together in the limit and one `depends_on` the other.
 - Each scenario in exactly one ticket. `depends_on` only when a ticket truly needs another's behavior;
   it may name tickets of earlier requirement documents.
 - `scope` from INDEX.md tags. New tickets start `todo` automatically.
