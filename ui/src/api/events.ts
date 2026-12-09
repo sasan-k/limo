@@ -3,7 +3,7 @@ import { useEffect } from "react";
 
 /** SSE event type → REST queries it invalidates (api.md › SSE events; REST stays the truth). */
 export const INVALIDATES: Record<string, QueryKey[]> = {
-  "run.started": [["agent-cards"], ["agent-runs"], ["architecture"]],
+  "run.started": [["agent-cards"], ["agent-runs"], ["architecture"], ["token-audit-analysis"]],
   "run.updated": [["agent-cards"], ["board"]],
   "run.finished": [
     ["agent-cards"],
@@ -17,6 +17,8 @@ export const INVALIDATES: Record<string, QueryKey[]> = {
     ["architecture"],
     ["approval"],
     ["resolver-audit"],
+    ["token-audit"],
+    ["token-audit-analysis"],
   ],
   "incident.opened": [["agent-cards"], ["board"], ["inbox"], ["resolver-audit"]],
   "cost.updated": [["agent-cards"], ["agent-runs"], ["costs"], ["costs-total"]],

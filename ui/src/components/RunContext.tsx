@@ -102,7 +102,7 @@ function Body({ runId }: { runId: string }) {
   if (report.isError)
     return (
       <p className="text-muted-foreground text-xs">
-        Not recorded. Turn on Context audit on the Agents page to record later runs.
+        Not recorded: this run ran while transcripts were off, or its transcript was pruned.
       </p>
     );
   return <Report report={report.data} />;

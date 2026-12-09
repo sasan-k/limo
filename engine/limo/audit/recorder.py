@@ -1,5 +1,6 @@
 import json
 import threading
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,16 @@ class ContextAudit:
 
     def set_enabled(self, enabled: bool) -> None:
         self._enabled = enabled
+
+    def prune(self, days: int) -> int:
+        """Delete transcripts last written more than `days` ago; returns how many."""
+        if not self._dir.is_dir():
+            return 0
+        cutoff = time.time() - days * 86400
+        old = [p for p in self._dir.glob("*.jsonl") if p.stat().st_mtime < cutoff]
+        for p in old:
+            p.unlink(missing_ok=True)
+        return len(old)
 
     def path(self, run_id: str) -> Path:
         return self._dir / f"{run_id}.jsonl"

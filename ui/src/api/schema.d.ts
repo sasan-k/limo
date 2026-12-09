@@ -1338,6 +1338,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{name}/token-audit/{scope}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Audit */
+        get: operations["get_audit_api_projects__name__token_audit__scope__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{name}/token-audit/{scope}/analysis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Analysis */
+        get: operations["get_analysis_api_projects__name__token_audit__scope__analysis_get"];
+        put?: never;
+        /** Analyze */
+        post: operations["analyze_api_projects__name__token_audit__scope__analysis_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/agent-cli": {
         parameters: {
             query?: never;
@@ -1476,6 +1511,16 @@ export interface components {
             /** Api Key Set */
             api_key_set: boolean;
         };
+        /** AgentShare */
+        AgentShare: {
+            /** Agent */
+            agent: string;
+            /** Runs */
+            runs: number;
+            tokens: components["schemas"]["TokenCounts"];
+            /** Cost */
+            cost: string;
+        };
         /** AgentTicketCost */
         AgentTicketCost: {
             /** Agent */
@@ -1576,6 +1621,15 @@ export interface components {
             /** Mr Url */
             mr_url: string | null;
         };
+        /**
+         * AuditAnalysis
+         * @description The auditor agent's latest run on this scope and its report (None until it wrote one).
+         */
+        AuditAnalysis: {
+            run: components["schemas"]["Run"] | null;
+            /** Report */
+            report: string | null;
+        };
         /** AuditMove */
         AuditMove: {
             /** At */
@@ -1611,6 +1665,48 @@ export interface components {
         AuditSwitch: {
             /** Enabled */
             enabled: boolean;
+        };
+        /** AuditTurn */
+        AuditTurn: {
+            /** Turn */
+            turn: number;
+            /** Context Tokens */
+            context_tokens: number;
+            /** Output Tokens */
+            output_tokens: number;
+            /** At */
+            at?: string | null;
+            /**
+             * Input Tokens
+             * @default 0
+             */
+            input_tokens: number;
+            /**
+             * Cache Read Tokens
+             * @default 0
+             */
+            cache_read_tokens: number;
+            /**
+             * Cache Write Tokens
+             * @default 0
+             */
+            cache_write_tokens: number;
+            /**
+             * Cache Write 1H Tokens
+             * @default 0
+             */
+            cache_write_1h_tokens: number;
+            /**
+             * Tools
+             * @default []
+             */
+            tools: string[];
+            /** Session */
+            session: number;
+            /** Gap S */
+            gap_s: number | null;
+            /** Missed Cache */
+            missed_cache: number;
         };
         /**
          * AutoMerge
@@ -1697,7 +1793,7 @@ export interface components {
             /** Amount */
             amount: number;
             /** Agent */
-            agent?: ("architecture" | "spec" | "plan" | "build" | "verify" | "close" | "resolver" | "guide") | null;
+            agent?: ("architecture" | "spec" | "plan" | "build" | "verify" | "close" | "resolver" | "guide" | "auditor") | null;
         };
         /** BuildModel */
         BuildModel: {
@@ -1712,6 +1808,28 @@ export interface components {
             complexity?: ("low" | "medium" | "high") | null;
             /** Plan Model */
             plan_model?: string | null;
+        };
+        /** CacheRefresh */
+        CacheRefresh: {
+            /** Run Id */
+            run_id: string;
+            /** Agent */
+            agent: string;
+            /** Session */
+            session: number;
+            /** Turn */
+            turn: number;
+            /** At */
+            at: string | null;
+            /** Tokens */
+            tokens: number;
+            /**
+             * Cause
+             * @enum {string}
+             */
+            cause: "session_start" | "expired" | "prefix_changed";
+            /** Detail */
+            detail: string;
         };
         /** CommitAuthor */
         CommitAuthor: {
@@ -2630,13 +2748,55 @@ export interface components {
              */
             steps: components["schemas"]["PlanStep"][];
         };
+        /** RunAudit */
+        RunAudit: {
+            /** Run Id */
+            run_id: string;
+            /** Agent */
+            agent: string;
+            /** Ticket */
+            ticket: string | null;
+            /** Requirement */
+            requirement: string | null;
+            /** Args */
+            args: string | null;
+            /** Attempt */
+            attempt: number;
+            /** Status */
+            status: string;
+            /** Model */
+            model: string;
+            /** Created At */
+            created_at: string;
+            /** Cost */
+            cost: string | null;
+            tokens: components["schemas"]["TokenCounts"];
+            /** Transcript */
+            transcript: boolean;
+            /** Sessions */
+            sessions: number;
+            /** Turns */
+            turns: number;
+            /** Sent Tokens */
+            sent_tokens: number;
+            /** Fixed Tokens */
+            fixed_tokens: number;
+            /** Tool Calls */
+            tool_calls: number;
+            /** Failed Calls */
+            failed_calls: number;
+            /** Tools */
+            tools: components["schemas"]["ToolShare"][];
+            /** Turn Rows */
+            turn_rows: components["schemas"]["AuditTurn"][];
+        };
         /** RunIn */
         RunIn: {
             /**
              * Agent
              * @enum {string}
              */
-            agent: "architecture" | "spec" | "plan" | "build" | "verify" | "close" | "resolver" | "guide";
+            agent: "architecture" | "spec" | "plan" | "build" | "verify" | "close" | "resolver" | "guide" | "auditor";
             /** Requirement */
             requirement?: string | null;
             /** Ticket */
@@ -2880,6 +3040,26 @@ export interface components {
             /** Created At */
             created_at: string;
         };
+        /** TokenAudit */
+        TokenAudit: {
+            /** Scope */
+            scope: string;
+            /** Runs */
+            runs: components["schemas"]["RunAudit"][];
+            totals: components["schemas"]["TokenCounts"];
+            /** Cost */
+            cost: string;
+            /** By Agent */
+            by_agent: components["schemas"]["AgentShare"][];
+            /** By Tool */
+            by_tool: components["schemas"]["ToolShare"][];
+            /** Refreshes */
+            refreshes: components["schemas"]["CacheRefresh"][];
+            /** Waste */
+            waste: components["schemas"]["WasteItem"][];
+            /** Unknowns */
+            unknowns: string[];
+        };
         /** TokenCounts */
         TokenCounts: {
             /** Input */
@@ -2921,6 +3101,16 @@ export interface components {
             chars: number;
             /** Tokens */
             tokens: number;
+            /**
+             * Failed
+             * @default false
+             */
+            failed: boolean;
+            /**
+             * Cut
+             * @default false
+             */
+            cut: boolean;
             /** Resent Turns */
             resent_turns: number;
             /** Resent Tokens */
@@ -2945,6 +3135,33 @@ export interface components {
             context_tokens: number;
             /** Output Tokens */
             output_tokens: number;
+            /** At */
+            at?: string | null;
+            /**
+             * Input Tokens
+             * @default 0
+             */
+            input_tokens: number;
+            /**
+             * Cache Read Tokens
+             * @default 0
+             */
+            cache_read_tokens: number;
+            /**
+             * Cache Write Tokens
+             * @default 0
+             */
+            cache_write_tokens: number;
+            /**
+             * Cache Write 1H Tokens
+             * @default 0
+             */
+            cache_write_1h_tokens: number;
+            /**
+             * Tools
+             * @default []
+             */
+            tools: string[];
         };
         /** ValidationError */
         ValidationError: {
@@ -2958,6 +3175,24 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** WasteItem */
+        WasteItem: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "repeat_read" | "large_result" | "cut_output" | "failed_call" | "new_session" | "hidden_fixed" | "failed_run";
+            /** Run Id */
+            run_id: string | null;
+            /** Agent */
+            agent: string;
+            /** Target */
+            target: string;
+            /** Tokens */
+            tokens: number;
+            /** Detail */
+            detail: string;
         };
     };
     responses: never;
@@ -5907,6 +6142,102 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ContextReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_audit_api_projects__name__token_audit__scope__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                scope: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenAudit"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_analysis_api_projects__name__token_audit__scope__analysis_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                scope: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditAnalysis"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    analyze_api_projects__name__token_audit__scope__analysis_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                scope: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Run"];
                 };
             };
             /** @description Validation Error */

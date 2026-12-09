@@ -6,6 +6,14 @@ import type { ContextReport } from "@/api/types";
 import { board, detail } from "./boardFixtures";
 import { renderApp, serveApi } from "./harness";
 
+const TURN = {
+  input_tokens: 0,
+  cache_read_tokens: 0,
+  cache_write_tokens: 0,
+  cache_write_1h_tokens: 0,
+  tools: [],
+};
+
 const REPORT: ContextReport = {
   run_id: "run-1",
   sent_tokens: 36000,
@@ -20,9 +28,9 @@ const REPORT: ContextReport = {
       tools_chars: 4000,
       first_context_tokens: 8000,
       turns: [
-        { turn: 1, context_tokens: 8000, output_tokens: 100 },
-        { turn: 2, context_tokens: 12000, output_tokens: 200 },
-        { turn: 3, context_tokens: 16000, output_tokens: 200 },
+        { turn: 1, context_tokens: 8000, output_tokens: 100, ...TURN },
+        { turn: 2, context_tokens: 12000, output_tokens: 200, ...TURN },
+        { turn: 3, context_tokens: 16000, output_tokens: 200, ...TURN },
       ],
     },
   ],
@@ -33,6 +41,8 @@ const REPORT: ContextReport = {
       tool: "read_file",
       target: "src/cart.py",
       chars: 9000,
+      failed: false,
+      cut: false,
       tokens: 2250,
       resent_turns: 2,
       resent_tokens: 4500,

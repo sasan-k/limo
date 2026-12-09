@@ -54,6 +54,7 @@ class Settings(BaseSettings):
         "verify": "claude-sonnet-5-5",
         "close": "claude-sonnet-5-5",
         "guide": "claude-haiku-5-5",  # the production check guide of a done requirement: short, cheap
+        "auditor": "claude-sonnet-5-5",  # token audit of a ticket or requirement: reasons over numbers
     }
     # Build model per ticket by the plan's `complexity:` (a human can still pick another on the ticket)
     build_models: dict[str, str] = {
@@ -63,7 +64,8 @@ class Settings(BaseSettings):
     }
     max_turns: int = 50
     build_window_steps: int = Field(default=10, ge=0)  # plan steps per build session; 0: one session
-    context_audit: bool = False  # record agent session transcripts (ADR-22); switchable at /api/context-audit
+    context_audit: bool = True  # record agent session transcripts (ADR-22); switchable at /api/context-audit
+    transcript_days: int = Field(default=30, ge=1)  # transcripts older than this are deleted at start
     default_ticket_budget: float = 10.0
     default_agent_budget: float = 5.0
     github_token: SecretStr | None = Field(

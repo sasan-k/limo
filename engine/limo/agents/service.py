@@ -15,6 +15,7 @@ from limo.agents.architecture_context import (
     run_mode,
     run_repo,
 )
+from limo.agents.auditor_context import auditor_preloads, auditor_scope, auditor_task
 from limo.agents.build_model import BuildModels
 from limo.agents.build_windows import Window, plan_steps, progress_rel, window_passed, windows
 from limo.agents.cli_runner import CliRunner
@@ -90,7 +91,8 @@ def _assistant_event(turn: int, content: list[dict[str, Any]], usage: LlmUsage) 
         "cache_read_input_tokens": usage.cache_read_tokens,
         "cache_creation_input_tokens": usage.cache_write_tokens,
     }
-    return {"type": "assistant", "message": {"id": f"turn-{turn}", "content": content, "usage": raw}}
+    message = {"id": f"turn-{turn}", "content": content, "usage": raw}
+    return {"type": "assistant", "message": message, "timestamp": datetime.now(UTC).isoformat()}
 
 
 @dataclass(frozen=True)
@@ -222,6 +224,10 @@ class RunService:
     def runs_for_agent(self, project_id: str, agent: str, limit: int) -> list[Run]:
         """The agent's latest runs on the project, newest first, with tokens and cost."""
         return [self.get(run.id) for run in self._stores.runs.for_agent(project_id, agent, limit)]
+
+    def runs_with_args(self, project_id: str, agent: str, args: str) -> list[Run]:
+        """The agent's runs with exactly these args, newest first, with tokens and cost."""
+        return [self.get(run.id) for run in self._stores.runs.with_args(project_id, agent, args)]
 
     def runs_for_ticket(self, project_id: str, ticket: str) -> list[Run]:
         """Every run of one ticket, newest first, with tokens and cost."""
@@ -376,6 +382,13 @@ class RunService:
             self._record_preloads(run, preloads)
             task = guide_task(run.requirement, preloads)
             return replace(setup, scope=guide_scope(run.requirement), task=task)
+        if run.agent == "auditor":
+            scope = (run.args or "").removeprefix("audit=").upper()
+            preloads = auditor_preloads(workspace, scope)
+            if not preloads:
+                return f"audit files not found: {scope}"
+            self._record_preloads(run, preloads)
+            return replace(setup, scope=auditor_scope(scope), task=auditor_task(scope, preloads))
         if run.agent == "architecture":
             workspace = self._architecture_workspace(project, run, workspace)
             preloads = architecture_preloads(workspace)

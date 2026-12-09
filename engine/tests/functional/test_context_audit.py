@@ -22,12 +22,14 @@ def _reading_build(llm: FakeLlm) -> None:
     ]
 
 
-def test_audit_is_off_by_default_and_records_nothing(
+def test_audit_is_on_by_default_and_off_records_nothing(
     client: TestClient, settings: Settings, llm: FakeLlm, tmp_path: Path
 ) -> None:
-    """With the context audit off (the default) a run writes no transcript and has no context report."""
+    """Transcripts are recorded by default (the token audit needs them); switched off, a run writes no
+    transcript and has no context report."""
     add_cart_project(client, tmp_path)
-    assert client.get("/api/context-audit").json() == {"enabled": False}
+    assert client.get("/api/context-audit").json() == {"enabled": True}
+    client.put("/api/context-audit", json={"enabled": False})
     _reading_build(llm)
     run = start_and_wait(client, "build")
     assert run["status"] == "succeeded"

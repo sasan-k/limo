@@ -9,4 +9,5 @@ ALLOWLISTS: dict[str, tuple[str, ...]] = {
     "verify": ("read_file", "list_files", "grep", "read_ref", "run_command"),
     "resolver": ("read_file", "list_files", "grep", "host_query"),
     "guide": ("read_file", "list_files", "grep", "write_file", "edit_file"),
+    "auditor": ("read_file", "list_files", "grep", "write_file", "edit_file"),
 }

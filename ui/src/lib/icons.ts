@@ -3,6 +3,8 @@ import {
   Blocks,
   Bot,
   Coins,
+  Gauge,
+  ScanSearch,
   FileSearch,
   FileText,
   Hammer,
@@ -29,6 +31,7 @@ export const PAGE_ICON = {
   Inbox: Inbox,
   Prompts: ScrollText,
   Cost: Coins,
+  Tokens: Gauge,
   Resolver: LifeBuoy,
   Settings: Settings,
 } satisfies Record<string, LucideIcon>;
@@ -42,6 +45,7 @@ const AGENT_ICON: Record<string, LucideIcon> = {
   close: Archive,
   resolver: LifeBuoy,
   guide: ClipboardCheck,
+  auditor: ScanSearch,
 };
 
 /** One icon per agent, used on its card, in run lists and wherever its name appears. */

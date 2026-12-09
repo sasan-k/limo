@@ -16,6 +16,12 @@ _BY_TICKET = (
     " FROM runs r JOIN projects p ON p.id = r.project_id"
     " WHERE r.project_id = ? AND r.ticket = ? ORDER BY r.created_at DESC"
 )
+_BY_ARGS = (
+    "SELECT r.id, p.name AS project, r.agent, r.requirement, r.ticket, r.status, r.model,"
+    " r.output, r.error, r.created_at, r.finished_at, r.args, r.ticket_status, r.note, r.attempt"
+    " FROM runs r JOIN projects p ON p.id = r.project_id"
+    " WHERE r.project_id = ? AND r.agent = ? AND r.args = ? ORDER BY r.created_at DESC"
+)
 _BY_AGENT = (
     "SELECT r.id, p.name AS project, r.agent, r.requirement, r.ticket, r.status, r.model,"
     " r.output, r.error, r.created_at, r.finished_at, r.args, r.ticket_status, r.note, r.attempt"
@@ -93,6 +99,10 @@ class RunRepo:
 
     def for_ticket(self, project_id: str, ticket: str) -> list[Run]:
         return self._newest_first(_BY_TICKET, project_id, ticket)
+
+    def with_args(self, project_id: str, agent: str, args: str) -> list[Run]:
+        """The agent's runs with exactly these args, newest first (batch plans, audits of one scope)."""
+        return self._newest_first(_BY_ARGS, project_id, agent, args)
 
     def for_agent(self, project_id: str, agent: str, limit: int) -> list[Run]:
         return self._newest_first(_BY_AGENT, project_id, agent, limit)

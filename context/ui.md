@@ -15,8 +15,8 @@
 - lucide only; `size-4` inline/buttons, `size-3.5` in badges, `size-5` page header, `size-8` empty state; `aria-hidden`
 - icon-only button: `size="icon"` + `aria-label` + `title`; icon + text button: icon first; agent icon via `<AgentIcon agent>`
 - one icon per concept, from `lib/icons.ts`, never ad hoc:
-  - nav: Home `LayoutDashboard` · Agents `Bot` · Plan `FileText` · Architecture `Blocks` · Board `SquareKanban` · Inbox `Inbox` · Prompts `ScrollText` · Cost `Coins` · Resolver `LifeBuoy` · Settings `Settings`
-  - agents: architecture `Blocks` · spec `FileSearch` · plan `Map` · build `Hammer` · verify `ShieldCheck` · close `Archive` · resolver `LifeBuoy` · guide `ClipboardCheck`
+  - nav: Home `LayoutDashboard` · Agents `Bot` · Plan `FileText` · Architecture `Blocks` · Board `SquareKanban` · Inbox `Inbox` · Prompts `ScrollText` · Cost `Coins` · Tokens `Gauge` · Resolver `LifeBuoy` · Settings `Settings`
+  - agents: architecture `Blocks` · spec `FileSearch` · plan `Map` · build `Hammer` · verify `ShieldCheck` · close `Archive` · resolver `LifeBuoy` · guide `ClipboardCheck` · auditor `ScanSearch`
   - actions: create `Plus` · run `Play` · retry `RotateCcw` · edit `Pencil` · delete `Trash2` · open external `ExternalLink` · copy `Copy`
 
 ## Status badges

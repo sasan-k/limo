@@ -23,7 +23,7 @@ from limo.api.agent_cli_routes import agent_cli_router
 from limo.api.agents_routes import agents_router
 from limo.api.approvals_routes import approvals_router
 from limo.api.architecture_routes import architecture_router
-from limo.api.audit_routes import audit_router
+from limo.api.audit_routes import audit_router, token_audit_router
 from limo.api.board_routes import board_router
 from limo.api.budget_routes import budget_router
 from limo.api.cards_routes import cards_router
@@ -49,6 +49,7 @@ from limo.artifacts.repo import ArtifactBranchRepo
 from limo.artifacts.service import ArtifactReviews, ReviewStores
 from limo.artifacts.todos import ReviewTodoRepo
 from limo.audit.recorder import ContextAudit
+from limo.audit.service import TokenAuditService
 from limo.board.moves import MoveRepo
 from limo.board.service import BoardService
 from limo.budget.repo import BudgetRepo
@@ -183,6 +184,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     approval_repo = ApprovalRepo(settings.db_path)
     project_repos = ProjectRepos(RepoRepo(settings.db_path))
     audit = ContextAudit(settings.transcripts_dir, settings.context_audit)
+    audit.prune(settings.transcript_days)
     build_models = BuildModels(
         TicketModelRepo(settings.db_path), agent_settings, settings.build_models, models["build"]
     )
@@ -404,6 +406,17 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     app.include_router(architecture_router(architecture))
     app.include_router(approvals_router(approvals, runner))
     app.include_router(audit_router(audit))
+    app.include_router(
+        token_audit_router(
+            TokenAuditService(
+                ProjectRepo(settings.db_path),
+                runs,
+                BoardRequirementIndex(board, RequirementRepo(settings.db_path)),
+                audit,
+                settings.skills_dir,
+            )
+        )
+    )
     catalog = ModelCatalog(ModelListRepo(settings.db_path), agent_cli, settings.host_timeout_s)
     app.include_router(agent_cli_router(agent_cli, catalog))
     return app

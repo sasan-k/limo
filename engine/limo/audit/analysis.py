@@ -13,12 +13,19 @@ CHARS_PER_TOKEN = 4  # rough estimate for tool results; turn sizes come from the
 _TARGET_KEYS = ("path", "command", "pattern", "query", "ticket")
 _MCP_PREFIX = "mcp__limo__"
 _SENT = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+CUT_MARK = "chars cut: narrow the command"  # the engine's note on a command output it cut (limo.agents.tools)
 
 
 class TurnPoint(BaseModel):
     turn: int
     context_tokens: int  # input + cache read + cache write: what the model was sent this turn
     output_tokens: int
+    at: str | None = None  # when the answer came (transcripts before 2026-12-09 from the API backend: none)
+    input_tokens: int = 0  # sent uncached
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+    cache_write_1h_tokens: int = 0  # of the cache writes, those kept 1 hour (the rest: 5 minutes)
+    tools: list[str] = []  # "tool target" of each call this turn
 
 
 class ToolRead(BaseModel):
@@ -28,6 +35,8 @@ class ToolRead(BaseModel):
     target: str
     chars: int
     tokens: int  # ≈ chars / 4
+    failed: bool = False  # the tool answered with an error
+    cut: bool = False  # the engine cut the output (too long)
     resent_turns: int  # later turns that send it again
     resent_tokens: int
 
@@ -72,7 +81,7 @@ class _Session:
     header: dict[str, Any]
     turns: dict[str, TurnPoint] = field(default_factory=dict)  # by message id, in order
     uses: dict[str, tuple[int, str, str]] = field(default_factory=dict)  # tool_use id: turn, tool, target
-    results: list[tuple[str, int]] = field(default_factory=list)  # tool_use id, chars
+    results: list[tuple[str, int, bool, bool]] = field(default_factory=list)  # use id, chars, failed, cut
     output_tokens: int | None = None  # the CLI's final count; streamed per-message counts are partial
 
 
@@ -94,28 +103,46 @@ def _chars(content: object) -> int:
     return 0
 
 
-def _assistant(s: _Session, message: dict[str, Any]) -> None:
+def _int(raw: object) -> int:
+    return int(raw) if isinstance(raw, int | float) else 0
+
+
+def _assistant(s: _Session, message: dict[str, Any], at: str | None) -> None:
+    """One answer; the CLI streams a message once per content block, with the same id and usage."""
     mid = str(message.get("id") or f"turn-{len(s.turns) + 1}")
     usage = message.get("usage") or {}
-    sent = sum(
-        int(usage.get(k) or 0)
-        for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
-    )
-    turn = s.turns[mid].turn if mid in s.turns else len(s.turns) + 1
-    s.turns[mid] = TurnPoint(
-        turn=turn, context_tokens=sent, output_tokens=int(usage.get("output_tokens") or 0)
-    )
+    known = s.turns.get(mid)
+    turn = known.turn if known else len(s.turns) + 1
+    raw_split = usage.get("cache_creation")
+    split: dict[str, Any] = raw_split if isinstance(raw_split, dict) else {}
+    tools = list(known.tools) if known else []
     for block in message.get("content") or []:
         if isinstance(block, dict) and block.get("type") == "tool_use":
             tool = str(block.get("name", "")).removeprefix(_MCP_PREFIX)
-            s.uses[str(block.get("id"))] = (turn, tool, _target(block.get("input")))
+            target = _target(block.get("input"))
+            s.uses[str(block.get("id"))] = (turn, tool, target)
+            tools.append(f"{tool} {target}")
+    s.turns[mid] = TurnPoint(
+        turn=turn,
+        context_tokens=sum(_int(usage.get(k)) for k in _SENT),
+        output_tokens=_int(usage.get("output_tokens")),
+        at=known.at if known and known.at else at,
+        input_tokens=_int(usage.get("input_tokens")),
+        cache_read_tokens=_int(usage.get("cache_read_input_tokens")),
+        cache_write_tokens=_int(usage.get("cache_creation_input_tokens")),
+        cache_write_1h_tokens=_int(split.get("ephemeral_1h_input_tokens")),
+        tools=tools,
+    )
 
 
 def _user(s: _Session, message: dict[str, Any]) -> None:
     content = message.get("content")
     for block in content if isinstance(content, list) else []:
         if isinstance(block, dict) and block.get("type") == "tool_result":
-            s.results.append((str(block.get("tool_use_id")), _chars(block.get("content"))))
+            body = block.get("content")
+            cut = CUT_MARK in (body if isinstance(body, str) else json.dumps(body, ensure_ascii=False))
+            failed = bool(block.get("is_error"))
+            s.results.append((str(block.get("tool_use_id")), _chars(body), failed, cut))
 
 
 def _sessions(lines: Iterable[str]) -> list[_Session]:
@@ -130,15 +157,18 @@ def _sessions(lines: Iterable[str]) -> list[_Session]:
             sessions.append(_Session(event))
         elif sessions and kind == "result" and isinstance(event.get("usage"), dict):
             sessions[-1].output_tokens = int(event["usage"].get("output_tokens") or 0)
-        elif sessions and kind in ("assistant", "user") and isinstance(event.get("message"), dict):
-            (_assistant if kind == "assistant" else _user)(sessions[-1], event["message"])
+        elif sessions and kind == "assistant" and isinstance(event.get("message"), dict):
+            at = event.get("timestamp")
+            _assistant(sessions[-1], event["message"], at if isinstance(at, str) else None)
+        elif sessions and kind == "user" and isinstance(event.get("message"), dict):
+            _user(sessions[-1], event["message"])
     return sessions
 
 
 def _reads(n: int, s: _Session) -> list[ToolRead]:
     total = len(s.turns)
     reads = []
-    for use_id, chars in s.results:
+    for use_id, chars, failed, cut in s.results:
         turn, tool, target = s.uses.get(use_id, (total, "?", "?"))
         tokens = chars // CHARS_PER_TOKEN
         later = max(total - turn, 0)
@@ -150,6 +180,8 @@ def _reads(n: int, s: _Session) -> list[ToolRead]:
                 target=target,
                 chars=chars,
                 tokens=tokens,
+                failed=failed,
+                cut=cut,
                 resent_turns=later,
                 resent_tokens=tokens * later,
             )
