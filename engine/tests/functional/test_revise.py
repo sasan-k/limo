@@ -42,6 +42,7 @@ def test_each_ticket_shows_spec_s_plain_words_brief(
     _ticketed(client, llm, settings, tmp_path)
     assert client.get("/api/projects/shop/board/TKT-4").json()["brief"] == BRIEF.strip()
     assert client.get("/api/projects/shop/board/TKT-1").json()["brief"] is None
+    client.put("/api/projects/shop/board/queue/TKT-4")
     client.post("/api/projects/shop/issues/sync")
     issue = next(i for i in host.issues.values() if i.title.startswith("TKT-4"))
     assert issue.body.startswith(BRIEF.strip())
@@ -51,7 +52,9 @@ def test_feedback_runs_spec_again_and_its_new_tickets_replace_the_first_ones(
     client: TestClient, host: FakeHost, llm: FakeLlm, settings: Settings, tmp_path: Path
 ) -> None:
     _ticketed(client, llm, settings, tmp_path)
+    client.put("/api/projects/shop/board/queue/TKT-4")  # an issue opened before the human took it back
     client.post("/api/projects/shop/issues/sync")
+    client.delete("/api/projects/shop/board/queue/TKT-4")
     assert client.get(f"{REQS}/RQ-2").json()["revisable"] is True
     llm.script = [
         _write(f"{FOLDER}/scenarios/tax.feature", SPLIT_FEATURE, "tu_1"),
@@ -73,8 +76,9 @@ def test_feedback_runs_spec_again_and_its_new_tickets_replace_the_first_ones(
     assert "id: TKT-4" in (workspace / "history/rev-1/map.yaml").read_text()  # its id is never reused
     assert "## Feedback 1" in (workspace / "feedback.md").read_text()
     client.post("/api/projects/shop/issues/sync")
-    dropped = next(i for i in host.issues.values() if i.title.startswith("TKT-4"))
-    assert "agent:abandoned" in dropped.labels
+    [issue] = host.issues.values()  # the new first ticket took over TKT-4's issue; TKT-6 waits to be queued
+    assert issue.title.startswith("TKT-5: ") and issue.state == "open"
+    assert issue.comments[-1].body.endswith("this issue now tracks TKT-5 instead of TKT-4.")
 
 
 def test_tickets_are_not_revised_once_one_is_queued_or_started(

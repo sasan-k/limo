@@ -10,7 +10,7 @@ function outcome(result: IssueSync): string {
   return `${result.created} created, ${result.updated} updated.`;
 }
 
-/** Sync issues: create or rewrite every ticket's issue (title, spec description, status label) now, without
+/** Sync issues: create or rewrite every confirmed (queued) or planned ticket's issue (title, spec description, status label) now, without
  * stepping the board, so it starts no run. The runner also syncs on every step. */
 export function SyncIssuesButton({ project }: { project: string }) {
   const queryClient = useQueryClient();

@@ -43,12 +43,23 @@ class IssueService:
         rows = json.loads(self._board.board_json(workspace, project))
         return {r["id"]: ticket_meta(r) for r in rows}
 
-    def sync(self, project: Project, states: list[TicketState]) -> IssueSync:
-        """Each open ticket gets an issue: title, a description built from its spec files (rewritten when they
-        change, e.g. once it is planned) and a status label. Returns how many issues it created and
-        updated."""
+    def sync(
+        self, project: Project, states: list[TicketState], confirmed: frozenset[str] = frozenset()
+    ) -> IssueSync:
+        """Each open ticket gets an issue once it is confirmed (queued to plan: `confirmed`) or planned; a
+        todo ticket may still be revised away (taking over an existing issue, imported or dropped, needs no
+        wait). Title, a description built from its spec files (rewritten when they change) and a status label.
+        A ticket without one takes over the issue of a ticket Revise tickets dropped before a new one is
+        opened; the dropped tickets' issues left over are closed.
+        Returns how many issues it created and updated."""
         result = IssueSync(created=0, updated=0)
         rows = self._repo.for_project(project.id)
+        ids = {s.id for s in states}
+        spare = sorted(
+            (r for t, r in rows.items() if t not in ids and not r.comment_id and r.status not in FINISHED),
+            key=lambda r: r.number,
+        )
+        ready = {s.id for s in states if s.status != "todo" or s.id in confirmed}
         live = [s for s in states if s.id in rows or s.status not in FINISHED]
         if not live and not rows:
             return result
@@ -56,7 +67,7 @@ class IssueService:
         metas = self._metas(workspace, project.name)
         hp = HostProject(name=project.name, git_url=project.git_url, kind=project.host)
         try:
-            result.updated += self._reshape(project, hp, metas)
+            result.updated += self._reshape(project, hp, metas, ready)
             rows = self._repo.for_project(project.id)
             numbers = {ticket: row.number for ticket, row in rows.items()}
             for state in live:
@@ -79,30 +90,14 @@ class IssueService:
                     result.updated += 1
                     continue
                 if row is None:
-                    ref = self._host.create_issue(hp, f"{state.id}: {meta.title}", body)
-                    self._host.set_issue_status(hp, ref.number, state.status)
-                    numbers[state.id] = ref.number
-                    self._repo.add(
-                        project.id,
-                        IssueRow(state.id, ref.number, ref.url, state.status, _hash(body)),
-                    )
-                    result.created += 1
+                    made = self._open(project, hp, (state, meta, body), spare, state.id in ready)
+                    if made is not None:
+                        numbers[state.id] = made.number
+                        result.created += int(made.ticket == "")
+                        result.updated += int(made.ticket != "")
                     continue
-                changed = False
-                if row.body_hash != _hash(body):
-                    if row.comment_id:  # an adopted issue: the human's description stays as it is
-                        text = _adopted_comment(state.id, meta, body)
-                        self._host.edit_issue_comment(hp, row.number, row.comment_id, text)
-                    else:
-                        self._host.set_issue_body(hp, row.number, body)
-                    self._repo.set_body_hash(project.id, state.id, _hash(body))
-                    changed = True
-                if row.status != state.status:
-                    self._host.set_issue_status(hp, row.number, state.status)
-                    self._repo.set_status(project.id, state.id, state.status)
-                    changed = True
-                result.updated += int(changed)
-            result.updated += self._drop_gone(project, hp, rows, {s.id for s in states})
+                result.updated += self._refresh(project, hp, row, (state, meta, body))
+            result.updated += self._drop_gone(project, hp, self._repo.for_project(project.id), ids)
             result.updated += self._link_parents(project, hp, metas)
             result.updated += self._close_parents(project, hp, metas, states)
         except HostError as e:
@@ -179,7 +174,9 @@ class IssueService:
             count += 1
         return count
 
-    def _reshape(self, project: Project, hp: HostProject, metas: dict[str, TicketMeta]) -> int:
+    def _reshape(
+        self, project: Project, hp: HostProject, metas: dict[str, TicketMeta], ready: set[str]
+    ) -> int:
         """Revise tickets changed how many tickets an imported issue has: a ticket that adopted it and now has
         siblings gets its own issue (the imported one becomes their parent); one that was dropped lets it go;
         the only ticket left under a parent closes its own issue and adopts the parent."""
@@ -193,7 +190,13 @@ class IssueService:
                 self._repo.delete(project.id, ticket)
                 count += 1
             elif row.comment_id and meta is not None and self._siblings(meta, metas) > 1:
-                self._split(project, hp, row, meta)
+                if ticket in ready:
+                    self._split(project, hp, row, meta)
+                else:  # not confirmed yet: its own issue opens once it is
+                    self._release(
+                        hp, row, "its tickets were revised into several, each with its own issue under this."
+                    )
+                    self._repo.delete(project.id, ticket)
                 count += 1
             elif (
                 not row.comment_id
@@ -243,10 +246,65 @@ class IssueService:
         adopted = IssueRow(meta.id, source.number, source.url, row.status, _hash(body), comment)
         self._repo.repoint(project.id, adopted)
 
+    def _refresh(
+        self, project: Project, hp: HostProject, row: IssueRow, ticket: tuple[TicketState, TicketMeta, str]
+    ) -> int:
+        """A ticket's issue follows its spec files and status; 1 if anything changed."""
+        state, meta, body = ticket
+        changed = 0
+        if row.body_hash != _hash(body):
+            if row.comment_id:  # an adopted issue: the human's description stays as it is
+                text = _adopted_comment(state.id, meta, body)
+                self._host.edit_issue_comment(hp, row.number, row.comment_id, text)
+            else:
+                self._host.set_issue_body(hp, row.number, body)
+            self._repo.set_body_hash(project.id, state.id, _hash(body))
+            changed = 1
+        if row.status != state.status:
+            self._host.set_issue_status(hp, row.number, state.status)
+            self._repo.set_status(project.id, state.id, state.status)
+            changed = 1
+        return changed
+
+    def _open(
+        self,
+        project: Project,
+        hp: HostProject,
+        ticket: tuple[TicketState, TicketMeta, str],
+        spare: list[IssueRow],
+        ready: bool,
+    ) -> IssueRow | None:
+        """A ticket without an issue: it takes over a dropped ticket's issue (returned with that ticket's id),
+        else a confirmed or planned (`ready`) one opens a new issue (returned with ticket ''); others wait
+        (None)."""
+        state, meta, body = ticket
+        title = f"{state.id}: {meta.title}"
+        if spare:
+            old = spare.pop(0)
+            self._host.set_issue_title(hp, old.number, title)
+            self._host.set_issue_body(hp, old.number, body)
+            self._host.set_issue_status(hp, old.number, state.status)
+            text = f"The tickets were revised: this issue now tracks {state.id} instead of {old.ticket}."
+            self._host.comment_issue(hp, old.number, f"{LIMO_MARK}\n{text}")
+            self._repo.delete(project.id, old.ticket)
+            self._repo.add(project.id, IssueRow(state.id, old.number, old.url, state.status, _hash(body)))
+            return old
+        if not ready:
+            return None  # its issue opens once it is confirmed or planned
+        ref = self._host.create_issue(hp, title, body)
+        self._host.set_issue_status(hp, ref.number, state.status)
+        self._repo.add(project.id, IssueRow(state.id, ref.number, ref.url, state.status, _hash(body)))
+        return IssueRow("", ref.number, ref.url, state.status)
+
     def _drop_gone(self, project: Project, hp: HostProject, rows: dict[str, IssueRow], ids: set[str]) -> int:
-        """Issues of tickets no map lists any more (Revise tickets dropped them) are marked abandoned."""
+        """Issues of tickets no map lists any more (Revise tickets dropped them) that no new ticket took over:
+        labelled abandoned and closed."""
         gone = [(t, row) for t, row in rows.items() if t not in ids and row.status not in FINISHED]
         for ticket, row in gone:
             self._host.set_issue_status(hp, row.number, "abandoned")
+            if not row.comment_id:  # an imported issue is the human's: only its label changes
+                text = f"{LIMO_MARK}\nClosed: {ticket} was dropped when the tickets were revised."
+                self._host.comment_issue(hp, row.number, text)
+                self._host.close_issue(hp, row.number)
             self._repo.set_status(project.id, ticket, "abandoned")
         return len(gone)

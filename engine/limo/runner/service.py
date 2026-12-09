@@ -132,7 +132,7 @@ class RunnerService:
         if self._runs.active_count() >= self._max_concurrent:
             return StepResult(run=None, reason="run_active")
         states, ready = self._board.read(Path(project.workspace), project.name)
-        self._issues.sync(project, states)
+        self._issues.sync(project, states, frozenset(self._queue.list(project.id)))
         outcome = self._incidents.handle(project, states, self._fix_not_tried(project))
         if outcome is not None:
             return outcome
@@ -395,7 +395,7 @@ class RunnerService:
             if project is None:
                 raise NotFound("project_not_found", f"project {project_name} not found")
             states, _ = self._board.read(Path(project.workspace), project.name)
-            return self._issues.sync(project, states)
+            return self._issues.sync(project, states, frozenset(self._queue.list(project.id)))
 
     def incidents(self, project_name: str) -> list[Incident]:
         project = self._projects.get_by_name(project_name)

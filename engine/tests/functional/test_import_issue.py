@@ -177,12 +177,23 @@ def test_an_adopted_issue_gets_its_comment_edited_not_its_body(
     assert not any(call[0] == "set_issue_body" for call in host.calls)
 
 
+def _confirm(client: TestClient, *tickets: str) -> None:
+    """The human queues the tickets (their issues open), then takes them back so no plan run starts."""
+    for ticket in tickets:
+        client.put(f"/api/projects/shop/board/queue/{ticket}")
+    client.post("/api/projects/shop/issues/sync")
+    for ticket in tickets:
+        client.delete(f"/api/projects/shop/board/queue/{ticket}")
+
+
 def _two_tickets(client: TestClient, host: FakeHost, settings: Settings, tmp_path: Any) -> int:
     _cart_done(client, settings, tmp_path)
     number = host.add_issue("Posts", "Posts can be listed and deleted.")
     client.post(IMPORT, json={"issue": str(number)})
     _ticket(settings, TWO_TICKETS)
     _step(client)
+    assert not any(c[0] == "create_issue" for c in host.calls)  # todo tickets open no issue yet
+    _confirm(client, "TKT-4", "TKT-5")
     return number
 
 
@@ -280,6 +291,8 @@ def test_revised_into_several_tickets_the_adopted_issue_becomes_their_parent(
     _ticket(settings, TWO_TICKETS)  # Revise tickets: TKT-4 stays, TKT-5 joins it
 
     _step(client)
+    assert not any(c[0] == "create_issue" for c in host.calls)  # their own issues wait to be confirmed
+    _confirm(client, "TKT-4", "TKT-5")
 
     parent = host.issues[number]
     assert sorted(parent.children) == sorted([_own(host, "TKT-4"), _own(host, "TKT-5")])

@@ -58,6 +58,9 @@ def test_ft_8_1_first_sync_creates_issue_per_ticket(
     write_workspace_file(settings, "shop", "work/requirements/RQ-2/map.yaml", POSTS_MAP)
     write_workspace_file(settings, "shop", "work/requirements/RQ-2/scenarios/a.feature", POSTS_FEATURE)
     _run_step(client)
+    assert host.issues == {}  # a todo ticket gets its issue once it is confirmed (queued) or planned
+    client.put("/api/projects/shop/board/queue/TKT-4")
+    client.post("/api/projects/shop/issues/sync")
     assert [i.title for i in host.issues.values()] == ["TKT-4: Posts can be listed"]
     assert host.issues[1].labels == ["agent:todo"]
 
@@ -234,3 +237,38 @@ def test_sync_issues_rewrites_issues_without_starting_a_run(
 
 def test_sync_issues_unknown_project(client: TestClient) -> None:
     assert client.post("/api/projects/nope/issues/sync").status_code == 404
+
+
+ONE_CART_TICKET = """requirement: RQ-1
+tickets:
+  - id: TKT-9
+    title: Cart shows a total with tax and can be emptied
+    scope: [api]
+    scenarios: [SC-1, SC-2, SC-3]
+    depends_on: []
+"""
+
+
+def test_revised_tickets_take_over_the_dropped_ones_issues_and_close_the_rest(
+    client: TestClient, host: FakeHost, settings: Settings, tmp_path: Any
+) -> None:
+    """Tickets revised from three into one: the new ticket reuses the first dropped issue (retitled and
+    rewritten, no new issue); the two left over are closed with a comment saying why."""
+    add_cart_project(client, tmp_path)  # TKT-1..3 queued: their issues open
+    client.post("/api/projects/shop/issues/sync")
+    assert len(host.issues) == 3
+    write_workspace_file(settings, "shop", "work/requirements/RQ-1/map.yaml", ONE_CART_TICKET)
+
+    client.post("/api/projects/shop/issues/sync")
+
+    assert len(host.issues) == 3  # none opened
+    kept = host.issues[1]
+    assert (kept.title, kept.state) == ("TKT-9: Cart shows a total with tax and can be emptied", "open")
+    assert kept.labels == ["agent:todo"]
+    assert kept.comments[-1].body.endswith("this issue now tracks TKT-9 instead of TKT-1.")
+    for number, ticket in ((2, "TKT-2"), (3, "TKT-3")):
+        issue = host.issues[number]
+        assert (issue.state, issue.labels) == ("closed", ["agent:abandoned"])
+        assert issue.comments[-1].body.endswith(f"{ticket} was dropped when the tickets were revised.")
+    board = client.get("/api/projects/shop/board").json()["tickets"]
+    assert next(t for t in board if t["id"] == "TKT-9")["issue"]["number"] == 1
