@@ -1,3 +1,4 @@
+import shutil
 import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -108,8 +109,10 @@ class GitOps:
     def remove_worktree(self, repo: Path, path: Path) -> None:
         """Delete the worktree at `path` (and its uncommitted changes); its branch stays."""
         removed = self._git(repo, "worktree", "remove", "--force", str(path))
-        if removed.code != 0:
+        if removed.code != 0 and "is not a working tree" not in removed.stderr:
             raise GitError(removed.stderr)
+        if removed.code != 0:  # a leftover folder git no longer tracks (pruned, or half removed): delete it
+            shutil.rmtree(path)  # symlinks inside are removed, never followed
         self._git(repo, "worktree", "prune")
 
     def reset_workspace(

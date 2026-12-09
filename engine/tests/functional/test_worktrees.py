@@ -91,6 +91,27 @@ def test_ft_20_3_finished_ticket_worktree_is_removed_and_work_kept(
     assert (workspace / "work/requirements/RQ-1/map.yaml").is_file()
 
 
+def test_a_finished_tickets_leftover_folder_git_no_longer_tracks_is_deleted(
+    client: TestClient, settings: Settings, tmp_path: Path
+) -> None:
+    """A done ticket's worktree folder that git no longer knows ("is not a working tree": pruned or half
+    removed) is deleted on the next step instead of failing every runner step of the project; the shared
+    work/ dir it linked to stays."""
+    add_cart_project(client, tmp_path)
+    project = ProjectRepo(settings.db_path).get_by_name("shop")
+    assert project is not None
+    worktree = _worktrees(settings).ensure(project, "TKT-1")
+    workspace = settings.workspaces_dir / "shop"
+    _git(workspace, "worktree", "remove", "--force", str(worktree))
+    (worktree / "src").mkdir(parents=True)
+    (worktree / "src/cart.py").write_text("left behind\n")
+    (worktree / "work").symlink_to(workspace / "work")
+    set_status(settings, "shop", "TKT-1", "done")
+    assert _step(client)["reason"] != "error"
+    assert not worktree.exists()
+    assert (workspace / "work/plans/TKT-1.md").read_text() == CART_PLAN
+
+
 def test_ft_20_4_build_reads_outside_its_worktree(
     client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
 ) -> None:

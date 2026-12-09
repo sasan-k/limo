@@ -1,4 +1,5 @@
 import json
+import logging
 import re
 import threading
 from dataclasses import dataclass, replace
@@ -512,12 +513,13 @@ class RunnerService:
             )
 
     def _remove_worktrees(self, project: Project, finished: set[str]) -> None:
-        """A done or abandoned ticket's worktree is deleted; its branch stays."""
+        """A done or abandoned ticket's worktree is deleted; its branch stays. A worktree that cannot be
+        removed is logged and tried again next step: it must never stop the runner for other tickets."""
         for ticket in set(self._worktrees.tickets(project)) & finished:
             try:
                 self._worktrees.remove(project, ticket)
-            except GitError as e:
-                raise ExternalError("git_failed", "git command failed") from e
+            except (GitError, OSError) as e:
+                logging.getLogger(__name__).warning("could not remove %s's worktree: %s", ticket, e)
 
     def _start_branch(
         self, project: Project, ticket: str, fresh: bool = False, keep_conflicts: bool = False
