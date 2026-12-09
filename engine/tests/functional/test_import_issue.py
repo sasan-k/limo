@@ -1,15 +1,21 @@
 """Import issue: a host issue becomes a requirement; its only ticket adopts the issue (no new one)."""
 
+import time
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
 
+from limo.common.errors import Conflict
 from limo.config import Settings
 from limo.requirements.importing import issue_number
+from limo.requirements.service import RequirementService
 from tests.builders import add_cart_project, set_status, wait_run, write_workspace_file
 from tests.fakes.host import FakeHost
+from tests.fakes.llm import FakeLlm
 from tests.functional.test_issues import POSTS_FEATURE, POSTS_MAP
+from tests.functional.test_requirements import _ticket_outputs
 
 IMPORT = "/api/projects/shop/requirements/import"
 TWO_TICKETS = (
@@ -21,6 +27,13 @@ TWO_TICKETS = (
     depends_on: []
 """
 )
+
+
+def _import_held(client: TestClient, number: int) -> None:
+    """Import while another requirement's spec runs: the requirement stays new (Create tickets starts it)."""
+    busy = Conflict("spec_running", "spec is already running on RQ-9")
+    with patch.object(RequirementService, "_start_spec", side_effect=busy):
+        assert client.post(IMPORT, json={"issue": str(number)}).status_code == 201
 
 
 def _step(client: TestClient) -> None:
@@ -55,7 +68,7 @@ def test_import_issue_makes_a_requirement_from_its_text_and_comments(
     assert r.status_code == 201
     body = r.json()
     assert body["id"] == "RQ-2"
-    assert body["status"] == "new"
+    assert body["status"] == "specifying"  # spec starts at once: the issue is the ticket
     assert body["title"] == "List posts"
     assert body["source"] == {
         "number": number,
@@ -74,7 +87,7 @@ def test_import_issue_makes_a_requirement_from_its_text_and_comments(
 def test_an_edit_keeps_the_source_issue(client: TestClient, host: FakeHost, tmp_path: Any) -> None:
     add_cart_project(client, tmp_path, queue=False)
     number = host.add_issue("List posts", "text")
-    client.post(IMPORT, json={"issue": str(number)})
+    _import_held(client, number)
 
     r = client.put("/api/projects/shop/requirements/RQ-2", json={"body": "# List posts\n\nbetter text"})
 
@@ -134,7 +147,7 @@ def test_the_only_ticket_adopts_the_imported_issue(
 ) -> None:
     _cart_done(client, settings, tmp_path)
     number = host.add_issue("List posts", "Readers want a list of posts.")
-    client.post(IMPORT, json={"issue": str(number)})
+    _import_held(client, number)
     _ticket(settings)
 
     _step(client)
@@ -157,7 +170,7 @@ def test_an_adopted_issue_gets_its_comment_edited_not_its_body(
 ) -> None:
     _cart_done(client, settings, tmp_path)
     number = host.add_issue("List posts", "Readers want a list of posts.")
-    client.post(IMPORT, json={"issue": str(number)})
+    _import_held(client, number)
     _ticket(settings)
     _step(client)
     set_status(settings, "shop", "TKT-4", "abandoned")
@@ -189,7 +202,7 @@ def _confirm(client: TestClient, *tickets: str) -> None:
 def _two_tickets(client: TestClient, host: FakeHost, settings: Settings, tmp_path: Any) -> int:
     _cart_done(client, settings, tmp_path)
     number = host.add_issue("Posts", "Posts can be listed and deleted.")
-    client.post(IMPORT, json={"issue": str(number)})
+    _import_held(client, number)
     _ticket(settings, TWO_TICKETS)
     _step(client)
     assert not any(c[0] == "create_issue" for c in host.calls)  # todo tickets open no issue yet
@@ -249,7 +262,7 @@ def test_an_adopted_issue_is_left_to_its_mr_to_close(
 ) -> None:
     _cart_done(client, settings, tmp_path)
     number = host.add_issue("List posts")
-    client.post(IMPORT, json={"issue": str(number)})
+    _import_held(client, number)
     _ticket(settings)
     _step(client)
     set_status(settings, "shop", "TKT-4", "done")
@@ -274,7 +287,7 @@ ONLY_TKT_6 = ONLY_TKT_5.replace("TKT-5", "TKT-6").replace("deleted", "shown")
 def _adopted(client: TestClient, host: FakeHost, settings: Settings, tmp_path: Any) -> int:
     _cart_done(client, settings, tmp_path)
     number = host.add_issue("List posts", "Readers want a list of posts.")
-    client.post(IMPORT, json={"issue": str(number)})
+    _import_held(client, number)
     _ticket(settings)
     _step(client)
     return number
@@ -345,7 +358,7 @@ def test_revised_down_to_one_ticket_it_closes_its_issue_and_adopts_the_parent(
 def test_an_unchanged_issue_shows_no_change(client: TestClient, host: FakeHost, tmp_path: Any) -> None:
     add_cart_project(client, tmp_path, queue=False)
     number = host.add_issue("List posts", "text")
-    client.post(IMPORT, json={"issue": str(number)})
+    _import_held(client, number)
     host.comment_issue(None, number, "<!-- agent -->\nstatus")  # type: ignore[arg-type]  # the agent's own
 
     assert client.get("/api/projects/shop/requirements/RQ-2").json()["source_change"] is None
@@ -359,7 +372,7 @@ def test_an_edited_issue_rewrites_a_new_requirement(
 ) -> None:
     add_cart_project(client, tmp_path, queue=False)
     number = host.add_issue("List posts", "Readers want posts.")
-    client.post(IMPORT, json={"issue": str(number)})
+    _import_held(client, number)
     host.issues[number].body = "Readers want posts, newest first."
     host.issue_reply(number, "And paged, please.", "alice")
 
@@ -382,7 +395,7 @@ def test_an_edited_issue_revises_tickets_nobody_started(
 
     add_cart_project(client, tmp_path, queue=False)
     number = host.add_issue("Tax on the cart", "Show tax.")
-    client.post(IMPORT, json={"issue": str(number)})
+    _import_held(client, number)
     llm.script = _ticket_outputs()
     wait_run(client, client.post("/api/projects/shop/requirements/RQ-2/spec").json()["id"])
     assert client.get("/api/projects/shop/requirements/RQ-2").json()["status"] == "ticketed"
@@ -406,7 +419,7 @@ def test_an_edited_issue_of_started_work_is_only_shown(
 
     add_cart_project(client, tmp_path, queue=False)
     number = host.add_issue("Tax on the cart", "Show tax.")
-    client.post(IMPORT, json={"issue": str(number)})
+    _import_held(client, number)
     llm.script = _ticket_outputs()
     wait_run(client, client.post("/api/projects/shop/requirements/RQ-2/spec").json()["id"])
     set_status(settings, "shop", "TKT-4", "planned")
@@ -424,3 +437,27 @@ def test_a_gitlab_issue_or_work_item_url_gives_its_number(kind: str) -> None:
     git_url = "https://gitlab.example.com/GTI/platform/authorization.git"
     url = f"https://gitlab.example.com/GTI/platform/authorization/-/{kind}/271"
     assert issue_number(url, git_url) == 271
+
+
+def test_an_imported_issue_becomes_one_ticket_on_the_board_with_no_create_tickets(
+    client: TestClient, host: FakeHost, llm: FakeLlm, settings: Settings, tmp_path: Any
+) -> None:
+    """Import starts spec, which adds what the issue lacks (REQs, scenarios) as one ticket; it reaches the
+    board as todo, ready for Plan, and takes the imported issue as its own (no new issue)."""
+    _cart_done(client, settings, tmp_path)
+    number = host.add_issue("Show tax", "The cart shows tax.")
+    llm.script = _ticket_outputs()
+
+    client.post(IMPORT, json={"issue": str(number)})
+
+    deadline = time.monotonic() + 5
+    while client.get("/api/projects/shop/requirements/RQ-2").json()["status"] == "specifying":
+        assert time.monotonic() < deadline, "spec did not finish"
+        time.sleep(0.02)
+    assert client.get("/api/projects/shop/requirements/RQ-2").json()["status"] == "ticketed"
+    board = client.get("/api/projects/shop/board").json()["tickets"]
+    [ticket] = [t for t in board if t["requirement"] == "RQ-2"]
+    assert ticket["status"] == "todo"
+    _step(client)
+    assert not any(c[0] == "create_issue" for c in host.calls)
+    assert host.issues[number].labels == ["agent:todo"]

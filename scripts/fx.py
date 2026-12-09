@@ -52,6 +52,16 @@ def parse_value(key, raw):
     return raw
 
 
+def imported_rqs(work):
+    """Requirement documents imported from an issue (request.md names `source_issue:`)."""
+    found = set()
+    for d in rq_dirs(work):
+        request = d / "request.md"
+        if request.is_file() and re.search(r"^source_issue: \d+$", request.read_text(), re.M):
+            found.add(d.name)
+    return found
+
+
 def rq_dirs(work):
     """Requirement document dirs, in RQ number order."""
     root = Path(work) / "requirements"
@@ -203,6 +213,11 @@ def cmd_map_check(work):
     scs, errs = load_scenarios(work)
     ids = [t["id"] for t in tickets]
     owner = {}
+    imported = imported_rqs(work)  # an imported issue is one ticket, whatever its size
+    for rq in sorted(imported):
+        mine = [t["id"] for t in tickets if t["requirement"] == rq and not t["part_of"]]
+        if len(mine) > 1:
+            errs.append(f"{rq}: imported from an issue, so one ticket, not {len(mine)} ({', '.join(mine)})")
     for t in tickets:
         if ids.count(t["id"]) > 1:
             errs.append(f"{t['id']}: duplicate ticket id")
@@ -210,7 +225,7 @@ def cmd_map_check(work):
             errs.append(f"{t['id']}: part of unknown {t['part_of']}")
         if not t["scenarios"] and not t["part_of"]:
             errs.append(f"{t['id']}: no scenarios")
-        if len(t["scenarios"]) > MAX_SCENARIOS:
+        if len(t["scenarios"]) > MAX_SCENARIOS and t["requirement"] not in imported:
             errs.append(f"{t['id']}: {len(t['scenarios'])} scenarios > {MAX_SCENARIOS}")
         for d in t["depends_on"]:
             if d not in ids:

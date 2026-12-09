@@ -3,8 +3,8 @@ started.md, spec's ticket for it continues that branch, and shipping pushes on t
 over without rewriting its title or description."""
 
 import subprocess
+import time
 from pathlib import Path
-from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,7 +14,7 @@ from limo.hosts.ports import LIMO_MARK, LinkedWork
 from tests.builders import CART_PLAN, add_cart_project, set_status, ticket_dir, wait_run, write_workspace_file
 from tests.fakes.host import FakeHost, FakeMr
 from tests.fakes.llm import FakeLlm, final, tool_use
-from tests.functional.test_requirements import TAX_FEATURE, TAX_MAP, TAX_REQS, _ticket_outputs
+from tests.functional.test_requirements import TAX_MAP, _ticket_outputs
 
 REQS = "/api/projects/shop/requirements"
 STEP = "/api/projects/shop/step"
@@ -43,6 +43,10 @@ def _import(client: TestClient, host: FakeHost, settings: Settings, tmp_path: Pa
     url = f"https://host.example/mr/{pr}" if pr else ""
     host.issues[number].linked = [LinkedWork("main"), LinkedWork(BRANCH, pr, url)]
     assert client.post(f"{REQS}/import", json={"issue": str(number)}).status_code == 201
+    deadline = time.monotonic() + 5  # import starts spec: with nothing scripted it writes no map (failed)
+    while client.get(f"{REQS}/RQ-2").json()["status"] == "specifying":
+        assert time.monotonic() < deadline, "spec did not finish"
+        time.sleep(0.02)
     return number
 
 
@@ -163,44 +167,3 @@ def test_a_bare_branch_gets_an_mr_opened_from_it(
 
     assert ("open_merge_request", BRANCH) in host.calls
     assert "## Problem" in host.mrs[1].description  # the agent's own MR: described as usual
-
-
-@NO_VERIFY
-def test_spec_picks_which_of_several_tickets_continues_the_branch(
-    client: TestClient, llm: FakeLlm, host: FakeHost, settings: Settings, tmp_path: Path
-) -> None:
-    _import(client, host, settings, tmp_path)
-    folder = "work/requirements/RQ-2"
-    reqs = TAX_REQS + "- REQ-5 [F] the tax is stored\n"
-    feature = TAX_FEATURE + "\n  @SC-5 @REQ-5\n  Scenario: Tax is stored\n    Given a cart\n"
-    two = TAX_MAP + (
-        "  - id: TKT-5\n    title: Tax is stored\n    scope: [api]\n    scenarios: [SC-5]\n"
-        "    depends_on: []\n"
-        f"    continues: {BRANCH}\n"
-    )
-    outputs = _ticket_outputs()
-    outputs[1] = tool_use("write_file", {"path": f"{folder}/reqs.md", "content": reqs}, "tu_1")
-    outputs[2] = tool_use(
-        "write_file", {"path": f"{folder}/scenarios/tax.feature", "content": feature}, "tu_2"
-    )
-    outputs[3] = tool_use("write_file", {"path": f"{folder}/map.yaml", "content": two}, "tu_3")
-    llm.script = outputs
-    wait_run(client, client.post(f"{REQS}/RQ-2/spec").json()["id"])
-    detail: dict[str, Any] = client.get(f"{REQS}/RQ-2").json()
-    assert detail["status"] == "ticketed", detail["error"]
-
-    for ticket in ("TKT-4", "TKT-5"):
-        set_status(settings, "shop", ticket, "planned")
-        write_workspace_file(settings, "shop", f"work/plans/{ticket}.md", CART_PLAN.replace("TKT-1", ticket))
-    llm.script = [tool_use("run_command", {"argv": ["fx", "set", "work", "TKT-4", "status=built"]}), final()]
-    wait_run(client, client.post(STEP).json()["run"]["id"])
-
-    def branch(ticket: str) -> str:
-        out = subprocess.run(
-            ["git", "-C", str(ticket_dir(settings, "shop", ticket)), "branch", "--show-current"],
-            capture_output=True,
-            text=True,
-        )
-        return out.stdout.strip()
-
-    assert branch("TKT-4") == "limo/TKT-4"  # only the ticket spec marked continues the branch

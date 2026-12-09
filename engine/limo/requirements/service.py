@@ -122,7 +122,8 @@ class RequirementService:
 
     def import_issue(self, project_name: str, issue: str) -> Requirement:
         """Import issue: an open issue on the project's (first) repo becomes a new requirement whose
-        request.md holds its title, text and comments and names it as the source. Each issue once."""
+        request.md holds its title, text and comments and names it as the source, and spec starts at once to
+        make it one ticket (unless another spec is running). Each issue once."""
         project = self._project(project_name)
         number = issue_number(issue, project.git_url)
         hp = HostProject(name=project.name, git_url=project.git_url, kind=project.host)
@@ -142,6 +143,10 @@ class RequirementService:
             requirement = self._add(
                 project, body, source, {STARTED_FILE: started_text(source, digest)} if digest else {}
             )
+            try:  # the issue is the ticket: spec adds what it lacks and puts it on the board
+                self._start_spec(project, requirement)
+            except Conflict:  # another requirement's spec is running: Create tickets starts it later
+                pass
         self._changed(project, requirement)
         return self._summary(project, self._row(project, requirement))
 

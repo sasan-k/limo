@@ -59,8 +59,8 @@ function ImportIssueForm({ project, onSaved }: { project: string; onSaved: (id: 
       <div className="flex flex-col gap-1">
         <h2 className="text-base font-semibold">Or import an issue</h2>
         <p className="text-muted-foreground text-sm">
-          Its title, text and comments become the document. If spec makes one ticket, that ticket works on
-          this issue instead of opening a new one.
+          The issue becomes one ticket, as written: spec adds only what it lacks and puts it on the board,
+          ready for Plan. The ticket works on this issue.
         </p>
       </div>
       <label className="flex flex-col gap-1.5 text-sm font-medium">

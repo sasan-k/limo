@@ -39,6 +39,15 @@ Never reuse or renumber an ID.
    summary.md: no ids, code or jargon. A human reads it on the ticket to know what to expect.
 7. **Check** → `fx map-check work` and `fx trace-check work`. Fix your files until both print OK.
 
+## Imported issue (request.md names `source_issue:`)
+The issue is already the ticket a human wrote: accept it as it is, never split it or re-scope it.
+- Exactly one ticket in map.yaml, with every scenario (the 6-scenario limit does not apply). Its title is the
+  issue's title, tidied to one line at most.
+- Add only what is missing: REQs, scenarios, the brief, NFRs, glossary terms. Never drop or change what the issue
+  asks for.
+- Ask (step 3) only when the issue cannot be built without the answer; otherwise take its words as given and
+  write each assumption in reqs.md as `- Assumed: …`.
+
 ## Revise (feedback on the tickets)
 `feedback.md` holds a human's feedback on the tickets you wrote, newest last (`## Feedback n — <time>`). If its
 last section has no `**Reply:**` line, this run is a revision:
