@@ -134,6 +134,49 @@ class ShippingService:
         mr = self._mrs.open_for_ticket(project_id, ticket)
         return mr is None or mr.needs_push
 
+    def merged_mr(self, project_id: str, ticket: str) -> MrRecord | None:
+        """The ticket's latest MR when it is merged (none open): the ticket is done for good."""
+        latest = self._mrs.latest_by_ticket(project_id).get(ticket)
+        return latest if latest is not None and latest.state == "merged" else None
+
+    def ship_followup(self, project: Project, ticket: str, merged: MrRecord) -> int | None:
+        """A run that went on after the ticket's MR was merged (a fix pass the merge overtook): its changes
+        go out as a follow-up MR from a branch of their own, so nothing it did is lost; reviewed and merged
+        like any MR. Returns its number; None when nothing differs from the default branch after the merge."""
+        try:
+            workspace = self._worktrees.ensure(project, ticket)
+            base = self._worktrees.repo(project, ticket).default_branch
+            self._git.commit_all(workspace, self._title(project, ticket), LINKED)
+            self._worktrees.catch_up(project, ticket)
+            if not self._git.differs(workspace, base):
+                return None
+            branch = f"{self._worktrees.branch(project, ticket)}-followup-{merged.number}"
+            self._git.push_as(workspace, branch)
+        except GitError as e:
+            raise ExternalError("git_failed", "git command failed") from e
+        host_project, _ = self._host_project(project, ticket)
+        title = f"{self._title(project, ticket)} (follow-up of !{merged.number})"
+        text = (
+            f"Follow-up of !{merged.number} ({ticket}), which was merged while Build was still fixing its"
+            " review comments. This MR holds those fixes, so they are not lost."
+        )
+        try:
+            ref = self._host.find_merge_request(host_project, branch)
+            if ref is None:
+                ref = self._host.open_merge_request(host_project, branch, base, title)
+            self._host.update_merge_request(
+                host_project, ref.number, MrChanges(description=text, title=title)
+            )
+        except HostError as e:
+            raise ExternalError("host_error", "repo host call failed") from e
+        self._mrs.add(NewMr(project.id, ticket, branch), ref)
+        mr = self._mrs.open_for_ticket(project.id, ticket)
+        if mr is not None:
+            self._mrs.log(mr.id, f"Follow-up of !{merged.number}: the fixes made after it was merged")
+            self._ask(project, mr)
+            self._open_auto_merge(project, mr, False)
+        return ref.number
+
     def fix_due(self, project_id: str) -> frozenset[str]:
         """Tickets whose open MR got review comments a Build fix pass has not pushed yet."""
         return frozenset(m.ticket for m in self._mrs.open_for(project_id) if m.needs_push)

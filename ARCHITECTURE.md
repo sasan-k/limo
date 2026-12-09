@@ -16,6 +16,7 @@ flowchart LR
     S3[3 · Build<br/>model per ticket: plan's complexity<br/>low Haiku 5.5 · medium Sonnet 5 · high Opus 4.8<br/>human can change it on the ticket<br/>code + doc updates] -->|LIMO_VERIFY_STAGE off:<br/>MR opens| MRV{{In review<br/>MR checked on a timer<br/>or Check MR}}
     MRV -->|review comments · conflicts with main ·<br/>failed pipeline: fix pass, same MR;<br/>reviewers asked at every push| S3
     MRV -->|merged| DONE([done])
+    DONE -.->|a fix pass the merge overtook:<br/>its changes → follow-up MR<br/>limo/TKT-n-followup-N; ticket stays done| MRV
     S1 -.->|summary.md: what changes,<br/>in plain words · tickets/TKT-n.md:<br/>each ticket's brief with examples| H
     H -->|Revise tickets: feedback while<br/>every ticket is todo, none queued<br/>feedback.md · old files → history/rev-n| S1
     DONE -->|every ticket of RQ-n done:<br/>runner starts it on its own| G[Guide<br/>Haiku · writes only check.md]

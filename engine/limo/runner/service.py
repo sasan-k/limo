@@ -15,6 +15,7 @@ from limo.artifacts.service import ArtifactReviews
 from limo.common.errors import Conflict, ExternalError, NotFound, Unprocessable
 from limo.hosts.issue_repo import IssueRepo
 from limo.hosts.issues import IssueService, IssueSync
+from limo.hosts.repo import MrRecord
 from limo.inbox.models import InboxItem
 from limo.inbox.service import InboxService
 from limo.incidents.models import Incident
@@ -422,6 +423,10 @@ class RunnerService:
         review first."""
         done = {s.id for s in states if s.status == "done"}
         for state in states:
+            merged = None if state.status in FINISHED else self._shipping.merged_mr(project.id, state.id)
+            if merged is not None:
+                self._finish_merged(project, state.id, merged)
+                return True
             if state.status == "built" and not self._verify:
                 ref = TicketRef(Path(project.workspace), project.name, state.id)
                 self._board.set_status(ref, "review", "Build finished; its MR opens for review")
@@ -431,6 +436,14 @@ class RunnerService:
                 self._shipping.ship(project, state.id, waiting=waiting)
                 return True
         return False
+
+    def _finish_merged(self, project: Project, ticket: str, merged: MrRecord) -> None:
+        """A ticket whose MR was merged is done, even when a run that went on after the merge (a fix pass)
+        moved it: what that run changed ships as a follow-up MR."""
+        number = self._shipping.ship_followup(project, ticket, merged)
+        extra = f"; the later fixes opened follow-up MR !{number}" if number else "; nothing changed after it"
+        ref = TicketRef(Path(project.workspace), project.name, ticket)
+        self._board.set_status(ref, "done", f"MR !{merged.number} was merged{extra}")
 
     def _target(
         self, states: list[TicketState], revisions: list[str], groups: tuple[set[str], set[str]]

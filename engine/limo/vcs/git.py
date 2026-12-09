@@ -173,6 +173,19 @@ class GitOps:
         if pushed.code != 0:
             raise GitError(pushed.stderr)
 
+    def push_as(self, workspace: Path, branch: str) -> None:
+        """Push the checked-out commit to origin's `branch` (a branch of its own, e.g. a follow-up)."""
+        pushed = self._git(workspace, "push", "origin", f"HEAD:refs/heads/{branch}")
+        if pushed.code != 0:
+            raise GitError(pushed.stderr)
+
+    def differs(self, workspace: Path, base: str) -> bool:
+        """The committed code differs from origin's `base` (as last fetched)."""
+        diff = self._git(workspace, "diff", "--quiet", f"origin/{base}", "HEAD", "--")
+        if diff.code not in (0, 1):
+            raise GitError(diff.stderr)
+        return diff.code == 1
+
     def _stage(self, workspace: Path, rel: str, source: Path, env: Mapping[str, str] | None = None) -> None:
         """Put `source`'s content into the index at `rel`, whatever the checkout has there."""
         blob = self._git(workspace, "hash-object", "-w", "--", str(source))

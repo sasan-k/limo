@@ -420,3 +420,49 @@ def test_an_approved_mr_is_not_asked_again(
     client.post(POLL)
     assert host.mrs[1].reviewers == []
     assert not any("please review and approve" in n.body for n in host.mrs[1].notes[1:])
+
+
+@NO_VERIFY
+def test_fixes_made_after_the_mr_was_merged_ship_as_a_follow_up_mr(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    """A person merges the MR while Build is still fixing review comments: the ticket stays done, the
+    worktree waits for the run, and the run's fixes open a follow-up MR from a branch of their own."""
+    _build_and_ship(client, llm, settings, tmp_path)
+    host.request_changes(1, "rename total() to cart_total()", author="sonar")
+    client.post(POLL)
+    script = [_rename(), *_built()]
+
+    def respond(request: object) -> object:
+        if len(script) == 3:  # the fix pass is under way: the MR is merged by hand and Limo sees it
+            host.merge(1)
+            assert client.post(POLL).json()["merged"] == ["TKT-1"]
+        return script.pop(0)
+
+    llm.responder = respond  # type: ignore[assignment]
+    run = client.post(STEP).json()["run"]
+    assert run["args"] == "review=1"
+    wait_run(client, run["id"])
+    assert get_status(settings, "shop", "TKT-1") == "built"  # the fix pass moved the done ticket
+    assert client.post(STEP).json()["reason"] == "shipped"
+    assert get_status(settings, "shop", "TKT-1") == "done"
+    follow = host.mrs[2]
+    assert (follow.branch, follow.base, follow.state) == ("limo/TKT-1-followup-1", "main", "open")
+    assert "(follow-up of !1)" in follow.title
+    assert host.mrs[1].state == "merged"
+    host.merge(2)
+    assert client.post(POLL).json()["merged"] == ["TKT-1"]
+    assert get_status(settings, "shop", "TKT-1") == "done"
+
+
+@NO_VERIFY
+def test_a_run_after_the_merge_that_changed_nothing_opens_no_follow_up(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    _build_and_ship(client, llm, settings, tmp_path)
+    host.merge(1)
+    client.post(POLL)
+    set_status(settings, "shop", "TKT-1", "review")  # a stopped run's status change after the merge
+    assert client.post(STEP).json()["reason"] == "shipped"
+    assert get_status(settings, "shop", "TKT-1") == "done"
+    assert list(host.mrs) == [1]
