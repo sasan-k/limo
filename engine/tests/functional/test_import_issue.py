@@ -2,9 +2,11 @@
 
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 from limo.config import Settings
+from limo.requirements.importing import issue_number
 from tests.builders import add_cart_project, set_status, wait_run, write_workspace_file
 from tests.fakes.host import FakeHost
 from tests.functional.test_issues import POSTS_FEATURE, POSTS_MAP
@@ -401,3 +403,11 @@ def test_an_edited_issue_of_started_work_is_only_shown(
     r = client.post("/api/projects/shop/requirements/RQ-2/source")
     assert r.status_code == 409
     assert r.json()["error"]["code"] == "requirement_started"
+
+
+@pytest.mark.parametrize("kind", ["issues", "work_items"])
+def test_a_gitlab_issue_or_work_item_url_gives_its_number(kind: str) -> None:
+    """GitLab links an issue as `/-/issues/n` or, in its newer UI, `/-/work_items/n`: both are that issue."""
+    git_url = "https://gitlab.example.com/GTI/platform/authorization.git"
+    url = f"https://gitlab.example.com/GTI/platform/authorization/-/{kind}/271"
+    assert issue_number(url, git_url) == 271

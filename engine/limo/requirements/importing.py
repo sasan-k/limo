@@ -14,7 +14,7 @@ from limo.requirements.paths import rq_dir
 
 NUMBER = re.compile(r"^#?(\d{1,9})$")
 ISSUE_URL = re.compile(
-    r"^https?://(?P<host>[^/\s]+)/(?P<repo>.+?)(?:/-)?/issues/(?P<number>\d{1,9})/?(?:[?#].*)?$"
+    r"^https?://(?P<host>[^/\s]+)/(?P<repo>.+?)(?:/-)?/(?:issues|work_items)/(?P<number>\d{1,9})/?(?:[?#].*)?$"
 )
 SOURCE = re.compile(r"^source: (\S+)$", re.M)
 SOURCE_ISSUE = re.compile(r"^source_issue: (\d+)$", re.M)
@@ -40,7 +40,8 @@ class IssueSource(BaseModel):
 
 
 def issue_number(text: str, git_url: str) -> int:
-    """The issue number in `text`: `123`, `#123` or the issue's URL, which must be on the project's repo."""
+    """The issue number in `text`: `123`, `#123` or the issue's URL (GitLab: `/-/issues/n` or
+    `/-/work_items/n`), which must be on the project's repo."""
     value = text.strip()
     match = NUMBER.match(value)
     if match:
