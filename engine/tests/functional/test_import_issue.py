@@ -149,6 +149,9 @@ def test_the_only_ticket_adopts_the_imported_issue(
     number = host.add_issue("List posts", "Readers want a list of posts.")
     _import_held(client, number)
     _ticket(settings)
+    _step(client)
+    assert (host.issues[number].labels, host.issues[number].comments) == ([], [])  # not before planning
+    _plans(settings, "TKT-4")
 
     _step(client)
 
@@ -172,6 +175,7 @@ def test_an_adopted_issue_gets_its_comment_edited_not_its_body(
     number = host.add_issue("List posts", "Readers want a list of posts.")
     _import_held(client, number)
     _ticket(settings)
+    _plans(settings, "TKT-4")
     _step(client)
     set_status(settings, "shop", "TKT-4", "abandoned")
     write_workspace_file(settings, "shop", "work/requirements/RQ-2/scenarios/a.feature", POSTS_FEATURE + "\n")
@@ -190,13 +194,16 @@ def test_an_adopted_issue_gets_its_comment_edited_not_its_body(
     assert not any(call[0] == "set_issue_body" for call in host.calls)
 
 
-def _confirm(client: TestClient, *tickets: str) -> None:
-    """The human queues the tickets (their issues open), then takes them back so no plan run starts."""
+def _plans(settings: Settings, *tickets: str) -> None:
     for ticket in tickets:
-        client.put(f"/api/projects/shop/board/queue/{ticket}")
+        write_workspace_file(settings, "shop", f"work/plans/{ticket}.md", f"# {ticket}\n")
+
+
+def _confirm(client: TestClient, settings: Settings, *tickets: str) -> None:
+    """Planning starts for the tickets (their plans are written): only now does anything reach the host."""
+    for ticket in tickets:
+        write_workspace_file(settings, "shop", f"work/plans/{ticket}.md", f"# {ticket}\n")
     client.post("/api/projects/shop/issues/sync")
-    for ticket in tickets:
-        client.delete(f"/api/projects/shop/board/queue/{ticket}")
 
 
 def _two_tickets(client: TestClient, host: FakeHost, settings: Settings, tmp_path: Any) -> int:
@@ -206,7 +213,7 @@ def _two_tickets(client: TestClient, host: FakeHost, settings: Settings, tmp_pat
     _ticket(settings, TWO_TICKETS)
     _step(client)
     assert not any(c[0] == "create_issue" for c in host.calls)  # todo tickets open no issue yet
-    _confirm(client, "TKT-4", "TKT-5")
+    _confirm(client, settings, "TKT-4", "TKT-5")
     return number
 
 
@@ -264,6 +271,7 @@ def test_an_adopted_issue_is_left_to_its_mr_to_close(
     number = host.add_issue("List posts")
     _import_held(client, number)
     _ticket(settings)
+    _plans(settings, "TKT-4")
     _step(client)
     set_status(settings, "shop", "TKT-4", "done")
 
@@ -289,6 +297,7 @@ def _adopted(client: TestClient, host: FakeHost, settings: Settings, tmp_path: A
     number = host.add_issue("List posts", "Readers want a list of posts.")
     _import_held(client, number)
     _ticket(settings)
+    _plans(settings, "TKT-4")
     _step(client)
     return number
 
@@ -304,8 +313,8 @@ def test_revised_into_several_tickets_the_adopted_issue_becomes_their_parent(
     _ticket(settings, TWO_TICKETS)  # Revise tickets: TKT-4 stays, TKT-5 joins it
 
     _step(client)
-    assert not any(c[0] == "create_issue" for c in host.calls)  # their own issues wait to be confirmed
-    _confirm(client, "TKT-4", "TKT-5")
+    assert sum(1 for c in host.calls if c[0] == "create_issue") == 1  # TKT-5's waits for its planning
+    _confirm(client, settings, "TKT-4", "TKT-5")
 
     parent = host.issues[number]
     assert sorted(parent.children) == sorted([_own(host, "TKT-4"), _own(host, "TKT-5")])
@@ -322,6 +331,7 @@ def test_a_dropped_adopting_ticket_lets_a_new_only_ticket_adopt_the_issue(
 ) -> None:
     number = _adopted(client, host, settings, tmp_path)
     _ticket(settings, ONLY_TKT_6)  # Revise tickets replaced TKT-4 with TKT-6
+    _plans(settings, "TKT-6")
 
     _step(client)
 
@@ -458,6 +468,9 @@ def test_an_imported_issue_becomes_one_ticket_on_the_board_with_no_create_ticket
     board = client.get("/api/projects/shop/board").json()["tickets"]
     [ticket] = [t for t in board if t["requirement"] == "RQ-2"]
     assert ticket["status"] == "todo"
+    _step(client)
+    assert host.issues[number].labels == []  # nothing on the issue before its planning starts
+    _plans(settings, "TKT-4")
     _step(client)
     assert not any(c[0] == "create_issue" for c in host.calls)
     assert host.issues[number].labels == ["agent:todo"]

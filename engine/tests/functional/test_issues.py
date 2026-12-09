@@ -41,6 +41,11 @@ def _run_step(client: TestClient, project: str = "shop") -> dict[str, Any]:
     return body
 
 
+def _planning_started(settings: Settings) -> None:
+    """TKT-1 and TKT-3 have plans; TKT-2 is planned too, so every cart ticket's planning has started."""
+    set_status(settings, "shop", "TKT-2", "planned")
+
+
 def _issue_by_title(host: FakeHost, title: str) -> tuple[int, Any]:
     for number, issue in host.issues.items():
         if issue.title == title:
@@ -57,9 +62,10 @@ def test_ft_8_1_first_sync_creates_issue_per_ticket(
         set_status(settings, "shop", ticket, "done")
     write_workspace_file(settings, "shop", "work/requirements/RQ-2/map.yaml", POSTS_MAP)
     write_workspace_file(settings, "shop", "work/requirements/RQ-2/scenarios/a.feature", POSTS_FEATURE)
-    _run_step(client)
-    assert host.issues == {}  # a todo ticket gets its issue once it is confirmed (queued) or planned
     client.put("/api/projects/shop/board/queue/TKT-4")
+    client.post("/api/projects/shop/issues/sync")
+    assert host.issues == {}  # queued is not enough: its issue opens once its planning starts
+    write_workspace_file(settings, "shop", "work/plans/TKT-4.md", "# TKT-4\n")
     client.post("/api/projects/shop/issues/sync")
     assert [i.title for i in host.issues.values()] == ["TKT-4: Posts can be listed"]
     assert host.issues[1].labels == ["agent:todo"]
@@ -81,26 +87,33 @@ def test_ft_8_2_status_change_moves_label(
 
 
 def test_ft_8_3_repeated_sync_creates_no_duplicates(
-    client: TestClient, host: FakeHost, tmp_path: Any
+    client: TestClient, host: FakeHost, settings: Settings, tmp_path: Any
 ) -> None:
     """FT-8.3 a second step does not create issues again."""
     add_cart_project(client, tmp_path)
+    _planning_started(settings)
     _run_step(client)
     _run_step(client)
     assert len(host.issues) == 3
     assert sum(1 for c in host.calls if c[0] == "create_issue") == 3
 
 
-def test_ft_8_4_issues_in_map_order(client: TestClient, host: FakeHost, tmp_path: Any) -> None:
+def test_ft_8_4_issues_in_map_order(
+    client: TestClient, host: FakeHost, settings: Settings, tmp_path: Any
+) -> None:
     """FT-8.4 issues are created in map order with the ticket id in the title."""
     add_cart_project(client, tmp_path)
+    _planning_started(settings)
     _run_step(client)
     assert [host.issues[n].title for n in sorted(host.issues)] == CART_TITLES
 
 
-def test_ft_8_5_create_failure_is_502_then_retried(client: TestClient, host: FakeHost, tmp_path: Any) -> None:
+def test_ft_8_5_create_failure_is_502_then_retried(
+    client: TestClient, host: FakeHost, settings: Settings, tmp_path: Any
+) -> None:
     """FT-8.5 a host failure during create returns 502 host_error and the next step retries."""
     add_cart_project(client, tmp_path)
+    _planning_started(settings)
     host.fail_next.add("create_issue")
     r = _post_step(client)
     assert r.status_code == 502
@@ -142,6 +155,7 @@ def test_issue_sync_skips_tickets_finished_before_first_sync(
 ) -> None:
     """Tickets already done or abandoned when first seen get no issue; open tickets still do."""
     add_cart_project(client, tmp_path)
+    _planning_started(settings)
     set_status(settings, "shop", "TKT-1", "done")
     set_status(settings, "shop", "TKT-3", "abandoned")
     _run_step(client)
@@ -150,9 +164,12 @@ def test_issue_sync_skips_tickets_finished_before_first_sync(
     assert len(host.issues) == 1
 
 
-def test_the_board_shows_each_tickets_issue(client: TestClient, host: FakeHost, tmp_path: Any) -> None:
+def test_the_board_shows_each_tickets_issue(
+    client: TestClient, host: FakeHost, settings: Settings, tmp_path: Any
+) -> None:
     """Each ticket on the board carries its issue (number and link) once Limo created it."""
     add_cart_project(client, tmp_path)
+    _planning_started(settings)
     tickets = client.get("/api/projects/shop/board").json()["tickets"]
     assert all(t["issue"] is None for t in tickets)
     _post_step(client)
@@ -162,9 +179,12 @@ def test_the_board_shows_each_tickets_issue(client: TestClient, host: FakeHost, 
     assert tickets["TKT-1"]["issue"]["url"].endswith(f"/{number}")
 
 
-def test_issue_body_carries_the_tickets_spec(client: TestClient, host: FakeHost, tmp_path: Any) -> None:
+def test_issue_body_carries_the_tickets_spec(
+    client: TestClient, host: FakeHost, settings: Settings, tmp_path: Any
+) -> None:
     """The issue description holds the requirement, scope, dependency link, REQs, scenarios and plan."""
     add_cart_project(client, tmp_path)
+    _planning_started(settings)
     _run_step(client)
     one, first = _issue_by_title(host, "TKT-1: Cart shows a total")
     _, second = _issue_by_title(host, "TKT-2: Cart total includes tax")
@@ -183,6 +203,7 @@ def test_issue_body_is_rewritten_only_when_the_spec_changes(
 ) -> None:
     """A new plan rewrites the issue description once; an unchanged spec makes no host call."""
     add_cart_project(client, tmp_path)
+    _planning_started(settings)
     _run_step(client)
     number, _ = _issue_by_title(host, "TKT-2: Cart total includes tax")
     _run_step(client)
@@ -223,6 +244,7 @@ def test_sync_issues_rewrites_issues_without_starting_a_run(
 ) -> None:
     """Sync issues creates the issues, then rewrites only a changed description, and starts no run."""
     add_cart_project(client, tmp_path)
+    _planning_started(settings)
     r = client.post("/api/projects/shop/issues/sync")
     assert r.status_code == 200
     assert r.json() == {"created": 3, "updated": 0}
@@ -254,10 +276,12 @@ def test_revised_tickets_take_over_the_dropped_ones_issues_and_close_the_rest(
 ) -> None:
     """Tickets revised from three into one: the new ticket reuses the first dropped issue (retitled and
     rewritten, no new issue); the two left over are closed with a comment saying why."""
-    add_cart_project(client, tmp_path)  # TKT-1..3 queued: their issues open
+    add_cart_project(client, tmp_path)
+    _planning_started(settings)
     client.post("/api/projects/shop/issues/sync")
     assert len(host.issues) == 3
     write_workspace_file(settings, "shop", "work/requirements/RQ-1/map.yaml", ONE_CART_TICKET)
+    write_workspace_file(settings, "shop", "work/plans/TKT-9.md", "# TKT-9\n")  # its planning started
 
     client.post("/api/projects/shop/issues/sync")
 

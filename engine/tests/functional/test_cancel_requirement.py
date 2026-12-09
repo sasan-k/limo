@@ -23,10 +23,9 @@ def test_a_planned_requirement_is_cancelled_with_its_tickets_issues_and_files(
     client: TestClient, host: FakeHost, llm: FakeLlm, settings: Settings, tmp_path: Path
 ) -> None:
     _ticketed(client, llm, settings, tmp_path)
-    client.put("/api/projects/shop/board/queue/TKT-4")
-    client.post("/api/projects/shop/issues/sync")  # its issue opens once queued
     set_status(settings, "shop", "TKT-4", "planned")
     write_workspace_file(settings, "shop", "work/plans/TKT-4.md", "the plan\n")
+    client.post("/api/projects/shop/issues/sync")  # its issue opens once its planning started
     write_workspace_file(settings, "shop", "work/reports/TKT-4-plan.md", "report\n")
     write_workspace_file(settings, "shop", "work/adr/shop/ADR-9.md", "# ADR-9\nsource: TKT-4\n")
     write_workspace_file(settings, "shop", "work/reports/TKT-40-plan.md", "another ticket's\n")

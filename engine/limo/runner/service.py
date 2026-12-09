@@ -132,7 +132,7 @@ class RunnerService:
         if self._runs.active_count() >= self._max_concurrent:
             return StepResult(run=None, reason="run_active")
         states, ready = self._board.read(Path(project.workspace), project.name)
-        self._issues.sync(project, states, frozenset(self._queue.list(project.id)))
+        self._issues.sync(project, states, self._planning(project))
         outcome = self._incidents.handle(project, states, self._fix_not_tried(project))
         if outcome is not None:
             return outcome
@@ -235,6 +235,19 @@ class RunnerService:
             except OSError as e:
                 raise ExternalError("view_failed", f"could not prepare the plan view: {e}") from e
             return self._runs.start(project.name, RunIn(agent="plan", args=BATCH, note=" ".join(tickets)))
+
+    def _planning(self, project: Project) -> frozenset[str]:
+        """Tickets whose planning has started: a plan run of them is under way (a batch names them in its
+        note) or their plan is written. Only these (and tickets past todo) get anything on the repo host."""
+        busy = {
+            t
+            for r in self._runs.runs_for_agent(project.id, "plan", 20)
+            if r.status in ("queued", "running")
+            for t in ([r.ticket] if r.ticket else (r.note or "").split())
+        }
+        plans = Path(project.workspace) / "work" / "plans"
+        written = {p.stem for p in plans.glob("TKT-*.md")} if plans.is_dir() else set()
+        return frozenset(busy | written)
 
     def _prepare_view(self, project: Project, ticket: str) -> None:
         """The plan view over every repo, each clone first brought up to its default branch; a ticket that
@@ -395,7 +408,7 @@ class RunnerService:
             if project is None:
                 raise NotFound("project_not_found", f"project {project_name} not found")
             states, _ = self._board.read(Path(project.workspace), project.name)
-            return self._issues.sync(project, states, frozenset(self._queue.list(project.id)))
+            return self._issues.sync(project, states, self._planning(project))
 
     def incidents(self, project_name: str) -> list[Incident]:
         project = self._projects.get_by_name(project_name)

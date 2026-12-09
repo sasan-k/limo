@@ -44,13 +44,12 @@ class IssueService:
         return {r["id"]: ticket_meta(r) for r in rows}
 
     def sync(
-        self, project: Project, states: list[TicketState], confirmed: frozenset[str] = frozenset()
+        self, project: Project, states: list[TicketState], planning: frozenset[str] = frozenset()
     ) -> IssueSync:
-        """Each open ticket gets an issue once it is confirmed (queued to plan: `confirmed`) or planned; a
-        todo ticket may still be revised away (taking over an existing issue, imported or dropped, needs no
-        wait). Title, a description built from its spec files (rewritten when they change) and a status label.
-        A ticket without one takes over the issue of a ticket Revise tickets dropped before a new one is
-        opened; the dropped tickets' issues left over are closed.
+        """Nothing goes on the repo host for a ticket before its planning starts (`planning`, or past todo):
+        then it takes over its imported issue, or a dropped ticket's issue, or opens its own (title, a
+        description built from its spec files, rewritten when they change, and a status label). Dropped
+        tickets' issues no ticket took over are closed once no ticket is left waiting to plan.
         Returns how many issues it created and updated."""
         result = IssueSync(created=0, updated=0)
         rows = self._repo.for_project(project.id)
@@ -59,7 +58,7 @@ class IssueService:
             (r for t, r in rows.items() if t not in ids and not r.comment_id and r.status not in FINISHED),
             key=lambda r: r.number,
         )
-        ready = {s.id for s in states if s.status != "todo" or s.id in confirmed}
+        ready = {s.id for s in states if s.status != "todo" or s.id in planning}
         live = [s for s in states if s.id in rows or s.status not in FINISHED]
         if not live and not rows:
             return result
@@ -75,6 +74,8 @@ class IssueService:
                 meta = metas.get(state.id)
                 if meta is None:
                     continue
+                if row is None and state.id not in ready:
+                    continue  # planning has not started: nothing on the host yet
                 body = ticket_body(workspace, meta, numbers)
                 source = self._adoptable(workspace, meta, metas, numbers) if row is None else None
                 if source is not None:
@@ -90,14 +91,16 @@ class IssueService:
                     result.updated += 1
                     continue
                 if row is None:
-                    made = self._open(project, hp, (state, meta, body), spare, state.id in ready)
-                    if made is not None:
-                        numbers[state.id] = made.number
-                        result.created += int(made.ticket == "")
-                        result.updated += int(made.ticket != "")
+                    made = self._open(project, hp, (state, meta, body), spare)
+                    numbers[state.id] = made.number
+                    result.created += int(made.ticket == "")
+                    result.updated += int(made.ticket != "")
                     continue
                 result.updated += self._refresh(project, hp, row, (state, meta, body))
-            result.updated += self._drop_gone(project, hp, self._repo.for_project(project.id), ids)
+            now = self._repo.for_project(project.id)
+            waiting = any(s.id not in now and s.status not in FINISHED for s in states)
+            if not waiting:  # a ticket still waiting to plan may take a dropped ticket's issue over
+                result.updated += self._drop_gone(project, hp, now, ids)
             result.updated += self._link_parents(project, hp, metas)
             result.updated += self._close_parents(project, hp, metas, states)
         except HostError as e:
@@ -192,7 +195,7 @@ class IssueService:
             elif row.comment_id and meta is not None and self._siblings(meta, metas) > 1:
                 if ticket in ready:
                     self._split(project, hp, row, meta)
-                else:  # not confirmed yet: its own issue opens once it is
+                else:  # not planning yet: its own issue opens once it is
                     self._release(
                         hp, row, "its tickets were revised into several, each with its own issue under this."
                     )
@@ -272,11 +275,9 @@ class IssueService:
         hp: HostProject,
         ticket: tuple[TicketState, TicketMeta, str],
         spare: list[IssueRow],
-        ready: bool,
-    ) -> IssueRow | None:
-        """A ticket without an issue: it takes over a dropped ticket's issue (returned with that ticket's id),
-        else a confirmed or planned (`ready`) one opens a new issue (returned with ticket ''); others wait
-        (None)."""
+    ) -> IssueRow:
+        """A ticket whose planning started: it takes over a dropped ticket's issue (returned with that
+        ticket's id), else opens a new issue (returned with ticket '')."""
         state, meta, body = ticket
         title = f"{state.id}: {meta.title}"
         if spare:
@@ -289,8 +290,6 @@ class IssueService:
             self._repo.delete(project.id, old.ticket)
             self._repo.add(project.id, IssueRow(state.id, old.number, old.url, state.status, _hash(body)))
             return old
-        if not ready:
-            return None  # its issue opens once it is confirmed or planned
         ref = self._host.create_issue(hp, title, body)
         self._host.set_issue_status(hp, ref.number, state.status)
         self._repo.add(project.id, IssueRow(state.id, ref.number, ref.url, state.status, _hash(body)))

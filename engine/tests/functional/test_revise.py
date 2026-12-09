@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from httpx import Response
 
 from limo.config import Settings
-from tests.builders import add_cart_project, set_status, wait_run
+from tests.builders import add_cart_project, set_status, wait_run, write_workspace_file
 from tests.fakes.host import FakeHost
 from tests.fakes.llm import FakeLlm, final
 from tests.functional.test_requirements import REQS, TAX_FEATURE, _create, _spec, _ticket_outputs, _write
@@ -42,7 +42,7 @@ def test_each_ticket_shows_spec_s_plain_words_brief(
     _ticketed(client, llm, settings, tmp_path)
     assert client.get("/api/projects/shop/board/TKT-4").json()["brief"] == BRIEF.strip()
     assert client.get("/api/projects/shop/board/TKT-1").json()["brief"] is None
-    client.put("/api/projects/shop/board/queue/TKT-4")
+    write_workspace_file(settings, "shop", "work/plans/TKT-4.md", "# TKT-4\n")  # its planning started
     client.post("/api/projects/shop/issues/sync")
     issue = next(i for i in host.issues.values() if i.title.startswith("TKT-4"))
     assert issue.body.startswith(BRIEF.strip())
@@ -52,9 +52,8 @@ def test_feedback_runs_spec_again_and_its_new_tickets_replace_the_first_ones(
     client: TestClient, host: FakeHost, llm: FakeLlm, settings: Settings, tmp_path: Path
 ) -> None:
     _ticketed(client, llm, settings, tmp_path)
-    client.put("/api/projects/shop/board/queue/TKT-4")  # an issue opened before the human took it back
+    write_workspace_file(settings, "shop", "work/plans/TKT-4.md", "# TKT-4\n")  # an issue opened earlier
     client.post("/api/projects/shop/issues/sync")
-    client.delete("/api/projects/shop/board/queue/TKT-4")
     assert client.get(f"{REQS}/RQ-2").json()["revisable"] is True
     llm.script = [
         _write(f"{FOLDER}/scenarios/tax.feature", SPLIT_FEATURE, "tu_1"),
@@ -76,7 +75,10 @@ def test_feedback_runs_spec_again_and_its_new_tickets_replace_the_first_ones(
     assert "id: TKT-4" in (workspace / "history/rev-1/map.yaml").read_text()  # its id is never reused
     assert "## Feedback 1" in (workspace / "feedback.md").read_text()
     client.post("/api/projects/shop/issues/sync")
-    [issue] = host.issues.values()  # the new first ticket took over TKT-4's issue; TKT-6 waits to be queued
+    assert host.issues[1].state == "open"  # kept for TKT-5 or TKT-6, which have not started planning
+    write_workspace_file(settings, "shop", "work/plans/TKT-5.md", "# TKT-5\n")
+    client.post("/api/projects/shop/issues/sync")
+    [issue] = host.issues.values()  # the first ticket to plan took over TKT-4's issue; TKT-6 still waits
     assert issue.title.startswith("TKT-5: ") and issue.state == "open"
     assert issue.comments[-1].body.endswith("this issue now tracks TKT-5 instead of TKT-4.")
 
