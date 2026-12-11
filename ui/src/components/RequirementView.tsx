@@ -229,20 +229,14 @@ function Notes({ detail, base }: { detail: RequirementDetail; base: string }) {
   );
 }
 
-/** Revise, Cancel and Archive: only while it is not archived. */
-function LiveActions(props: {
-  detail: RequirementDetail;
-  base: string;
-  onDeleted: () => void;
-  onArchived?: () => void;
-}) {
+/** Revise and Cancel: only while it is not archived. */
+function LiveActions(props: { detail: RequirementDetail; base: string; onDeleted: () => void }) {
   const { detail, base } = props;
   if (detail.archived_at) return null;
   return (
     <>
       <RequirementRevise detail={detail} base={base} />
       <RequirementCancel detail={detail} base={base} onCancelled={props.onDeleted} />
-      <RequirementArchive detail={detail} base={base} onArchived={props.onArchived ?? props.onDeleted} />
     </>
   );
 }
@@ -275,11 +269,12 @@ export function RequirementView(props: {
         {d.source && <SourceIssue source={d.source} />}
       </header>
       <ArchivedNotice detail={d} base={base} onRestored={props.onRestored ?? (() => undefined)} />
+      <RequirementArchive detail={d} base={base} onArchived={props.onArchived ?? props.onDeleted} />
       <Notes detail={d} base={base} />
       <RequirementSummary detail={d} />
       <RequirementGuide detail={d} base={base} />
       <RequestBody detail={d} base={base} onDeleted={props.onDeleted} />
-      <LiveActions detail={d} base={base} onDeleted={props.onDeleted} onArchived={props.onArchived} />
+      <LiveActions detail={d} base={base} onDeleted={props.onDeleted} />
       <RequirementTickets detail={d} project={props.project} />
       <SpecFiles detail={d} />
       <SpecRuns detail={d} />
