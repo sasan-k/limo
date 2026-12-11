@@ -234,7 +234,7 @@ def test_with_no_reviewers_set_the_commenters_are_asked_again(
     assert client.post(STEP).json()["reason"] == "shipped"
     client.post(POLL)
     assert host.mrs[1].reviewers == ["ann"]
-    assert "\n@ann please review and approve." in host.mrs[1].notes[-1].body
+    assert "\n@ann please review again." in host.mrs[1].notes[-1].body
 
 
 @NO_VERIFY
@@ -243,16 +243,17 @@ def test_a_comment_edited_after_its_fix_pass_goes_to_a_new_one(
 ) -> None:
     """A reviewer posts a placeholder, then replaces it with its findings: the findings are new comments."""
     _build_and_ship(client, llm, settings, tmp_path)
-    host.request_changes(1, "On it, investigating now", author="proxima")
-    assert client.post(POLL).json()["changes_requested"] == ["TKT-1"]
-    llm.script = [*_built()]
-    wait_run(client, client.post(STEP).json()["run"]["id"])
-    assert client.post(STEP).json()["reason"] == "shipped"
-    assert client.post(POLL).json()["changes_requested"] == []  # read, nothing new
+    host.request_changes(
+        1,
+        "🔍 On it, @me — investigating now. I'll replace this comment with my findings, and approve if"
+        " they're clean in a few minutes.",
+        author="proxima",
+    )
+    assert client.post(POLL).json()["changes_requested"] == []  # the placeholder: nothing to fix yet
     host.edit_comment(1, "c1", "total() is O(n^2): sum once")
     assert client.post(POLL).json()["changes_requested"] == ["TKT-1"]
     run = client.post(STEP).json()["run"]
-    assert (run["agent"], run["args"]) == ("build", "review=2")
+    assert (run["agent"], run["args"]) == ("build", "review=1")
     assert "- @proxima: total() is O(n^2): sum once" in run["note"]
     assert "investigating" not in run["note"]
 
@@ -511,3 +512,45 @@ def test_after_the_review_round_limit_a_person_decides_in_the_inbox(
     host.request_changes(1, "round 3b: and this", author="ann")
     assert client.post(POLL).json()["capped"] == []  # waits in the same escalation
     assert len([i for i in client.get("/api/inbox").json() if i["kind"] == "escalation"]) == 1
+
+
+@NO_VERIFY
+def test_a_comment_edited_between_the_fix_pass_and_its_push_still_sends_the_answers(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    """The reviewer bot replaces its comment after the fix pass ran but before the push: a newer round's pass
+    writes no answers, and the earlier pass's answers still go out with a check-these-items ask."""
+    _build_and_ship(client, llm, settings, tmp_path)
+    host.request_changes(1, "rename total()", author="ann")
+    client.post(POLL)
+    report = "work/reports/TKT-1-build-review-1.md"
+    answer = "✅ 1. rename total() → cart_total() · proof: grep finds no total(\n"
+    llm.script = [_rename(), tool_use("write_file", {"path": report, "content": answer}), *_built()]
+    wait_run(client, client.post(STEP).json()["run"]["id"])
+    host.edit_comment(1, "c1", "rename total(), and log it")
+    client.post(POLL)  # round 2 opens before the push: another fix pass, which writes no answers
+    llm.script = _built()
+    run = client.post(STEP).json()["run"]
+    assert run["args"] == "review=2"
+    wait_run(client, run["id"])
+    assert client.post(STEP).json()["reason"] == "shipped"
+    client.post(POLL)
+    asks = [n.body for n in host.mrs[1].notes if n.body.startswith(LIMO_MARK)]
+    assert any("proof: grep finds no total(" in a and "Check these items" in a for a in asks)
+    assert not any("list each gap" in a for a in asks[1:])
+
+
+@NO_VERIFY
+def test_a_fix_pass_without_answers_still_asks_to_check_the_fixes_only(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    _build_and_ship(client, llm, settings, tmp_path)
+    host.request_changes(1, "rename total()", author="ann")
+    client.post(POLL)
+    llm.script = [_rename(), *_built()]  # no answers file
+    wait_run(client, client.post(STEP).json()["run"]["id"])
+    client.post(STEP)
+    client.post(POLL)
+    ask = host.mrs[1].notes[-1].body
+    assert "The agent pushed fixes for your comments: check they are addressed." in ask
+    assert "list each gap" not in ask

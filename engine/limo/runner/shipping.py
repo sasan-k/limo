@@ -80,7 +80,8 @@ def _edited(comments: list[ReviewComment], seen: str, new: list[ReviewComment]) 
 
 
 NO_ACTION = re.compile(
-    r"(still working|working on (it|this|an earlier)|in progress|i'?m on it"
+    r"(still working|working on (it|this|an earlier)|in progress|\bon it\b|investigating"
+    r"|(will|'ll) replace this comment"
     r"|(will|'ll) (review|take a look|look)|^(re)?viewing\b|queued|review (started|requested)"
     r"|started (a |the )?review|^(lgtm|looks good( to me)?|approved?"
     r"|no (further )?(issues|comments|changes)( found| needed| requested)?)\W*$)",
@@ -117,23 +118,41 @@ def _ask_again(asked: list[str], answers: str) -> str:
     fresh full review each round found new things every time: rounds without end."""
     names = " ".join(f"@{u}" for u in asked)
     head = f"{names} please review again." if names else "Please review again."
+    rule = (
+        " Request changes only for an item that is not done, or for a new issue that blocks merging (a"
+        " security or correctness problem, a scenario not met); approve otherwise."
+    )
+    if not answers.strip():
+        return f"{head} The agent pushed fixes for your comments: check they are addressed.{rule}"
     shown = answers if len(answers) <= ANSWERS_SHOWN else answers[:ANSWERS_SHOWN].rstrip() + "\n…"
     return (
         f"{head} The agent answered each comment below (✅ done, with proof · ❓ a question for you)."
-        " Check these items. Request changes only for an item that is not done, or for a new issue that"
-        " blocks merging (a security or correctness problem, a scenario not met); approve otherwise.\n\n"
-        f"{shown.strip()}"
+        f" Check these items.{rule}\n\n{shown.strip()}"
     )
 
 
-def fix_answers(workspace: Path, ticket: str) -> tuple[int, str] | None:
-    """The newest fix pass's answers: (review k, `TKT-n-build-review-<k>.md` of the newest review k)."""
-    review = latest_review(workspace, ticket)
-    if review is None:
-        return None
-    path = reports_dir(workspace) / f"{ticket}-build-review-{review[0]}.md"
-    text = path.read_text().strip() if path.is_file() else ""
-    return (review[0], text) if text else None
+_ANSWERS = re.compile(r"-build-review-(\d+)\.md$")
+
+
+def fix_answers(workspace: Path, ticket: str, after: int = 0) -> tuple[int, str] | None:
+    """The newest fix pass's answers not posted yet: (k, `TKT-n-build-review-<k>.md`) with the highest k
+    above `after`. Not only the newest review's: a reviewer bot editing its comment between the fix pass and
+    the push opens a newer review round, and the answers must still go out."""
+    folder = reports_dir(workspace)
+    found = (
+        sorted(
+            (int(m.group(1)), p)
+            for p in folder.glob(f"{ticket}-build-review-*.md")
+            if (m := _ANSWERS.search(p.name))
+        )
+        if folder.is_dir()
+        else []
+    )
+    for k, path in reversed(found):
+        text = path.read_text().strip() if k > after else ""
+        if text:
+            return k, text
+    return None
 
 
 def _ask(asked: list[str], ticket: str) -> str:
@@ -448,8 +467,7 @@ class ShippingService:
             review = latest_review(workspace, mr.ticket)
             authors = REVIEW_AUTHOR.findall(review[1]) if review else []
             users = users or list(dict.fromkeys(authors))
-            found = fix_answers(workspace, mr.ticket)
-            answers = found if found is not None and found[0] > mr.answered else None
+            answers = fix_answers(workspace, mr.ticket, mr.answered)
         host_project, _ = self._host_project(project, mr.ticket)
         try:
             status = self._host.merge_request_status(host_project, mr.number)
@@ -462,7 +480,12 @@ class ShippingService:
                     self._mrs.set_answered(mr.id, answers[0])
                 return
             asked = self._host.request_review(host_project, mr.number, users) if users else []
-            text = _ask_again(asked, answers[1]) if answers else _ask(asked, mr.ticket)
+            if mr.ask_pending == "fix":  # after a fix pass: check its items, never a fresh full review
+                text = _ask_again(asked, answers[1] if answers else "")
+                said = f"with the answers of round {answers[0]}" if answers else "with no answers found"
+                self._mrs.log(mr.id, f"Asked to review the fix again, {said}")
+            else:
+                text = _ask(asked, mr.ticket)
             self._host.comment_merge_request(host_project, mr.number, f"{LIMO_MARK}\n{text}")
             self._mrs.set_asked(mr.id, status.head_sha)
             if answers is not None:
