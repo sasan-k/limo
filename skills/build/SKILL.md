@@ -117,9 +117,16 @@ the default branch, `git rev-parse --abbrev-ref origin/HEAD`). Every hunk:
 - no debug output, commented-out code, stray TODOs, unused imports or variables, leftover files
 - naming, errors, logging and input validation like the neighbouring code
 - docs, config and migrations updated where behaviour changed
-Fix what you find, then run every gate CI runs (`context/INDEX.md` Commands: lint, format check, type check,
-full test suite, functional tests). Something fails → fix → rerun, until one whole pass is clean. Report it
-under `## Pre-review gate`: one line per check above, ✅ or what you fixed.
+Fix what you find, then run every job the MR pipeline runs. The list is the CI file itself
+(`.gitlab-ci.yml` and the files it includes, or `.github/workflows/*`), not only `context/INDEX.md` Commands:
+lint, format check, type check, build, the full test suite, functional, integration and acceptance / e2e tests,
+security and coverage checks. Run each the way the job does (its script lines, through `mise exec`); a job that
+needs a service (a database, SpiceDB, a cluster) → start it the way the repo does locally (docker compose,
+Tilt, a `mise` or `make` task) and run it. Something fails → fix → rerun, until one whole pass is clean.
+Reviewers are asked only after the pipeline passes; a red pipeline costs a whole extra round.
+Report it under `## Pre-review gate`: one line per check above, then one line per CI job:
+`✅ <job>: <command> — passed`, or `⚠️ <job>: not run — <why, in plain words>` when it truly cannot run here
+(production credentials, a manual job). Never claim a job you did not run.
 
 ## Windows (long builds)
 The engine runs a long build as several fresh sessions. A task with `window=STEP-a..STEP-b`:

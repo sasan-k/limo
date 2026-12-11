@@ -44,6 +44,7 @@ class Settings(BaseSettings):
     # comments go back to Build)
     verify_stage: bool = False
     review_round_limit: int = Field(default=5, ge=0)  # MR review rounds before a person decides; 0: no limit
+    review_after_pipeline: bool = True  # ask reviewers once the MR's pipeline passed (repos with CI)
     approval_attempt_limit: int = 3  # Manual mode: a reject at this stage attempt escalates (ADR-20)
     anthropic_api_key: SecretStr | None = Field(
         default=None, validation_alias=AliasChoices("ANTHROPIC_API_KEY", "anthropic_api_key")

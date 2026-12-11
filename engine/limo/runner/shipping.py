@@ -103,6 +103,14 @@ def _record(result: PollResult, ticket: str, outcome: str) -> None:
         result.commented.append(ticket)
 
 
+CI_FILES = (".gitlab-ci.yml", ".github/workflows")
+
+
+def has_ci(repo: Path) -> bool:
+    """The repo runs a pipeline on its MRs (a GitLab CI file or GitHub workflows)."""
+    return any((repo / name).exists() for name in CI_FILES)
+
+
 def no_action(body: str) -> bool:
     """A reviewer's status or approval reply with nothing to fix ("still working on an earlier request",
     "LGTM"): short, one paragraph, no code. It must not start a fix pass that changes nothing."""
@@ -194,6 +202,7 @@ class ShipStores:
     auto_merge: AutoMergeRepo | None = None  # repos whose MRs open with auto-merge on
     rounds: ReviewRounds | None = None  # escalations of too many review rounds
     round_limit: int = 0  # review rounds before a person decides (0: no limit)
+    after_pipeline: bool = False  # ask reviewers only once the MR's pipeline passed (repos with CI)
 
 
 class ShippingService:
@@ -208,6 +217,7 @@ class ShippingService:
         self._git = git
         self._rounds = stores.rounds
         self._round_limit = stores.round_limit
+        self._after_pipeline = stores.after_pipeline
         self._worktrees = worktrees
         self._host = host
         self._mrs = stores.mrs
@@ -446,8 +456,11 @@ class ShippingService:
             log.warning("MR %s of %s: description not written: %s", number, ticket, e)
 
     def _ask_now(self, project: Project, ticket: str) -> None:
-        """Ask the reviewers as soon as the MR is opened or a fix is pushed, without waiting for its pipeline
-        (a failed pipeline still sends the ticket to a fix pass on the next poll)."""
+        """Ask the reviewers as soon as the MR is opened or a fix is pushed; in a repo with CI and
+        `after_pipeline`, the MR check asks them once its pipeline passed instead (a red one goes to a fix
+        pass first: reviewers never review code its own tests fail)."""
+        if self._waits_for_pipeline(project):
+            return
         mr = self._mrs.open_for_ticket(project.id, ticket)
         if mr is not None and mr.ask_pending:
             self._ask(project, mr)
@@ -633,12 +646,25 @@ class ShippingService:
             self._mrs.set_needs_push(mr.id, True)
             self._mrs.set_checked(mr.id, status.head_sha)
             return "problems"
-        if mr.ask_pending:  # one shipped before reviewers were asked at push time: asked now, pipeline or not
+        if mr.ask_pending and self._pipeline_ready(project, mr, status):
             self._ask(project, mr)
             self._mrs.set_ask_pending(mr.id, "")
         if status.head_sha != mr.checked_sha:
             self._mrs.set_checked(mr.id, status.head_sha)
         return ""
+
+    def _waits_for_pipeline(self, project: Project) -> bool:
+        return self._after_pipeline and has_ci(Path(project.workspace))
+
+    def _pipeline_ready(self, project: Project, mr: MrRecord, status: MrStatus) -> bool:
+        """Whether reviewers may be asked now: the pipeline passed, or this repo's MRs do not wait for it."""
+        if not self._waits_for_pipeline(project) or status.ci == "success":
+            return True
+        if status.ci == "none" and mr.checked_sha == status.head_sha:
+            return True  # still no pipeline a poll later: none is coming for this push
+        if mr.checked_sha != status.head_sha:
+            self._mrs.log(mr.id, f"Reviewers are asked once the pipeline passes ({status.ci})")
+        return False
 
     def _take_comments(self, project: Project, mr: MrRecord, status: MrStatus) -> str:
         """New (or edited) MR comments → a review report and a fix pass: 'commented'; past the review

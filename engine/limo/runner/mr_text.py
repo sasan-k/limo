@@ -83,6 +83,11 @@ def mr_description(
     outside = _section(report, "Deviations")
     if outside and outside.strip("-` \n").lower() != "none":  # flagged up front: the reviewer need not ask
         lines += ["", "## Changes outside the plan", _cut(outside)]
+    checks = _section(report, "Pre-review gate")
+    if (
+        checks
+    ):  # what the agent ran before asking: the reviewer and the person see what was and was not checked
+        lines += ["", "## Checks run before review", _cut(checks)]
     lines += [
         "",
         "## Review",

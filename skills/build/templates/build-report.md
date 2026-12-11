@@ -28,7 +28,9 @@ last_passed: <STEP-n | none>
 - hygiene: ✅
 - consistent with neighbouring code: ✅
 - docs / config / migrations: ✅
-- CI gates (lint, format, types, full suite, functional tests): ✅
+- CI jobs (each job of the pipeline file, run here):
+  - ✅ <job>: <command> — passed
+  - ⚠️ <job>: not run — <why, in plain words>
 
 ## Stop reason
 <!-- only if stopped. Facts only, ≤ 10 lines. -->

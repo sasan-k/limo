@@ -563,3 +563,25 @@ def test_a_fix_pass_without_answers_still_asks_to_check_the_fixes_only(
     ask = host.mrs[1].notes[-1].body
     assert "The agent pushed fixes for your comments: check they are addressed." in ask
     assert "list each gap" not in ask
+
+
+@NO_VERIFY
+def test_in_a_repo_with_ci_reviewers_are_asked_once_the_pipeline_passes(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    """Reviewers never review code its own pipeline fails: asked once it is green; a red one is a fix pass."""
+    add_cart_project(client, tmp_path, extra={".gitlab-ci.yml": "test:\n  script: [pytest]\n"})
+    assert client.put("/api/projects/shop/repos/shop/reviewers", json={"reviewers": ["proxima"]}).is_success
+    set_status(settings, "shop", "TKT-1", "planned")
+    llm.script = _built()
+    wait_run(client, client.post(STEP).json()["run"]["id"])
+    assert client.post(STEP).json()["reason"] == "shipped"
+    asked = lambda: [n for n in host.mrs[1].notes if "please review" in n.body]  # noqa: E731
+
+    assert asked() == []
+    host.mrs[1].ci = "running"
+    client.post(POLL)
+    assert asked() == []
+    host.mrs[1].ci = "success"
+    client.post(POLL)
+    assert len(asked()) == 1

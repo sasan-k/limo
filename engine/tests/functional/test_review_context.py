@@ -74,3 +74,13 @@ def test_the_mr_description_shows_changes_outside_the_plan(tmp_path: Path) -> No
         REPORT.split("## Deviations")[0] + "## Deviations\n- none\n",
     )
     assert "Changes outside the plan" not in mr_description(tmp_path, "TKT-1", board, {})
+
+
+def test_the_mr_description_shows_the_checks_the_agent_ran(tmp_path: Path) -> None:
+    _write(tmp_path, "work/plans/TKT-1.md", PLAN)
+    checks = (
+        "## Pre-review gate\n- ✅ unit: go test ./... — passed\n- ⚠️ acceptance: not run — needs SpiceDB\n"
+    )
+    _write(tmp_path, "work/reports/TKT-1-build-r1-1.md", REPORT + "\n" + checks)
+    text = mr_description(tmp_path, "TKT-1", json.dumps([{"id": "TKT-1", "title": "Cart total"}]), {})
+    assert "## Checks run before review\n- ✅ unit: go test ./... — passed\n- ⚠️ acceptance: not run" in text

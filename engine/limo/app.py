@@ -238,6 +238,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             auto_merge,
             IncidentRepo(settings.db_path),
             settings.review_round_limit,
+            settings.review_after_pipeline,
         ),
         board,
         worktrees,
