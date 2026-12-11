@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from typing import Literal
 
 from limo.agents.build_model import BuildModel, BuildModels
 from limo.agents.plan_context import BATCH
@@ -93,8 +94,9 @@ class BoardService:
         return self.board(project_name)
 
     def ticket(self, project_name: str, ticket_id: str) -> TicketDetail:
+        """One ticket's details; an archived requirement's too (read, for review)."""
         project = self._project(project_name)
-        tickets = self._board(project)
+        tickets = self._board(project, "all")
         ticket = next((t for t in tickets if t.id == ticket_id), None)
         if ticket is None:
             raise NotFound("ticket_not_found", f"ticket {ticket_id} not found")
@@ -138,8 +140,8 @@ class BoardService:
             raise NotFound("project_not_found", f"project {name} not found")
         return project
 
-    def _board(self, project: Project) -> list[BoardTicket]:
-        rows = json.loads(self._tickets.board_json(Path(project.workspace), project.name))
+    def _board(self, project: Project, archived: Literal["", "all"] = "") -> list[BoardTicket]:
+        rows = json.loads(self._tickets.board_json(Path(project.workspace), project.name, archived))
         mrs = self._mrs.latest_by_ticket(project.id)
         issues = self._issues.for_project(project.id)
         moves = self._moves.latest_by_ticket(project.name)

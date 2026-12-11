@@ -322,7 +322,15 @@ class RunnerService:
                     run_id=e.row.run_id,  # the run that went wrong: its report and failed commands
                 )
             )
-        return sorted(items, key=lambda item: item.created_at)
+        return sorted(self._not_archived(items), key=lambda item: item.created_at)
+
+    def _not_archived(self, items: list[InboxItem]) -> list[InboxItem]:
+        """Items but those of an archived requirement's tickets (they come back on restore)."""
+        hidden: dict[str, set[str]] = {}
+        for name in {i.project for i in items if i.ticket}:
+            project = self._projects.get_by_name(name)
+            hidden[name] = set() if project is None else self._board.archived(Path(project.workspace), name)
+        return [i for i in items if not (i.ticket and i.ticket in hidden.get(i.project, set()))]
 
     def _approval_items(self) -> list[InboxItem]:
         """One Inbox item per ticket awaiting approval; its id is the held run's id."""

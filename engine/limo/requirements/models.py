@@ -31,6 +31,7 @@ class Requirement(BaseModel):
     created_at: str
     review: ArtifactReview | None = None  # the branch its files wait on for review (limo/RQ-n)
     source: IssueSource | None = None  # the host issue it was imported from
+    archived_at: str | None = None  # archived: off the board, the runner and the inbox until restored
 
 
 class RequirementFile(BaseModel):
@@ -52,6 +53,12 @@ class SourceChange(BaseModel):
     action: Literal["update", "revise", "none"]  # rewrite request.md · Revise tickets with it · work started
 
 
+class RequirementTicket(BaseModel):
+    id: str
+    title: str
+    status: str
+
+
 class RequirementDetail(Requirement):
     body: str
     files: list[RequirementFile]
@@ -60,6 +67,22 @@ class RequirementDetail(Requirement):
     revisable: bool = False  # ticketed and none of its tickets queued or past todo: Revise tickets works
     cancel_blocker: str = ""  # why Cancel is refused ('' : it can be cancelled with all its tickets)
     source_change: SourceChange | None = None  # its issue changed since import (checked on open)
+    archive_blocker: str = ""  # why Archive is refused now ('' : it can be archived)
+    tickets: list[RequirementTicket] = []  # its tickets, archived ones too
+
+
+class ArchiveIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    close_on_host: bool = False  # comment on and close its tickets' open issues and MRs
+
+
+class ArchiveResult(BaseModel):
+    """What Archive closed (or Restore reopened) on the repo host, and what failed there."""
+
+    issues: list[int] = []
+    mrs: list[int] = []
+    errors: list[str] = []
 
 
 class TicketFeedback(BaseModel):

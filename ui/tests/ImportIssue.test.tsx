@@ -26,6 +26,8 @@ function detail(overrides: Partial<RequirementDetail> = {}): RequirementDetail {
     runs: [],
     revisable: false,
     cancel_blocker: "",
+    archive_blocker: "",
+    tickets: [],
     ...overrides,
   };
 }

@@ -144,6 +144,8 @@ class GitLabHost(HttpHost):
             body["title"] = changes.title
         if changes.labels:
             body["add_labels"] = ",".join(changes.labels)
+        if changes.state:
+            body["state_event"] = "close" if changes.state == "closed" else "reopen"
         if changes.assignee:
             body["assignee_id"] = self._user_id(project, changes.assignee)
         if body:
@@ -225,6 +227,9 @@ class GitLabHost(HttpHost):
 
     def close_issue(self, project: HostProject, number: int) -> None:
         self._request("PUT", f"{self._project(project)}/issues/{number}", {"state_event": "close"})
+
+    def reopen_issue(self, project: HostProject, number: int) -> None:
+        self._request("PUT", f"{self._project(project)}/issues/{number}", {"state_event": "reopen"})
 
     def clear_issue_status(self, project: HostProject, number: int) -> None:
         path = f"{self._project(project)}/issues/{number}"

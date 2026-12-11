@@ -15,7 +15,7 @@ class BoardRequirementIndex:
         self._requirements = requirements
 
     def ticket_requirements(self, project: Project) -> dict[str, str]:
-        rows = json.loads(self._board.board_json(Path(project.workspace), project.name))
+        rows = json.loads(self._board.board_json(Path(project.workspace), project.name, "all"))
         return {row["id"]: row["requirement"] for row in rows}
 
     def requirements(self, project: Project) -> list[RequirementInfo]:

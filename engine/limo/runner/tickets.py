@@ -1,6 +1,7 @@
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from limo.common.errors import Conflict
 from limo.executor.ports import Executor, ExecutorError
@@ -83,10 +84,19 @@ class TicketBoard:
             raise Conflict("map_invalid", _first_line(result.stderr))
         return result.stdout
 
-    def board_json(self, workspace: Path, project: str) -> str:
+    def board_json(self, workspace: Path, project: str, archived: Literal["", "all", "only"] = "") -> str:
+        """Every ticket (map + state) as JSON; an archived requirement's only with `archived` all or only."""
         if not has_tickets(workspace):
             return "[]"
-        return self._output(workspace, project, ["board", WORK])
+        extra: dict[str, str] | None = {"FX_ARCHIVED": archived} if archived else None
+        return self._output(workspace, project, ["board", WORK], extra)
+
+    def archived(self, workspace: Path, project: str) -> set[str]:
+        """Tickets of archived requirements: off the board, the runner and the inbox."""
+        if not has_tickets(workspace):
+            return set()
+        stdout = self._output(workspace, project, ["tickets", WORK], {"FX_ARCHIVED": "only"})
+        return {line.split("\t", 1)[0] for line in stdout.splitlines() if line.strip()}
 
     def titles(self, workspace: Path, project: str) -> dict[str, str]:
         if not has_tickets(workspace):

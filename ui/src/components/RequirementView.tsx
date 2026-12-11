@@ -23,7 +23,9 @@ import {
   SUMMARY_FILE,
 } from "@/components/RequirementGuide";
 import { IssueChange } from "@/components/IssueChange";
+import { ArchivedNotice, RequirementArchive } from "@/components/RequirementArchive";
 import { RequirementCancel } from "@/components/RequirementCancel";
+import { RequirementTickets } from "@/components/RequirementTickets";
 import { FEEDBACK_FILE, RequirementRevise } from "@/components/RequirementRevise";
 import { ReviewBar } from "@/components/ReviewBar";
 import { RichText } from "@/components/RichText";
@@ -134,14 +136,17 @@ function RequestBody(props: { detail: RequirementDetail; base: string; onDeleted
       </div>
     );
   }
+  const live = !props.detail.archived_at;
   return (
     <div className="flex flex-col gap-3">
-      <RequirementReview detail={props.detail} actions={actions} />
+      {live && <RequirementReview detail={props.detail} actions={actions} />}
       <RichText
         text={props.detail.body}
         className="bg-muted max-h-96 overflow-auto rounded-md p-4 font-sans text-sm leading-relaxed"
       />
-      <ActionBar detail={props.detail} actions={actions} onEdit={() => setDraft(props.detail.body)} />
+      {live && (
+        <ActionBar detail={props.detail} actions={actions} onEdit={() => setDraft(props.detail.body)} />
+      )}
     </div>
   );
 }
@@ -209,8 +214,47 @@ function SourceIssue({ source }: { source: NonNullable<RequirementDetail["source
   );
 }
 
+/** Questions waiting, a failed spec, and a change of its imported issue. */
+function Notes({ detail, base }: { detail: RequirementDetail; base: string }) {
+  return (
+    <>
+      {detail.status === "questions" && (
+        <Notice tone="warning" icon={MessageCircleQuestion}>
+          <p>Spec is waiting for answers to its questions in the Inbox.</p>
+        </Notice>
+      )}
+      {detail.error && <ErrorNote message={detail.error} />}
+      {!detail.archived_at && <IssueChange detail={detail} base={base} />}
+    </>
+  );
+}
+
+/** Revise, Cancel and Archive: only while it is not archived. */
+function LiveActions(props: {
+  detail: RequirementDetail;
+  base: string;
+  onDeleted: () => void;
+  onArchived?: () => void;
+}) {
+  const { detail, base } = props;
+  if (detail.archived_at) return null;
+  return (
+    <>
+      <RequirementRevise detail={detail} base={base} />
+      <RequirementCancel detail={detail} base={base} onCancelled={props.onDeleted} />
+      <RequirementArchive detail={detail} base={base} onArchived={props.onArchived ?? props.onDeleted} />
+    </>
+  );
+}
+
 /** One requirement document: its request, the files spec wrote, and what each spec run loaded. */
-export function RequirementView(props: { project: string; id: string; onDeleted: () => void }) {
+export function RequirementView(props: {
+  project: string;
+  id: string;
+  onDeleted: () => void;
+  onArchived?: () => void;
+  onRestored?: () => void;
+}) {
   const base = `/api/projects/${encodeURIComponent(props.project)}/requirements/${props.id}`;
   const detail = useQuery({
     queryKey: ["requirement", props.project, props.id],
@@ -230,21 +274,13 @@ export function RequirementView(props: { project: string; id: string; onDeleted:
         <h2 className="text-lg font-semibold">{d.title}</h2>
         {d.source && <SourceIssue source={d.source} />}
       </header>
-      {d.status === "questions" && (
-        <Notice tone="warning" icon={MessageCircleQuestion}>
-          <p>Spec is waiting for answers to its questions in the Inbox.</p>
-        </Notice>
-      )}
-      {d.error && <ErrorNote message={d.error} />}
-      <IssueChange
-        detail={d}
-        base={`/api/projects/${encodeURIComponent(props.project)}/requirements/${props.id}`}
-      />
+      <ArchivedNotice detail={d} base={base} onRestored={props.onRestored ?? (() => undefined)} />
+      <Notes detail={d} base={base} />
       <RequirementSummary detail={d} />
       <RequirementGuide detail={d} base={base} />
       <RequestBody detail={d} base={base} onDeleted={props.onDeleted} />
-      <RequirementRevise detail={d} base={base} />
-      <RequirementCancel detail={d} base={base} onCancelled={props.onDeleted} />
+      <LiveActions detail={d} base={base} onDeleted={props.onDeleted} onArchived={props.onArchived} />
+      <RequirementTickets detail={d} project={props.project} />
       <SpecFiles detail={d} />
       <SpecRuns detail={d} />
     </article>

@@ -88,6 +88,7 @@ from limo.projects.service import ProjectService
 from limo.projects.ticket_repos import ProjectRepos
 from limo.prompts.repo import PromptSaveRepo
 from limo.prompts.service import PromptService
+from limo.requirements.archive import ArchiveStores, RequirementArchive
 from limo.requirements.cancel import CancelStores, RequirementCancel
 from limo.requirements.index import BoardRequirementIndex
 from limo.requirements.publish import RequirementPublisher
@@ -262,6 +263,19 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
                     MergeRequestRepo(settings.db_path),
                     QueueRepo(settings.db_path),
                     StartedRepo(settings.db_path),
+                ),
+            ),
+            RequirementArchive(
+                host,
+                board,
+                runs,
+                project_repos,
+                ArchiveStores(
+                    IssueRepo(settings.db_path),
+                    MergeRequestRepo(settings.db_path),
+                    QueueRepo(settings.db_path),
+                    StartedRepo(settings.db_path),
+                    incident_repo,
                 ),
             ),
         ),

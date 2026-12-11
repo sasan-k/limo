@@ -143,6 +143,8 @@ class GitHubHost(HttpHost):
         fields = {"body": changes.description} if changes.description is not None else {}
         if changes.title:
             fields["title"] = changes.title
+        if changes.state:
+            fields["state"] = changes.state
         if fields:
             self._request("PATCH", f"/repos/{repo}/pulls/{number}", fields)
         if changes.labels:
@@ -222,6 +224,9 @@ class GitHubHost(HttpHost):
     def close_issue(self, project: HostProject, number: int) -> None:
         path = f"/repos/{self._repo(project)}/issues/{number}"
         self._request("PATCH", path, {"state": "closed", "state_reason": "completed"})
+
+    def reopen_issue(self, project: HostProject, number: int) -> None:
+        self._request("PATCH", f"/repos/{self._repo(project)}/issues/{number}", {"state": "open"})
 
     def clear_issue_status(self, project: HostProject, number: int) -> None:
         base = f"/repos/{self._repo(project)}/issues/{number}"

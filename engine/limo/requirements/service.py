@@ -21,6 +21,7 @@ from limo.hosts.ports import HostError, HostProject, LinkedWork, RepoHost
 from limo.inbox.models import InboxItem
 from limo.projects.models import Project
 from limo.projects.repo import ProjectRepo
+from limo.requirements.archive import RequirementArchive
 from limo.requirements.cancel import RequirementCancel
 from limo.requirements.importing import (
     DIGEST_LIMIT,
@@ -35,11 +36,13 @@ from limo.requirements.importing import (
     started_text,
 )
 from limo.requirements.models import (
+    ArchiveResult,
     Requirement,
     RequirementDetail,
     RequirementFile,
     RequirementIn,
     RequirementStatus,
+    RequirementTicket,
     SourceChange,
     SpecRun,
 )
@@ -89,6 +92,7 @@ class RequirementLinks:
     git: GitOps  # reads a branch already started on it
     branches: TicketBranchRepo  # which ticket continues that branch
     cancel: RequirementCancel | None = None  # Cancel: the requirement and its tickets go
+    archive: RequirementArchive | None = None  # Archive: off every view and the runner, nothing deleted
 
 
 class RequirementService:
@@ -112,6 +116,7 @@ class RequirementService:
         self._git = links.git
         self._branches = links.branches
         self._cancel = links.cancel
+        self._archive = links.archive
         self._lock = threading.RLock()
 
     # ---------- intake ----------
@@ -236,7 +241,7 @@ class RequirementService:
             raise Conflict("cancel_unavailable", "cancel is not set up")
         with self._lock:
             self.settle(project)
-            row = self._row(project, requirement)
+            row = self._live(project, requirement)
             reason = self._cancel.blocker(project, requirement, row.status)
             if reason is not None:
                 raise Conflict("requirement_not_cancellable", reason)
@@ -246,15 +251,19 @@ class RequirementService:
         self._changed(project, requirement)
 
     def _cancel_blocker(self, project: Project, row: RequirementRow) -> str | None:
+        if row.archived_at is not None:
+            return f"{row.id} is archived; restore it first"
         if self._cancel is None:
             return "cancel is not set up"
         return self._cancel.blocker(project, row.id, row.status)
 
     # ---------- reading ----------
-    def summaries(self, project_name: str) -> list[Requirement]:
+    def summaries(self, project_name: str, archived: bool = False) -> list[Requirement]:
+        """The project's requirements: the ones in work, or (`archived`) the archived ones."""
         project = self._project(project_name)
         self.settle(project)
-        return [self._summary(project, row) for row in self._repo.list(project.id)]
+        rows = [r for r in self._repo.list(project.id) if (r.archived_at is not None) == archived]
+        return [self._summary(project, row) for row in rows]
 
     def get(self, project_name: str, requirement: str) -> RequirementDetail:
         project = self._project(project_name)
@@ -285,8 +294,61 @@ class RequirementService:
             guide=guide and self._runs.get(guide.id),
             revisable=self._not_revisable(project, row) is None,
             cancel_blocker=self._cancel_blocker(project, row) or "",
-            source_change=self._source_change(project, row),
+            source_change=None if row.archived_at else self._source_change(project, row),
+            archive_blocker=self._archive_blocker(project, row) or "",
+            tickets=self._tickets(project, requirement),
         )
+
+    def _tickets(self, project: Project, requirement: str) -> list[RequirementTicket]:
+        rows = json.loads(self._board.board_json(Path(project.workspace), project.name, "all"))
+        return [
+            RequirementTicket(id=str(t["id"]), title=str(t.get("title") or ""), status=str(t["status"]))
+            for t in rows
+            if t.get("requirement") == requirement
+        ]
+
+    # ---------- archive ----------
+    def archive(self, project_name: str, requirement: str, close_on_host: bool) -> ArchiveResult:
+        """Archive: the requirement and its tickets leave the board, the runner, MR checks and the inbox;
+        nothing is deleted. With `close_on_host` its tickets' open issues and MRs are closed with a comment
+        (reopened on restore). 409 requirement_not_archivable while a run of it is under way or an open
+        ticket of another requirement depends on its tickets."""
+        project = self._project(project_name)
+        if self._archive is None:
+            raise Conflict("archive_unavailable", "archive is not set up")
+        with self._lock:
+            self.settle(project)
+            row = self._live(project, requirement)
+            reason = self._archive.blocker(project, requirement, row.status)
+            if reason is not None:
+                raise Conflict("requirement_not_archivable", reason)
+            result, record = self._archive.archive(project, requirement, close_on_host)
+            at = datetime.now(UTC).isoformat(timespec="seconds")
+            self._repo.set_archived(project.id, requirement, at, record)
+        self._changed(project, requirement)
+        return result
+
+    def restore(self, project_name: str, requirement: str) -> ArchiveResult:
+        """Restore an archived requirement: it and its tickets come back as they were (queued tickets are
+        queued again by hand); the issues and MRs archiving closed are reopened with a comment."""
+        project = self._project(project_name)
+        if self._archive is None:
+            raise Conflict("archive_unavailable", "archive is not set up")
+        with self._lock:
+            row = self._row(project, requirement)
+            if row.archived_at is None:
+                raise Conflict("requirement_not_archived", f"{requirement} is not archived")
+            self._repo.set_archived(project.id, requirement, None)
+            result = self._archive.restore(project, requirement, row.archived_closed)
+        self._changed(project, requirement)
+        return result
+
+    def _archive_blocker(self, project: Project, row: RequirementRow) -> str | None:
+        if row.archived_at is not None:
+            return f"{row.id} is archived"
+        if self._archive is None:
+            return "archive is not set up"
+        return self._archive.blocker(project, row.id, row.status)
 
     # ---------- its issue changed since import ----------
     def _issue_now(self, project: Project, source: IssueSource) -> tuple[str, str] | None:
@@ -323,7 +385,7 @@ class RequirementService:
         project = self._project(project_name)
         with self._lock:
             self.settle(project)
-            row = self._row(project, requirement)
+            row = self._live(project, requirement)
             source = self._source(project, requirement)
             now = self._issue_now(project, source) if source is not None else None
             if source is None or now is None:
@@ -352,7 +414,7 @@ class RequirementService:
         writes its guide on its own (once; a failed run is retried only by Write guide)."""
         with self._lock:
             self.settle(project)
-            done = [r.id for r in self._repo.list(project.id) if r.status == "done"]
+            done = [r.id for r in self._repo.list(project.id) if r.status == "done" and not r.archived_at]
             if not done:
                 return None
             tickets = json.loads(self._board.board_json(Path(project.workspace), project.name))
@@ -370,7 +432,7 @@ class RequirementService:
         project = self._project(project_name)
         with self._lock:
             self.settle(project)
-            row = self._row(project, requirement)
+            row = self._live(project, requirement)
             if row.status != "done":
                 raise Conflict(
                     "requirement_not_done", f"{requirement} is {row.status}: its tickets are not done"
@@ -386,7 +448,7 @@ class RequirementService:
         """Tick (or untick) checklist item `item` (0-based, in order) of check.md, in the file itself."""
         project = self._project(project_name)
         with self._lock:
-            self._row(project, requirement)
+            self._live(project, requirement)
             path = rq_dir(Path(project.workspace), requirement) / GUIDE_FILE
             if not path.is_file():
                 raise NotFound("guide_not_found", f"{requirement} has no guide yet")
@@ -404,7 +466,7 @@ class RequirementService:
         project = self._project(project_name)
         with self._lock:
             self.settle(project)
-            row = self._row(project, requirement)
+            row = self._live(project, requirement)
             if row.status not in STARTABLE:
                 raise Conflict("requirement_not_startable", f"{requirement} is {row.status}")
             return self._start_spec(project, requirement)
@@ -428,7 +490,7 @@ class RequirementService:
             raise Unprocessable("validation_error", "feedback must not be blank")
         with self._lock:
             self.settle(project)
-            row = self._row(project, requirement)
+            row = self._live(project, requirement)
             reason = self._not_revisable(project, row)
             if reason is not None:
                 raise Conflict("requirement_not_revisable", reason)
@@ -458,7 +520,7 @@ class RequirementService:
         """Push again: the document's files to its branch after a failed push."""
         project = self._project(project_name)
         with self._lock:
-            row = self._row(project, requirement)
+            row = self._live(project, requirement)
             record = self._publisher.publish(project, requirement, "files")
             if record is not None and record.error is not None:
                 raise ExternalError("git_failed", f"push failed: {record.error}")
@@ -468,7 +530,7 @@ class RequirementService:
         """The Create MR button: the document's branch into the default branch."""
         project = self._project(project_name)
         with self._lock:
-            row = self._row(project, requirement)
+            row = self._live(project, requirement)
             record = self._publisher.record(project, requirement)
             if record is None or record.state == "merged":
                 raise Conflict("nothing_to_review", f"{requirement} has no files waiting for review")
@@ -483,7 +545,7 @@ class RequirementService:
         items: list[InboxItem] = []
         for project in self._projects.list_all():
             for row in self._repo.list(project.id):
-                if row.status != "questions":
+                if row.status != "questions" or row.archived_at:
                     continue
                 path = rq_dir(Path(project.workspace), row.id) / "questions.md"
                 items += [
@@ -512,7 +574,7 @@ class RequirementService:
         project_name, requirement, question = match.groups()
         project = self._project(project_name)
         with self._lock:
-            row = self._row(project, requirement)
+            row = self._live(project, requirement)
             path = rq_dir(Path(project.workspace), requirement) / "questions.md"
             if row.status != "questions" or not answer(path, question, " ".join(text.split()), "inbox"):
                 raise Conflict("hold_cleared", f"{question} of {requirement} is not open")
@@ -526,7 +588,7 @@ class RequirementService:
     def settle(self, project: Project) -> None:
         """Move requirement statuses forward from what the spec runs and the board say."""
         with self._lock:
-            rows = self._repo.list(project.id)
+            rows = [r for r in self._repo.list(project.id) if r.archived_at is None]
             tickets: list[dict[str, object]] | None = None
             for row in rows:
                 if row.status == "specifying":
@@ -605,8 +667,15 @@ class RequirementService:
             raise NotFound("requirement_not_found", f"requirement {requirement} not found")
         return row
 
-    def _editable(self, project: Project, requirement: str) -> RequirementRow:
+    def _live(self, project: Project, requirement: str) -> RequirementRow:
+        """The requirement, unless it is archived (409 requirement_archived: restore it first)."""
         row = self._row(project, requirement)
+        if row.archived_at is not None:
+            raise Conflict("requirement_archived", f"{requirement} is archived; restore it first")
+        return row
+
+    def _editable(self, project: Project, requirement: str) -> RequirementRow:
+        row = self._live(project, requirement)
         if row.status not in EDITABLE:
             raise Conflict("requirement_frozen", f"{requirement} is {row.status}; only new ones change")
         return row
@@ -636,6 +705,7 @@ class RequirementService:
             created_at=row.created_at,
             review=review_of(self._publisher.record(project, row.id)),
             source=read_source(text),
+            archived_at=row.archived_at,
         )
 
     def _changed(self, project: Project, requirement: str) -> None:

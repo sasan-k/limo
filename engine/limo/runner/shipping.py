@@ -445,12 +445,13 @@ class ShippingService:
         a Build fix pass (status planned) with them; else reviewers still due are asked.
         Comments are read in any status but while a run of the ticket is under way (`busy`): one left in
         Build or Verify by a stopped run or an escalation still gets them, merged with the fix still due.
-        Conflicts and CI are checked only in review."""
+        Conflicts and CI are checked only in review. An archived requirement's MRs are left alone."""
         states, _ = self._board.read(Path(project.workspace), project.name)
         statuses = {s.id: s.status for s in states}
+        archived = self._board.archived(Path(project.workspace), project.name)
         result = PollResult(merged=[], changes_requested=[], commented=[], waiting=[])
         failed: list[HostError] = []
-        for mr in self._mrs.open_for(project.id):
+        for mr in [m for m in self._mrs.open_for(project.id) if m.ticket not in archived]:
             host_project, _ = self._host_project(project, mr.ticket)
             status = self._status(host_project, mr, failed)
             if status is None:

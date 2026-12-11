@@ -22,6 +22,8 @@ IDs are unique across the whole project. Each RQ-n/ holds request.md, reqs.md, s
 nfr.md, questions.md and map.yaml; plans are <work>/plans/TKT-n.md. Ticket definitions live in the
 map.yaml files; status + tries live in SQLite at $FX_DB (default <project>/.factory/state.db), keyed by
 $FX_SCOPE (the project). Tickets missing from the DB start as todo, 0, 0.
+Tickets of an archived requirement (Limo's requirements.archived_at) are hidden from status, ready, tickets,
+board and set; $FX_ARCHIVED=all shows them too, =only shows only them. map-check and next-ids see every one.
 Exit code 0 = ok, 1 = check failed, 2 = usage/parse error.
 """
 import json, os, re, sqlite3, sys
@@ -123,9 +125,33 @@ def db(work):
     return con
 
 
-def load_tickets(work):
-    """map.yaml definitions merged with DB state."""
-    tickets = load_map(work)
+def archived_rqs(work):
+    """Requirement documents of this scope Limo archived (none in a database without Limo's tables)."""
+    scope = os.environ.get("FX_SCOPE", "")
+    con = db(work)
+    try:
+        rows = con.execute("SELECT r.id FROM requirements r JOIN projects p ON p.id = r.project_id"
+                           " WHERE p.name = ? AND r.archived_at IS NOT NULL", (scope,)).fetchall()
+    except sqlite3.OperationalError:
+        rows = []
+    finally:
+        con.close()
+    return {r[0] for r in rows}
+
+
+def shown(work, tickets):
+    """The tickets $FX_ARCHIVED asks for: not archived (default), all, or only archived."""
+    mode = os.environ.get("FX_ARCHIVED", "")
+    if mode == "all":
+        return tickets
+    hidden = archived_rqs(work)
+    return [t for t in tickets if (t["requirement"] in hidden) == (mode == "only")]
+
+
+def load_tickets(work, every=False):
+    """map.yaml definitions merged with DB state; archived requirements' tickets only with `every` or as
+    $FX_ARCHIVED asks."""
+    tickets = load_map(work) if every else shown(work, load_map(work))
     scope = os.environ.get("FX_SCOPE", "")
     with db(work) as con:
         for t in tickets:
@@ -209,7 +235,7 @@ def topo(tickets):
 
 # ---------- commands ----------
 def cmd_map_check(work):
-    _, tickets = load_tickets(work)
+    _, tickets = load_tickets(work, every=True)
     scs, errs = load_scenarios(work)
     ids = [t["id"] for t in tickets]
     owner = {}
@@ -261,7 +287,7 @@ def cmd_ready(work):
 
 
 def cmd_tickets(work):
-    for t in load_map(work):
+    for t in shown(work, load_map(work)):
         print(f"{t['id']}\t{t['title']}\t{t['requirement']}")
 
 

@@ -38,6 +38,12 @@ class IssueService:
         self._host = host
         self._repo = repo
         self._board = board
+        self._hidden: set[str] = set()  # archived requirements' tickets: their issues are left alone
+
+    def _rows(self, project: Project) -> dict[str, IssueRow]:
+        """The project's issue records but an archived requirement's tickets'."""
+        rows = self._repo.for_project(project.id)
+        return {t: r for t, r in rows.items() if t not in self._hidden}
 
     def _metas(self, workspace: Path, project: str) -> dict[str, TicketMeta]:
         rows = json.loads(self._board.board_json(workspace, project))
@@ -52,7 +58,8 @@ class IssueService:
         tickets' issues no ticket took over are closed once no ticket is left waiting to plan.
         Returns how many issues it created and updated."""
         result = IssueSync(created=0, updated=0)
-        rows = self._repo.for_project(project.id)
+        self._hidden = self._board.archived(Path(project.workspace), project.name)
+        rows = self._rows(project)
         ids = {s.id for s in states}
         spare = sorted(
             (r for t, r in rows.items() if t not in ids and not r.comment_id and r.status not in FINISHED),
@@ -67,7 +74,7 @@ class IssueService:
         hp = HostProject(name=project.name, git_url=project.git_url, kind=project.host)
         try:
             result.updated += self._reshape(project, hp, metas, ready)
-            rows = self._repo.for_project(project.id)
+            rows = self._rows(project)
             numbers = {ticket: row.number for ticket, row in rows.items()}
             for state in live:
                 row = rows.get(state.id)
@@ -97,7 +104,7 @@ class IssueService:
                     result.updated += int(made.ticket != "")
                     continue
                 result.updated += self._refresh(project, hp, row, (state, meta, body))
-            now = self._repo.for_project(project.id)
+            now = self._rows(project)
             waiting = any(s.id not in now and s.status not in FINISHED for s in states)
             if not waiting:  # a ticket still waiting to plan may take a dropped ticket's issue over
                 result.updated += self._drop_gone(project, hp, now, ids)
@@ -133,7 +140,7 @@ class IssueService:
         self, project: Project, metas: dict[str, TicketMeta]
     ) -> tuple[dict[str, IssueRow], dict[str, IssueSource]]:
         """The ticket issues, and the imported issues that are parents: no ticket adopted them."""
-        rows = self._repo.for_project(project.id)
+        rows = self._rows(project)
         adopted = {row.number for row in rows.values() if row.comment_id}
         sources = self._sources(Path(project.workspace), metas)
         return rows, {rq: s for rq, s in sources.items() if s.number not in adopted}
@@ -183,7 +190,7 @@ class IssueService:
         """Revise tickets changed how many tickets an imported issue has: a ticket that adopted it and now has
         siblings gets its own issue (the imported one becomes their parent); one that was dropped lets it go;
         the only ticket left under a parent closes its own issue and adopts the parent."""
-        rows = self._repo.for_project(project.id)
+        rows = self._rows(project)
         sources = self._sources(Path(project.workspace), metas)
         count = 0
         for ticket, row in rows.items():

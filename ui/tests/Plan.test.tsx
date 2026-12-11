@@ -63,6 +63,8 @@ function detail(overrides: Partial<RequirementDetail> = {}): RequirementDetail {
     runs: [SPEC_RUN],
     revisable: false,
     cancel_blocker: "",
+    archive_blocker: "",
+    tickets: [],
     ...overrides,
   };
 }

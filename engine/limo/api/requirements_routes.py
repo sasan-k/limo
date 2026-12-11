@@ -1,9 +1,11 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Path, Response
+from fastapi import APIRouter, Path, Query, Response
 
 from limo.agents.models import Run
 from limo.requirements.models import (
+    ArchiveIn,
+    ArchiveResult,
     GuideTick,
     ImportIssueIn,
     Requirement,
@@ -26,8 +28,8 @@ def requirements_router(service: RequirementService) -> APIRouter:
     _import_routes(router, service)
 
     @router.get("", response_model=list[Requirement])
-    def list_requirements(name: str) -> list[Requirement]:
-        return service.summaries(name)
+    def list_requirements(name: str, archived: Annotated[bool, Query()] = False) -> list[Requirement]:
+        return service.summaries(name, archived)
 
     @router.get("/{rq}", response_model=RequirementDetail)
     def get_requirement(name: str, rq: Annotated[str, Path(pattern=RQ)]) -> RequirementDetail:
@@ -62,7 +64,23 @@ def requirements_router(service: RequirementService) -> APIRouter:
 
     _guide_routes(router, service)
     _cancel_routes(router, service)
+    _archive_routes(router, service)
     return router
+
+
+def _archive_routes(router: APIRouter, service: RequirementService) -> None:
+    """Archive: the requirement and its tickets leave every view and the runner, nothing is deleted (409
+    requirement_not_archivable with the reason); Restore brings them back."""
+
+    @router.post("/{rq}/archive", response_model=ArchiveResult)
+    def archive_requirement(
+        name: str, rq: Annotated[str, Path(pattern=RQ)], body: ArchiveIn
+    ) -> ArchiveResult:
+        return service.archive(name, rq, body.close_on_host)
+
+    @router.post("/{rq}/restore", response_model=ArchiveResult)
+    def restore_requirement(name: str, rq: Annotated[str, Path(pattern=RQ)]) -> ArchiveResult:
+        return service.restore(name, rq)
 
 
 def _cancel_routes(router: APIRouter, service: RequirementService) -> None:

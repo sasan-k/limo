@@ -135,6 +135,8 @@ class FakeHost:
         mr.labels += [label for label in changes.labels if label not in mr.labels]
         if changes.assignee:
             mr.assignee = self.me if changes.assignee == "me" else changes.assignee
+        if changes.state:
+            mr.state = changes.state
         self.calls.append(("update_merge_request", number))
 
     def request_review(self, project: HostProject, number: int, users: list[str]) -> list[str]:
@@ -225,6 +227,11 @@ class FakeHost:
         self._check("close_issue")
         self.issues[number].state = "closed"
         self.calls.append(("close_issue", number))
+
+    def reopen_issue(self, project: HostProject, number: int) -> None:
+        self._check("reopen_issue")
+        self.issues[number].state = "open"
+        self.calls.append(("reopen_issue", number))
 
     def clear_issue_status(self, project: HostProject, number: int) -> None:
         self._check("clear_issue_status")

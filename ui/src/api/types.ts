@@ -21,6 +21,7 @@ export type PromptFile = components["schemas"]["PromptFile"];
 export type PromptVersion = components["schemas"]["PromptVersion"];
 export type Requirement = components["schemas"]["Requirement"];
 export type RequirementDetail = components["schemas"]["RequirementDetail"];
+export type ArchiveResult = components["schemas"]["ArchiveResult"];
 export type SpecRun = components["schemas"]["SpecRun"];
 export type ToolCall = components["schemas"]["ToolCall"];
 export type Run = components["schemas"]["Run"];

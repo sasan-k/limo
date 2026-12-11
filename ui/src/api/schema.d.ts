@@ -1133,6 +1133,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{name}/requirements/{rq}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive Requirement */
+        post: operations["archive_requirement_api_projects__name__requirements__rq__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{name}/requirements/{rq}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Requirement */
+        post: operations["restore_requirement_api_projects__name__requirements__rq__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{name}/architecture": {
         parameters: {
             query?: never;
@@ -1602,6 +1636,35 @@ export interface components {
             stack?: string | null;
             /** Feedback */
             feedback?: string | null;
+        };
+        /** ArchiveIn */
+        ArchiveIn: {
+            /**
+             * Close On Host
+             * @default false
+             */
+            close_on_host: boolean;
+        };
+        /**
+         * ArchiveResult
+         * @description What Archive closed (or Restore reopened) on the repo host, and what failed there.
+         */
+        ArchiveResult: {
+            /**
+             * Issues
+             * @default []
+             */
+            issues: number[];
+            /**
+             * Mrs
+             * @default []
+             */
+            mrs: number[];
+            /**
+             * Errors
+             * @default []
+             */
+            errors: string[];
         };
         /**
          * ArtifactReview
@@ -2496,6 +2559,8 @@ export interface components {
             created_at: string;
             review?: components["schemas"]["ArtifactReview"] | null;
             source?: components["schemas"]["IssueSource"] | null;
+            /** Archived At */
+            archived_at?: string | null;
         };
         /**
          * RequirementCost
@@ -2530,6 +2595,8 @@ export interface components {
             created_at: string;
             review?: components["schemas"]["ArtifactReview"] | null;
             source?: components["schemas"]["IssueSource"] | null;
+            /** Archived At */
+            archived_at?: string | null;
             /** Body */
             body: string;
             /** Files */
@@ -2548,6 +2615,16 @@ export interface components {
              */
             cancel_blocker: string;
             source_change?: components["schemas"]["SourceChange"] | null;
+            /**
+             * Archive Blocker
+             * @default
+             */
+            archive_blocker: string;
+            /**
+             * Tickets
+             * @default []
+             */
+            tickets: components["schemas"]["RequirementTicket"][];
         };
         /** RequirementFile */
         RequirementFile: {
@@ -2560,6 +2637,15 @@ export interface components {
         RequirementIn: {
             /** Body */
             body: string;
+        };
+        /** RequirementTicket */
+        RequirementTicket: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Status */
+            status: string;
         };
         /**
          * ResolverAudit
@@ -5274,7 +5360,9 @@ export interface operations {
     };
     list_requirements_api_projects__name__requirements_get: {
         parameters: {
-            query?: never;
+            query?: {
+                archived?: boolean;
+            };
             header?: never;
             path: {
                 name: string;
@@ -5720,6 +5808,74 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_requirement_api_projects__name__requirements__rq__archive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                rq: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArchiveIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchiveResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_requirement_api_projects__name__requirements__rq__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                rq: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchiveResult"];
+                };
             };
             /** @description Validation Error */
             422: {

@@ -35,6 +35,8 @@ function detail(overrides: Partial<RequirementDetail> = {}): RequirementDetail {
     guide: null,
     revisable: true,
     cancel_blocker: "",
+    archive_blocker: "",
+    tickets: [],
     ...overrides,
   };
 }
@@ -127,4 +129,36 @@ test("a requirement with built work says why it cannot be cancelled", async () =
   const { view } = await openRequirement(detail({ cancel_blocker: "TKT-4 is already built" }));
   expect(view.getByText("Cannot cancel: TKT-4 is already built.")).toBeInTheDocument();
   expect(view.queryByRole("button", { name: "Cancel requirement" })).toBeNull();
+});
+
+test("archive asks once more, can close issues and MRs, then posts archive", async () => {
+  const { view, calls } = await openRequirement(detail(), {
+    [`POST ${BASE}/RQ-2/archive`]: { status: 200, body: { issues: [7], mrs: [], errors: [] } },
+  });
+  const section = within(view.getByRole("region", { name: "archive requirement" }));
+  fireEvent.click(section.getByRole("button", { name: "Archive requirement" }));
+  fireEvent.click(section.getByRole("checkbox", { name: "Close their open issues and MRs with a comment" }));
+  fireEvent.click(section.getByRole("button", { name: "Yes, archive it" }));
+  await waitFor(() =>
+    expect(calls.find((c) => c.method === "POST")).toMatchObject({
+      path: `${BASE}/RQ-2/archive`,
+      body: { close_on_host: true },
+    }),
+  );
+});
+
+test("an archived requirement is read only, lists its tickets and can be restored", async () => {
+  const tickets = [{ id: "TKT-4", title: "Tax line", status: "planned" }];
+  const { view, calls } = await openRequirement(
+    detail({ archived_at: "2026-12-10T10:00:00+00:00", tickets }),
+    { [`POST ${BASE}/RQ-2/restore`]: { status: 200, body: { issues: [], mrs: [], errors: [] } } },
+  );
+  expect(view.getByText(/^Archived /)).toBeInTheDocument();
+  expect(view.getByRole("region", { name: "tickets" })).toHaveTextContent("TKT-4Tax line");
+  expect(view.queryByRole("region", { name: "feedback on the tickets" })).toBeNull();
+  expect(view.queryByRole("region", { name: "cancel requirement" })).toBeNull();
+  fireEvent.click(view.getByRole("button", { name: "Restore" }));
+  await waitFor(() =>
+    expect(calls.find((c) => c.method === "POST")).toMatchObject({ path: `${BASE}/RQ-2/restore` }),
+  );
 });

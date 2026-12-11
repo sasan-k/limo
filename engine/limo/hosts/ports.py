@@ -46,6 +46,7 @@ class MrChanges:
     title: str | None = None
     labels: tuple[str, ...] = ()  # added to the ones already there
     assignee: str | None = None  # a host login, or "me" (the signed-in user)
+    state: Literal["open", "closed"] | None = None  # close it, or reopen it
 
 
 @dataclass(frozen=True)
@@ -168,6 +169,10 @@ class RepoHost(Protocol):
 
     def close_issue(self, project: HostProject, number: int) -> None:
         """Close the issue as completed."""
+        ...
+
+    def reopen_issue(self, project: HostProject, number: int) -> None:
+        """Reopen a closed issue."""
         ...
 
     def clear_issue_status(self, project: HostProject, number: int) -> None:
