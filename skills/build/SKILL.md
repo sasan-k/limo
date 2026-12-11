@@ -123,10 +123,15 @@ lint, format check, type check, build, the full test suite, functional, integrat
 security and coverage checks. Run each the way the job does (its script lines, through `mise exec`); a job that
 needs a service (a database, SpiceDB, a cluster) → start it the way the repo does locally (docker compose,
 Tilt, a `mise` or `make` task) and run it. Something fails → fix → rerun, until one whole pass is clean.
+A slow job (acceptance / e2e suites, anything over ~10 minutes): run only the part this change touches (the
+ticket's feature files or scenarios, by tag or path; the packages you changed), in the foreground with the
+job's own timeout; the pipeline runs the whole suite before reviewers are asked. Never run tests in the
+background, poll them with `sleep`, or `pkill` processes: one command, wait for it, read its output.
 Reviewers are asked only after the pipeline passes; a red pipeline costs a whole extra round.
 Report it under `## Pre-review gate`: one line per check above, then one line per CI job:
-`✅ <job>: <command> — passed`, or `⚠️ <job>: not run — <why, in plain words>` when it truly cannot run here
-(production credentials, a manual job). Never claim a job you did not run.
+`✅ <job>: <command> — passed` (with `(this change's part)` when you ran only that), or
+`⚠️ <job>: not run — <why, in plain words>` when it truly cannot run here (production credentials, a manual
+job). Never claim a job you did not run.
 
 ## Windows (long builds)
 The engine runs a long build as several fresh sessions. A task with `window=STEP-a..STEP-b`:
