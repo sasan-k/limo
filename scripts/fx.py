@@ -151,7 +151,8 @@ def shown(work, tickets):
 def load_tickets(work, every=False):
     """map.yaml definitions merged with DB state; archived requirements' tickets only with `every` or as
     $FX_ARCHIVED asks."""
-    tickets = load_map(work) if every else shown(work, load_map(work))
+    everything = load_map(work)
+    tickets = everything if every else shown(work, everything)
     scope = os.environ.get("FX_SCOPE", "")
     with db(work) as con:
         for t in tickets:
@@ -159,6 +160,11 @@ def load_tickets(work, every=False):
             row = con.execute("SELECT status, build_tries, plan_tries FROM tickets WHERE scope=? AND id=?",
                               (scope, t["id"])).fetchone()
             t.update(zip(STATE_KEYS, row))
+        ids = {t["id"] for t in tickets}
+        done = {r[0] for r in con.execute("SELECT id FROM tickets WHERE scope=? AND status='done'", (scope,))}
+    met = {t["id"] for t in everything if t["id"] not in ids and t["id"] in done}
+    for t in tickets:  # a done ticket of an archived requirement is a met dependency, not an unknown one
+        t["depends_on"] = [d for d in t["depends_on"] if d not in met]
     return scope, tickets
 
 

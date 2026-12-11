@@ -53,19 +53,21 @@ class RequirementArchive:
 
     def blocker(self, project: Project, requirement: str, status: str) -> str | None:
         """Why it cannot be archived now, or None: no run of it under way, and no open ticket of another
-        requirement depending on its tickets."""
+        requirement depending on one of its tickets not done yet."""
         if status == "specifying":
             return f"spec is running on {requirement}; archive once it finishes"
         for run in self._runs.runs_for_requirement(project.id, requirement):
             if run.status in ACTIVE:
                 return f"a {run.agent} run of {requirement} is under way; archive once it finishes"
         every = json.loads(self._board.board_json(Path(project.workspace), project.name))
-        mine = {str(t["id"]) for t in self.tickets(project, requirement)}
+        own = self.tickets(project, requirement)
+        mine = {str(t["id"]) for t in own}
+        unmet = {str(t["id"]) for t in own if t.get("status") != "done"}  # a done one stays a met dependency
         busy = self._busy(project, mine)
         if busy:
             return f"{busy} has a run under way; archive once it finishes"
         for t in every:
-            needed = mine & set(t.get("depends_on") or [])
+            needed = unmet & set(t.get("depends_on") or [])
             if t.get("requirement") != requirement and needed and t.get("status") not in FINISHED:
                 return f"{t['id']} depends on {', '.join(sorted(needed))}"
         return None

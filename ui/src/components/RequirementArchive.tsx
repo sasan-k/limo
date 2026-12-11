@@ -82,7 +82,15 @@ export function RequirementArchive(props: {
   const archive = useArchiveAction(`${props.base}/archive`, props.onArchived);
   if (detail.archived_at) return null;
   if (detail.archive_blocker) {
-    return <p className="text-muted-foreground text-xs">Cannot archive: {detail.archive_blocker}.</p>;
+    return (
+      <section aria-label="archive requirement" className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="ghost" className="w-fit" disabled>
+          <Archive aria-hidden />
+          Archive requirement
+        </Button>
+        <span className="text-muted-foreground text-xs">Not now: {detail.archive_blocker}.</span>
+      </section>
+    );
   }
   return (
     <section aria-label="archive requirement" className="flex flex-col gap-2">

@@ -110,3 +110,25 @@ def test_another_requirement_needing_its_tickets_blocks_archive(
     assert client.get(f"{REQS}/RQ-2").json()["archive_blocker"] == "TKT-7 depends on TKT-4"
     r = client.post(f"{REQS}/RQ-2/archive", json={})
     assert (r.status_code, r.json()["error"]["code"]) == (409, "requirement_not_archivable")
+
+
+def test_a_done_requirement_others_depend_on_is_archived_and_their_tickets_stay_ready(
+    client: TestClient, host: FakeHost, llm: FakeLlm, settings: Settings, tmp_path: Path
+) -> None:
+    _ticketed(client, llm, settings, tmp_path)
+    set_status(settings, "shop", "TKT-4", "done")
+    write_workspace_file(
+        settings,
+        "shop",
+        "work/requirements/RQ-3/map.yaml",
+        "requirement: RQ-3\ntickets:\n  - id: TKT-7\n    title: Tax report\n    scope: [api]\n"
+        "    scenarios: [SC-4]\n    depends_on: [TKT-4]\n",
+    )
+    assert client.get(f"{REQS}/RQ-2").json()["archive_blocker"] == ""
+
+    assert client.post(f"{REQS}/RQ-2/archive", json={}).status_code == 200
+
+    tickets = {t["id"]: t for t in client.get(BOARD).json()["tickets"]}
+    assert "TKT-4" not in tickets
+    assert tickets["TKT-7"]["depends_on"] == []  # its done dependency is met, not missing
+    assert client.get(f"{BOARD}/TKT-7").json()["waiting_on"] == []
