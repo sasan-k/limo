@@ -45,13 +45,18 @@ class LocalExecutor:
         path = os.environ.get("PATH", "")
         if self._path_prefix is not None:
             path = f"{self._path_prefix}{os.pathsep}{path}"
-        base = {**command_env(), "PATH": path, "HOME": os.environ.get("HOME", "")}
+        base = {**command_env(), "PATH": path, "HOME": os.environ.get("HOME", ""), "GIT_TERMINAL_PROMPT": "0"}
         if self._trusted is not None:
             base["MISE_TRUSTED_CONFIG_PATHS"] = str(self._trusted)
         try:
             proc = subprocess.run(
                 list(argv) if argv[0] in DIRECT else ["mise", "exec", "--", *argv],
                 cwd=cwd,
+                stdin=subprocess.DEVNULL,
+                # Its own session, without the engine's terminal: a command that touches the terminal (a
+                # prompt, `docker -it`, a tool setting raw mode) got SIGTTOU/SIGTTIN, which stops the whole
+                # process group, the engine included: every request then hung.
+                start_new_session=True,
                 capture_output=True,
                 text=True,
                 timeout=timeout_s,

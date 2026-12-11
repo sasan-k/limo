@@ -78,6 +78,7 @@ class ClaudeCli:
                 cwd=request.cwd,
                 env=env,
                 stdin=subprocess.DEVNULL,
+                start_new_session=True,  # no terminal: its commands cannot stop the engine (SIGTTOU)
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,

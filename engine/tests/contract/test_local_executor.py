@@ -1,5 +1,6 @@
 """Commands in Limo's clones: a repo's own mise config is trusted; Limo's fx never goes through it."""
 
+import os
 from pathlib import Path
 
 from limo.executor.local import LocalExecutor
@@ -44,3 +45,12 @@ def test_commands_get_the_engine_environment_but_not_its_credentials(tmp_path: P
     result = LocalExecutor().run(argv, tmp_path, 30.0)
 
     assert result.stdout.strip() == "http://proxy.example:3128|none|none", result.stderr
+
+
+def test_commands_run_in_their_own_session_without_the_engines_terminal(tmp_path: Path) -> None:
+    """A command touching the terminal (a prompt, `docker -it`, raw mode) from the engine's process group got
+    SIGTTOU, which stopped the engine too: every request hung. Its own session has no terminal to touch."""
+    result = LocalExecutor().run(["sh", "-c", "ps -o sid= -p $$; cat"], tmp_path, 30.0)
+
+    assert (result.code, result.stdout.split()) == (0, [result.stdout.split()[0]]), result.stderr
+    assert int(result.stdout.split()[0]) != os.getsid(0)  # a new session; `cat` read nothing: stdin is closed
