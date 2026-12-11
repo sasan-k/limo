@@ -64,14 +64,14 @@ function Attempts({ project, ticket }: { project: string; ticket: string }) {
   return <ResolverAuditList entries={entries} />;
 }
 
-/** On an escalation: why the stage got stuck, in full, so the human can see the challenge and help. */
+/** On an escalation: why the stage got stuck, in full, folded below the plain summary and ask. */
 export function EscalationDetails({ item }: { item: InboxItem }) {
   if (item.kind !== "escalation" || !item.ticket) return null;
   return (
     <div className="flex flex-col gap-3">
       {item.run_id && (
         <>
-          <Fold label="stop report" title="Stop report" open>
+          <Fold label="stop report" title="Stop report">
             <RunReport runId={item.run_id} />
             <RunLinks runId={item.run_id} />
           </Fold>

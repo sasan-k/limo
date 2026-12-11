@@ -77,6 +77,30 @@ def _host_project(project: Project) -> HostProject:
     return HostProject(name=project.name, git_url=project.git_url, kind=project.host)
 
 
+def _review_files(workspace: Path, ticket: str) -> list[tuple[str, Path]]:
+    """The newest review comments and the newest fix pass's answers, for the resolver to read."""
+    folder = reports_dir(workspace)
+    found: list[tuple[str, Path]] = []
+    for name, pattern in (("newest review comments", "review"), ("newest answers", "build-review")):
+        files = [(int(f.stem.rsplit("-", 1)[1]), f) for f in folder.glob(f"{ticket}-{pattern}-*.md")]
+        files = [(n, f) for n, f in files if f.name == f"{ticket}-{pattern}-{n}.md"]
+        if files:
+            found.append((name, max(files)[1]))
+    return found
+
+
+def _escalation_only(ticket: str, action: dict[str, Any] | None) -> dict[str, Any]:
+    """A review-rounds incident only escalates; any other action becomes an escalation carrying its reason."""
+    if action is not None and action.get("type") == "escalate":
+        return action
+    why = str((action or {}).get("why") or "").strip()
+    return {
+        "type": "escalate",
+        "summary": why or f"The reviewer keeps asking for changes on {ticket}'s MR.",
+        "ask": "Read the reviewer's last MR comment. Then merge it yourself, press Retry build, or abandon.",
+    }
+
+
 def _new_row(ticket: str, k: int, trigger: str, status: IncidentStatus, run_id: str | None) -> IncidentRow:
     return IncidentRow(
         id=uuid4().hex,
@@ -158,7 +182,7 @@ class IncidentService:
     ) -> StepResult | None:
         """Apply finished resolver runs, follow up human replies, else open the next incident; `exempt`
         tickets are not stuck however their last run ended (a review moved them on: a fix pass is due)."""
-        outcome = self.apply_finished(project)
+        outcome = self.apply_finished(project) or self._review_resolver_due(project)
         if outcome is not None:
             return outcome
         replied = self._repo.replied(project.id)
@@ -183,6 +207,8 @@ class IncidentService:
         report.parent.mkdir(parents=True, exist_ok=True)
         report.write_text(output + "\n")
         action = None if failed else parse_action(run.output)
+        if incident.trigger == REVIEW_ROUNDS:  # past the round limit a person decides: never another pass
+            action = _escalation_only(incident.ticket, action)
         failure = self._failure(incident, run) if failed else None
         status = self._applier.apply(ApplyContext(project, incident), action, failure)
         text = None if action is None else json.dumps(action, sort_keys=True)
@@ -410,21 +436,24 @@ class IncidentService:
         ask = f"{ticket} was rejected at its attempt limit. Retry the stage with a fix, replan, or abandon?"
         return self._escalate(project, row, summary, ask)
 
-    def escalate_reviews(self, project: Project, ticket: str, rounds: int) -> StepResult:
-        """Too many MR review rounds: a `review-rounds` incident, escalated (no resolver run). The newest
-        comments wait in the review report; Retry build sends them to a fix pass."""
+    def escalate_reviews(self, project: Project, ticket: str, rounds: int) -> None:
+        """Too many MR review rounds: a `review-rounds` incident. The next step starts the resolver, which
+        only escalates: it reads the open comments and tells the person in plain words what is left and what
+        to do. The newest comments wait in the review report; Retry build sends them to a fix pass."""
         k = self._repo.count_for(project.id, ticket) + 1
         latest = self._runs.latest_for_ticket(project.id, ticket)
-        summary = f"{ticket}'s MR had {rounds} review rounds and the reviewers still asked for changes."
-        lines = [f"# Incident {ticket} #{k}", "- trigger: review-rounds", f"- rounds: {rounds}"]
-        write_bundle(Path(project.workspace), ticket, k, lines)
-        row = _new_row(ticket, k, REVIEW_ROUNDS, "needs_human", latest.id if latest else None)
-        self._record(project, row)
-        ask = (
-            f"{ticket} had {rounds} review rounds. Retry build to answer the newest comments, replan, or"
-            " abandon? (Or settle the open points on the MR first.)"
-        )
-        return self._escalate(project, row, summary, ask)
+        workspace = Path(project.workspace)
+        lines = [f"# Incident {ticket} #{k}", "- trigger: review-rounds", f"- review rounds: {rounds}"]
+        lines += [f"- {name}: work/reports/{f.name}" for name, f in _review_files(workspace, ticket)]
+        write_bundle(workspace, ticket, k, lines)
+        self._record(project, _new_row(ticket, k, REVIEW_ROUNDS, "open", latest.id if latest else None))
+
+    def _review_resolver_due(self, project: Project) -> StepResult | None:
+        """Start the resolver for a review-rounds incident without one yet (from step: one run at a time)."""
+        for row in self._repo.open_for(project.id):
+            if row.trigger == REVIEW_ROUNDS and row.resolver_run_id is None:
+                return self._start_resolver(project, row)
+        return None
 
     def _start_resolver(self, project: Project, row: IncidentRow) -> StepResult:
         run = self._runs.start(

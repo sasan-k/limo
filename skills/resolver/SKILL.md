@@ -92,9 +92,25 @@ action is audited (your report, the ticket's history, the Resolver page), so act
   failures it is about, the files). Runner starts a Build fix pass on the same branch with it (the engine adds the
   files that conflict with the default branch, and the fix pass starts with that merge in progress), pushes and
   asks the reviewers again. Only with an open MR (the bundle's `review loop:` line, or the request names the MR).
-- `escalate` — `summary`: what is stuck and why (≤ 3 lines), `ask`: the one question a human must answer.
+- `escalate` — `summary`: what is wrong, `ask`: what the person does. Both are read by a busy person in the
+  Inbox, not by an engineer reading logs. Write them as you would tell a colleague in one breath:
+  - `summary`: one or two short sentences, plain words. What is stuck and why it needs a person.
+  - `ask`: one to three short steps or choices, each a few words, starting with a verb ("Merge the MR yourself",
+    "Press Retry build"). Name the button or place when there is one (Retry build, Abandon, the MR, Settings).
+  - No file paths, function names, code, ids, round numbers or quotes of the comments; no "per item", no
+    hedging. The details stay in your report, which the Inbox shows folded below.
+  - Example: summary "The code is done. The reviewer now wants a performance measurement on production, which
+    an agent cannot run." ask "Run the measurement and post it on the MR, or tell the reviewer it is a
+    follow-up. Then merge the MR yourself."
 
 ## Rules
+- Trigger `review-rounds` (the bundle's `review rounds:` line): the MR reached the review round limit; a person
+  decides now and your only action is `escalate`. Read the bundle's newest review comments and newest answers:
+  say in `summary` what the reviewer still wants, and whether it is code an agent can change or something only
+  a person can do (run a measurement, a production check, a decision, a waiver). In `ask`: if only
+  person-things are left, the steps to settle them and merge the MR by hand; if code is left, "Press Retry
+  build" (it answers the newest comments); if the reviewer keeps moving the goalposts, say so and suggest
+  merging by hand.
 - Never guess. Missing evidence is a reason to escalate, not to act.
 - Do not change retry counters, statuses, or files; your final message is the report.
 - A human reply that contradicts a scenario is a spec change → `escalate` (spec is changed only through the Plan

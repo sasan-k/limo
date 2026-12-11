@@ -122,6 +122,29 @@ function Choices({ item, stages }: { item: InboxItem; stages: Stage[] }) {
   );
 }
 
+/** An escalation in two plain parts, what is wrong and what the person does; any other item as it is. */
+function Message({ item }: { item: InboxItem }) {
+  if (item.kind !== "escalation" || !item.detail)
+    return (
+      <>
+        <p>{item.reason}</p>
+        {item.detail && <p className="text-muted-foreground whitespace-pre-line">{item.detail}</p>}
+      </>
+    );
+  return (
+    <dl className="flex flex-col gap-3 text-base">
+      <div className="flex flex-col gap-1">
+        <dt className="text-muted-foreground text-xs font-medium uppercase">What's wrong</dt>
+        <dd className="whitespace-pre-line">{item.detail}</dd>
+      </div>
+      <div className="flex flex-col gap-1">
+        <dt className="text-muted-foreground text-xs font-medium uppercase">What you do</dt>
+        <dd className="font-medium whitespace-pre-line">{item.reason}</dd>
+      </div>
+    </dl>
+  );
+}
+
 /** What an item is about: a ticket, a spec question of a requirement, or a review to-do's repo. */
 function subjectOf(item: InboxItem): string | null | undefined {
   if (item.kind === "question") return `${item.question} of ${item.requirement}`;
@@ -167,8 +190,7 @@ export function InboxEntry({ item }: { item: InboxItem }) {
         <StatusBadge kind="inbox" status={item.kind} />
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm">
-        <p>{item.reason}</p>
-        {item.detail && <p className="text-muted-foreground whitespace-pre-line">{item.detail}</p>}
+        <Message item={item} />
         {item.link && (
           <a
             className="text-accent inline-flex w-fit items-center gap-1 font-medium underline-offset-4 hover:underline"

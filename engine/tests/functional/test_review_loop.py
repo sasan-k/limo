@@ -506,8 +506,17 @@ def test_after_the_review_round_limit_a_person_decides_in_the_inbox(
 
     assert result["capped"] == ["TKT-1"] and result["changes_requested"] == []
     assert get_status(settings, "shop", "TKT-1") == "review"  # no fix pass on its own
+    # The resolver says in plain words what is left; only an escalation, even when it would retry.
+    llm.script = [
+        final('```json\n{"type": "retry", "stage": "build", "why": "The reviewer wants a rename."}\n```')
+    ]
+    run = client.post(STEP).json()
+    assert (run["reason"], run["run"]["agent"]) == ("resolving", "resolver")
+    wait_run(client, run["run"]["id"])
+    client.post(STEP)
     [item] = [i for i in client.get("/api/inbox").json() if i["kind"] == "escalation"]
-    assert item["ticket"] == "TKT-1" and "2 review rounds" in item["reason"]
+    assert (item["ticket"], item["detail"]) == ("TKT-1", "The reviewer wants a rename.")
+    assert item["reason"].startswith("Read the reviewer's last MR comment.")
     assert item["choices"] == ["build"]
     host.request_changes(1, "round 3b: and this", author="ann")
     assert client.post(POLL).json()["capped"] == []  # waits in the same escalation
