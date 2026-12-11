@@ -5,7 +5,6 @@ import { getJson, postJson } from "@/api/client";
 import type { TicketSummary as Summary } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { formatTime, formatUsd } from "@/lib/format";
-import { Fold } from "@/components/Fold";
 
 /** "claude-haiku-5-5" → "Haiku 5.5". */
 function modelName(model: string): string {
@@ -33,10 +32,10 @@ function Bullets({ text }: { text: string }) {
   );
 }
 
-/** Summarize: Haiku reads everything recorded about the ticket (status changes, runs, resolver incidents,
- * review feedback) and answers in a few bullets: what happened, what failed and why, what succeeded. The
- * latest summary stays until the next one. */
-export function TicketSummary({ project, id }: { project: string; id: string }) {
+/** The latest summary of the ticket and a Summarize action: Haiku reads everything recorded about the ticket
+ * (status changes, runs, resolver incidents, review feedback) and answers in a few bullets: what happened, what
+ * failed and why, what succeeded. The latest summary stays until the next one. */
+export function useTicketSummary(project: string, id: string) {
   const url = `/api/projects/${encodeURIComponent(project)}/board/${encodeURIComponent(id)}/summary`;
   const key = ["board", project, "ticket", id, "summary"];
   const queryClient = useQueryClient();
@@ -45,30 +44,44 @@ export function TicketSummary({ project, id }: { project: string; id: string }) 
     mutationFn: () => postJson<Summary>(url, {}),
     onSuccess: (data) => queryClient.setQueryData(key, data),
   });
-  const s = latest.data;
+  return { latest, run };
+}
+
+export function SummarizeButton({ summary }: { summary: ReturnType<typeof useTicketSummary> }) {
+  const { latest, run } = summary;
   return (
-    <Fold label="summary" title="Summary" open>
-      <div className="flex items-center gap-3">
-        <Button size="sm" variant="outline" disabled={run.isPending} onClick={() => run.mutate()}>
-          <ScrollText aria-hidden className={run.isPending ? "motion-safe:animate-pulse" : undefined} />
-          {run.isPending ? "Summarizing…" : s ? "Summarize again" : "Summarize"}
-        </Button>
-      </div>
-      {run.isError && <p className="text-tone-danger-fg text-xs">{run.error.message}</p>}
-      {s ? (
-        <div className="bg-muted flex flex-col gap-1.5 rounded-md p-3">
-          <Bullets text={s.text} />
-          <span className="text-muted-foreground text-xs">
-            {modelName(s.model)} · {formatUsd(s.cost)} · {formatTime(s.created_at)}
-          </span>
-        </div>
-      ) : (
-        !run.isPending && (
-          <p className="text-muted-foreground text-sm">
-            What happened to this ticket so far, in a few bullets.
-          </p>
-        )
-      )}
-    </Fold>
+    <Button
+      size="sm"
+      variant="outline"
+      className="bg-hue-2-bg text-hue-2-fg border-transparent hover:brightness-95"
+      disabled={run.isPending}
+      onClick={() => run.mutate()}
+    >
+      <ScrollText aria-hidden className={run.isPending ? "motion-safe:animate-pulse" : undefined} />
+      {run.isPending ? "Summarizing…" : latest.data ? "Summarize again" : "Summarize"}
+    </Button>
+  );
+}
+
+/** The latest summary as a card; nothing before the first one. */
+export function SummaryCard({ summary }: { summary: ReturnType<typeof useTicketSummary> }) {
+  const { latest, run } = summary;
+  const s = latest.data;
+  if (run.isError) return <p className="text-tone-danger-fg text-xs">{run.error.message}</p>;
+  if (!s) return null;
+  return (
+    <section
+      aria-label="summary"
+      className="bg-hue-2-bg/50 flex flex-col gap-1.5 rounded-xl p-3 ring-1 ring-hue-2-border"
+    >
+      <h3 className="text-hue-2-fg flex items-center gap-1.5 text-sm font-semibold">
+        <ScrollText aria-hidden className="size-4" />
+        Summary
+      </h3>
+      <Bullets text={s.text} />
+      <span className="text-muted-foreground text-xs">
+        {modelName(s.model)} · {formatUsd(s.cost)} · {formatTime(s.created_at)}
+      </span>
+    </section>
   );
 }

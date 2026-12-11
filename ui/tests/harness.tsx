@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { vi } from "vitest";
 
 import type { AgentCard } from "@/api/types";
@@ -52,7 +52,9 @@ export function serveApi(routes: { current: Record<string, unknown> }): ApiCall[
     vi.fn(async (path: string, init?: RequestInit) => {
       const method = init?.method ?? "GET";
       calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-      const key = method === "GET" ? path : `${method} ${path}`;
+      const bare = method === "GET" ? path : `${method} ${path}`;
+      // the light ticket detail (?docs=false) falls back to the plain detail path when a test serves only that
+      const key = bare in routes.current ? bare : bare.replace(/\?docs=false$/, "");
       if (!(key in routes.current)) return new Response("{}", { status: 404 });
       const value = routes.current[key];
       if (method === "GET") return new Response(JSON.stringify(value), { status: 200 });
@@ -94,4 +96,9 @@ export function card(overrides: Partial<AgentCard> = {}): AgentCard {
     },
     ...overrides,
   };
+}
+
+/** Opens the ticket details folds with these titles (their content may load on first open). */
+export async function openFolds(panel: ReturnType<typeof within>, ...titles: string[]): Promise<void> {
+  for (const title of titles) fireEvent.click(await panel.findByRole("heading", { name: title }));
 }

@@ -107,3 +107,13 @@ class TicketDetail(BaseModel):
     started: bool = False  # a human started its build (Start build): it runs outside the active limit
     waiting_on: list[str] = []  # tickets it depends on that are not done yet
     build_model: BuildModel | None = None  # the model its build runs with, and who picked it
+    review_rounds: int = 0  # MR review rounds so far (reviewer comment files TKT-n-review-<k>.md)
+    review_round_limit: int = 0  # rounds before a person decides; 0: no limit
+
+
+class TicketDocs(BaseModel):
+    """A ticket's long texts, loaded when its details open them: spec, scenarios' Gherkin and plan."""
+
+    spec: str = ""
+    scenarios: list[ScenarioText]
+    plan: str | None

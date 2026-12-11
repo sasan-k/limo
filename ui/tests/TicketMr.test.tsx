@@ -143,7 +143,9 @@ test("Review feedback typed in the details goes to Build for a fix on the same M
   });
   fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
   const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
-  fireEvent.change(await panel.findByLabelText("Tell Build what to fix on this MR"), {
+  expect(panel.queryByLabelText("Tell Build what to fix on this MR")).toBeNull(); // one box, on demand
+  fireEvent.click(await panel.findByRole("button", { name: "Fix on MR" }));
+  fireEvent.change(panel.getByLabelText("Tell Build what to fix on this MR"), {
     target: { value: "Use Decimal for money" },
   });
   fireEvent.click(panel.getByRole("button", { name: "Send to Build" }));

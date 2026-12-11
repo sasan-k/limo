@@ -72,6 +72,7 @@ async function openRunContext() {
   fireEvent.click(screen.getByRole("button", { name: "Board" }));
   fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
   const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
+  fireEvent.click(await panel.findByRole("heading", { name: "Runs" }));
   fireEvent.click(await panel.findByText("Context"));
   return panel;
 }

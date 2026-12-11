@@ -12,6 +12,7 @@ from limo.board.models import (
     MrLogEntry,
     ScenarioText,
     TicketDetail,
+    TicketDocs,
     TicketIssue,
     TicketMr,
 )
@@ -20,6 +21,7 @@ from limo.common.constants import TICKET_STATUSES
 from limo.common.errors import Conflict, NotFound
 from limo.hosts.issue_repo import IssueRepo, IssueRow
 from limo.hosts.repo import MergeRequestRepo, MrRecord
+from limo.incidents.digest import review_rounds
 from limo.projects.models import Project
 from limo.projects.repo import ProjectRepo
 from limo.projects.ticket_repos import planned_repo
@@ -36,9 +38,10 @@ class BoardService:
         tickets: TicketBoard,
         runs: RunService,
         queues: tuple[QueueRepo, MergeRequestRepo, IssueRepo, MoveRepo, StartedRepo],
-        build_models: BuildModels | None = None,
+        extras: tuple[BuildModels | None, int] = (None, 0),
     ) -> None:
-        self._build_models = build_models
+        """`extras`: the build model picker, and the review round limit (0: none)."""
+        self._build_models, self._review_round_limit = extras
         self._projects = projects
         self._mrs = queues[1]
         self._issues = queues[2]
@@ -93,38 +96,45 @@ class BoardService:
         self._queue.remove(project.id, {ticket_id})
         return self.board(project_name)
 
-    def ticket(self, project_name: str, ticket_id: str) -> TicketDetail:
-        """One ticket's details; an archived requirement's too (read, for review)."""
+    def ticket(self, project_name: str, ticket_id: str, docs: bool = True) -> TicketDetail:
+        """One ticket's details; an archived requirement's too (read, for review). `docs` False leaves out
+        the spec, scenarios and plan (the details page loads them with `docs` when they are opened)."""
         project = self._project(project_name)
         tickets = self._board(project, "all")
-        ticket = next((t for t in tickets if t.id == ticket_id), None)
-        if ticket is None:
-            raise NotFound("ticket_not_found", f"ticket {ticket_id} not found")
+        ticket = _find(tickets, ticket_id)
         done = {t.id for t in tickets if t.status == "done"}
         workspace = Path(project.workspace)
-        blocks = rq_blocks(workspace, ticket.requirement)
-        plan = workspace / plan_rel(ticket.id)
-        meta = TicketMeta(
-            ticket.id,
-            ticket.title,
-            ticket.requirement,
-            tuple(ticket.scope),
-            tuple(ticket.scenarios),
-            tuple(ticket.depends_on),
-        )
-        issues = {t: row.number for t, row in self._issues.for_project(project.id).items()}
+        texts = self._docs(project, ticket) if docs else TicketDocs(scenarios=[], plan=None)
         return TicketDetail(
             ticket=ticket,
-            brief=ticket_brief(workspace, meta),
-            spec=ticket_spec(workspace, meta, issues),
-            scenarios=[ScenarioText(id=sc, text=blocks[sc]) for sc in ticket.scenarios if sc in blocks],
-            plan=plan.read_text() if plan.is_file() else None,
+            brief=ticket_brief(workspace, _meta(ticket)),
+            spec=texts.spec,
+            scenarios=texts.scenarios,
+            plan=texts.plan,
             runs=self._runs.runs_for_ticket(project.id, ticket.id),
             moves=self._moves.for_ticket(project.name, ticket.id),
             merge_log=[MrLogEntry(**vars(line)) for line in self._mrs.log_for_ticket(project.id, ticket.id)],
             started=ticket.id in self._started.list(project.id),
             waiting_on=[d for d in ticket.depends_on if d not in done and d != ticket.part_of],
             build_model=self._build_models.resolve(project, ticket.id) if self._build_models else None,
+            review_rounds=len(review_rounds(workspace, ticket.id)),
+            review_round_limit=self._review_round_limit,
+        )
+
+    def docs(self, project_name: str, ticket_id: str) -> TicketDocs:
+        """A ticket's spec, scenarios' Gherkin and plan."""
+        project = self._project(project_name)
+        return self._docs(project, _find(self._board(project, "all"), ticket_id))
+
+    def _docs(self, project: Project, ticket: BoardTicket) -> TicketDocs:
+        workspace = Path(project.workspace)
+        blocks = rq_blocks(workspace, ticket.requirement)
+        plan = workspace / plan_rel(ticket.id)
+        issues = {t: row.number for t, row in self._issues.for_project(project.id).items()}
+        return TicketDocs(
+            spec=ticket_spec(workspace, _meta(ticket), issues),
+            scenarios=[ScenarioText(id=sc, text=blocks[sc]) for sc in ticket.scenarios if sc in blocks],
+            plan=plan.read_text() if plan.is_file() else None,
         )
 
     def set_build_model(self, project_name: str, ticket_id: str, model: str | None) -> BuildModel:
@@ -157,6 +167,24 @@ class BoardService:
             )
             for row in rows
         ]
+
+
+def _find(tickets: list[BoardTicket], ticket_id: str) -> BoardTicket:
+    ticket = next((t for t in tickets if t.id == ticket_id), None)
+    if ticket is None:
+        raise NotFound("ticket_not_found", f"ticket {ticket_id} not found")
+    return ticket
+
+
+def _meta(ticket: BoardTicket) -> TicketMeta:
+    return TicketMeta(
+        ticket.id,
+        ticket.title,
+        ticket.requirement,
+        tuple(ticket.scope),
+        tuple(ticket.scenarios),
+        tuple(ticket.depends_on),
+    )
 
 
 def _rq_number(name: str) -> tuple[int, str]:

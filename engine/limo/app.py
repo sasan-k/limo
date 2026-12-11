@@ -391,7 +391,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             MoveRepo(settings.db_path),
             StartedRepo(settings.db_path),
         ),
-        build_models,
+        (build_models, settings.review_round_limit),
     )
     app.include_router(board_router(board_service))
     app.include_router(

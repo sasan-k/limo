@@ -1,0 +1,100 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test } from "@playwright/test";
+
+const MR = {
+  number: 245,
+  url: "https://gitlab.example/acme/shop/-/merge_requests/245",
+  state: "open",
+  kind: "MR",
+  approved: false,
+  auto_merge: "off",
+  auto_merge_error: "",
+};
+
+const run = (id: string, agent: string, at: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  project: "shop",
+  agent,
+  requirement: null,
+  ticket: "TKT-2",
+  status: "succeeded",
+  model: "claude-sonnet-5-5",
+  output: "done",
+  error: null,
+  created_at: at,
+  finished_at: at,
+  cost: "0.800000",
+  tokens: { input: 200000, output: 40000, cache_read: 900000, cache_write: 60000 },
+  tool_calls: 40,
+  attempt: 1,
+  ...extra,
+});
+
+const BACK = {
+  at: "2026-12-11T19:32:00+00:00",
+  from_status: "review",
+  to_status: "built",
+  by: "limo",
+  run_id: null,
+  reason: "New review comments on MR #245: use casefold, not lower",
+};
+
+/** A ticket in review that went back once: overview tiles, health, action bar and back and forth. */
+async function serveRich(page: import("@playwright/test").Page) {
+  await page.route("**/api/projects/shop/board/TKT-2?docs=false", async (route) => {
+    const d = await (await route.fetch()).json();
+    await route.fulfill({
+      json: {
+        ...d,
+        ticket: {
+          ...d.ticket,
+          status: "review",
+          mr: MR,
+          issue: { number: 372, url: "https://x/372" },
+          build_tries: 2,
+        },
+        waiting_on: [],
+        review_rounds: 1,
+        review_round_limit: 5,
+        runs: [
+          run("r5", "verify", "2026-12-11T19:45:00+00:00"),
+          run("r4", "build", "2026-12-11T19:35:00+00:00", { attempt: 2 }),
+          run("r3", "verify", "2026-12-11T19:20:00+00:00", { status: "failed", error: "pytest: 2 failed" }),
+          run("r2", "build", "2026-12-11T19:05:00+00:00"),
+          run("r1", "plan", "2026-12-11T18:50:00+00:00"),
+        ],
+        moves: [BACK],
+        merge_log: [
+          {
+            number: 245,
+            at: "2026-12-11T19:29:00+00:00",
+            last_at: "2026-12-11T19:53:00+00:00",
+            tries: 7,
+            text: "Auto-merge is off for this repo: a person merges it",
+          },
+        ],
+      },
+    });
+  });
+}
+
+test("a ticket in review shows its overview, actions and back and forth with AA contrast", async ({
+  page,
+}) => {
+  await serveRich(page);
+  for (const mode of ["light", "dark"]) {
+    await page.goto("/");
+    await page.evaluate((m) => localStorage.setItem("limo-theme", m), mode);
+    await page.reload();
+    await page.getByRole("navigation", { name: "pages" }).getByRole("button", { name: "Board" }).click();
+    await page.getByTestId("ticket-TKT-2").click();
+    const panel = page.getByRole("dialog", { name: "ticket TKT-2" });
+    await expect(panel.getByTestId("ticket-health")).toContainText("Waiting on reviewers");
+    await expect(
+      panel.getByRole("region", { name: "back and forth" }).getByText("1 time sent back"),
+    ).toBeVisible();
+    await panel.getByRole("button", { name: "Ask resolver" }).click();
+    if (process.env.SHOT_DIR) await panel.screenshot({ path: `${process.env.SHOT_DIR}/ticket-${mode}.png` });
+    expect((await new AxeBuilder({ page }).withRules(["color-contrast"]).analyze()).violations).toEqual([]);
+  }
+});

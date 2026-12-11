@@ -76,5 +76,8 @@ test("ticket details sum cost, tokens and tool calls of its runs per agent, with
   expect(within(panel.getByTestId("tools-total")).getByText("30")).toBeInTheDocument();
   const kinds = within(panel.getByRole("list", { name: "tokens by kind" }));
   expect(kinds.getByText("cache read").nextSibling).toHaveTextContent("40k");
-  expect(panel.getByText("30 tool calls")).toHaveAttribute("data-field", "tool-calls");
+  expect(within(panel.getByTestId("tile-cost")).getByText("$2.15")).toBeInTheDocument();
+  expect(within(panel.getByTestId("tile-tokens")).getByText("50k")).toBeInTheDocument();
+  fireEvent.click(panel.getByRole("heading", { name: "Runs" }));
+  expect(await panel.findByText("30 tool calls")).toHaveAttribute("data-field", "tool-calls");
 });

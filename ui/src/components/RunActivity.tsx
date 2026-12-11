@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Activity, Hourglass, RefreshCw } from "lucide-react";
-import { useState } from "react";
+import { Hourglass, RefreshCw } from "lucide-react";
 
 import { getJson } from "@/api/client";
 import type { Run, RunActivityView } from "@/api/types";
@@ -209,35 +208,20 @@ function Panel({ runId, live }: { runId: string; live: boolean }) {
   );
 }
 
+/** The run the activity panel shows: the one under way, else the latest. */
+export function activityRun(runs: Run[]): { run: Run | undefined; live: boolean } {
+  const active = runs.find((r) => r.status === "running" || r.status === "queued");
+  return { run: active ?? runs[0], live: active !== undefined };
+}
+
 /** What is it doing?: for a ticket with a run under way, a live view of that run (refreshed every 5 s): a
  * build's plan steps and how far it got, the command running now, and its story in plain words (its
  * narration, messages and failed commands); the raw session events, processes and tool calls fold under
  * Technical details. With no run under way, What happened? shows the latest run's story (kept in memory). */
-export function RunActivity({ runs }: { runs: Run[] }) {
-  const [open, setOpen] = useState(false);
-  const active = runs.find((r) => r.status === "running" || r.status === "queued");
-  const run = active ?? runs[0];
-  if (run === undefined) return null;
+export function RunActivityPanel({ run, live }: { run: Run; live: boolean }) {
   return (
-    <div className="flex flex-col gap-2">
-      <Button
-        size="sm"
-        variant="outline"
-        className="w-fit"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-      >
-        <Activity aria-hidden />
-        {active ? "What is it doing?" : "What happened?"}
-      </Button>
-      {open && (
-        <section
-          aria-label={`activity of the ${run.agent} run`}
-          className="rounded-md border border-border p-3"
-        >
-          <Panel runId={run.id} live={active !== undefined} />
-        </section>
-      )}
-    </div>
+    <section aria-label={`activity of the ${run.agent} run`} className="rounded-xl border border-border p-3">
+      <Panel runId={run.id} live={live} />
+    </section>
   );
 }

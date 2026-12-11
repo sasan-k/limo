@@ -62,7 +62,7 @@ const ACTIVITY = {
 };
 
 test("What is it doing? shows a running run's live activity in ticket details", async ({ page }) => {
-  await page.route("**/api/projects/shop/board/TKT-2", async (route) => {
+  await page.route("**/api/projects/shop/board/TKT-2?docs=false", async (route) => {
     const detail = await (await route.fetch()).json();
     await route.fulfill({ json: { ...detail, runs: [RUN, ...detail.runs] } });
   });

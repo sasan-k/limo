@@ -1,4 +1,4 @@
-import type { Board, TicketDetail } from "@/api/types";
+import type { Board, TicketDetail, TicketDocs } from "@/api/types";
 
 const STATUSES = ["todo", "planned", "built", "verified", "review", "done", "blocked", "abandoned"];
 
@@ -47,6 +47,8 @@ export function detail(): TicketDetail {
     merge_log: [],
     started: false,
     waiting_on: [],
+    review_rounds: 0,
+    review_round_limit: 5,
     runs: [
       {
         id: "run-1",
@@ -65,4 +67,9 @@ export function detail(): TicketDetail {
       },
     ],
   };
+}
+
+export function docs(): TicketDocs {
+  const { spec, scenarios, plan } = detail();
+  return { spec, scenarios, plan };
 }

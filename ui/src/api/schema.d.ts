@@ -389,6 +389,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{name}/board/{ticket}/docs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Ticket Docs */
+        get: operations["get_ticket_docs_api_projects__name__board__ticket__docs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{name}/tickets/{ticket}/build-model": {
         parameters: {
             query?: never;
@@ -3049,6 +3066,31 @@ export interface components {
              */
             waiting_on: string[];
             build_model?: components["schemas"]["BuildModel"] | null;
+            /**
+             * Review Rounds
+             * @default 0
+             */
+            review_rounds: number;
+            /**
+             * Review Round Limit
+             * @default 0
+             */
+            review_round_limit: number;
+        };
+        /**
+         * TicketDocs
+         * @description A ticket's long texts, loaded when its details open them: spec, scenarios' Gherkin and plan.
+         */
+        TicketDocs: {
+            /**
+             * Spec
+             * @default
+             */
+            spec: string;
+            /** Scenarios */
+            scenarios: components["schemas"]["ScenarioText"][];
+            /** Plan */
+            plan: string | null;
         };
         /**
          * TicketFeedback
@@ -4189,7 +4231,9 @@ export interface operations {
     };
     get_ticket_api_projects__name__board__ticket__get: {
         parameters: {
-            query?: never;
+            query?: {
+                docs?: boolean;
+            };
             header?: never;
             path: {
                 name: string;
@@ -4206,6 +4250,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TicketDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ticket_docs_api_projects__name__board__ticket__docs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                ticket: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketDocs"];
                 };
             };
             /** @description Validation Error */

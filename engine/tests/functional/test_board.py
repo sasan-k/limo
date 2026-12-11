@@ -170,3 +170,21 @@ def test_ft_13_16_queue_refuses_started_or_unknown_tickets(
     assert client.put("/api/projects/shop/board/queue/x").status_code == 422
     assert client.put("/api/projects/nope/board/queue/TKT-1").status_code == 404
     assert client.get("/api/projects/shop/board").json()["queued"] == []
+
+
+def test_ft_13_17_light_detail_docs_and_review_rounds(
+    client: TestClient, settings: Settings, tmp_path: Path
+) -> None:
+    """FT-13.17 `docs=false` leaves out spec, scenarios and plan; /docs returns them; the detail counts the
+    MR review rounds (reviewer comment files) and gives the round limit."""
+    add_cart_project(client, tmp_path)
+    for k in (1, 2):
+        write_workspace_file(settings, "shop", f"work/reports/TKT-1-review-{k}.md", "please fix")
+    light = client.get("/api/projects/shop/board/TKT-1", params={"docs": "false"}).json()
+    assert light["spec"] == "" and light["scenarios"] == [] and light["plan"] is None
+    assert light["review_rounds"] == 2
+    assert light["review_round_limit"] == settings.review_round_limit
+    docs = client.get("/api/projects/shop/board/TKT-1/docs").json()
+    assert [s["id"] for s in docs["scenarios"]] == ["SC-1"]
+    assert docs["spec"] != ""
+    assert client.get("/api/projects/shop/board/TKT-99/docs").status_code == 404

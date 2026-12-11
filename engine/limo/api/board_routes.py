@@ -10,6 +10,7 @@ from limo.board.models import (
     TEXT_MAX_LENGTH,
     Board,
     TicketDetail,
+    TicketDocs,
 )
 from limo.board.service import BoardService
 
@@ -36,8 +37,12 @@ def board_router(service: BoardService) -> APIRouter:
         return service.dequeue(name, ticket)
 
     @router.get("/api/projects/{name}/board/{ticket}", response_model=TicketDetail)
-    def get_ticket(name: str, ticket: Annotated[str, Path(pattern=TKT)]) -> TicketDetail:
-        return service.ticket(name, ticket)
+    def get_ticket(name: str, ticket: Annotated[str, Path(pattern=TKT)], docs: bool = True) -> TicketDetail:
+        return service.ticket(name, ticket, docs)
+
+    @router.get("/api/projects/{name}/board/{ticket}/docs", response_model=TicketDocs)
+    def get_ticket_docs(name: str, ticket: Annotated[str, Path(pattern=TKT)]) -> TicketDocs:
+        return service.docs(name, ticket)
 
     @router.put("/api/projects/{name}/tickets/{ticket}/build-model", response_model=BuildModel)
     def set_build_model(name: str, ticket: Annotated[str, Path(pattern=TKT)], body: ModelIn) -> BuildModel:

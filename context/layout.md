@@ -42,7 +42,7 @@ mise.toml  .env.example                # tools, tasks, config template
 - `engine/limo/agents/registry.py` — agent → prompt + reference paths (model, tool allowlist: planned)
 - `ui/src/main.tsx` — query client + app; `ui/src/App.tsx` shell (`components/Sidebar.tsx` + top bar) switches pages (Agents · Plan · Architecture · Board · Inbox · Prompts · Cost) by nav state, no router; chosen project: `api/projects.tsx` (`ProjectProvider`, `useChosenProject`; only UI state in context) + `components/ProjectGate.tsx`; shared: `PageHeader`, `Notice` (ErrorNote/EmptyState/Loading), `StatusBadge`, `RunMeta`, `Select`; maps: `lib/status.ts`, `lib/icons.ts` (ui.md)
 - approvals UI: top bar group "Runner controls" (`RunnerSwitch`, `ApprovalModeSwitch`); `ApprovalPanel` (`RunLinks` + `ApprovalActions`) in Inbox items and `TicketApproval` (ticket details, status awaiting_approval)
-- ticket summary: `engine/limo/summary` (bundle → one Haiku call, CLI or API backend, `ticket_summaries`), `api/summary_routes.py`; UI `TicketSummary` in ticket details
+- ticket summary: `engine/limo/summary` (bundle → one Haiku call, CLI or API backend, `ticket_summaries`), `api/summary_routes.py`; UI `TicketSummary` (Summarize button + card in `TicketActionBar`)
 - context audit UI: `ContextAuditSwitch` (Agents page header, `/api/context-audit`); `RunContext` (each run in ticket details: a Context disclosure that loads `/api/runs/{id}/context` when opened)
 - Board filter: `lib/boardFilter.ts` (`useBoardFilter(project)`, localStorage `limo-board-filter` = {project, requirement, text}; a different project resets it), `api/board.ts` (`boardPath`, `useBoard`), `components/BoardFilterBar.tsx` above the Board columns
 
