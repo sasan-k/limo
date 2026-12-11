@@ -27,7 +27,7 @@ from limo.requirements.paths import plan_rel
 from limo.requirements.service import RequirementService
 from limo.runner.models import PollResult, StepResult
 from limo.runner.repo import QueueRepo, StartedRepo
-from limo.runner.shipping import PollFailed, ShippingService
+from limo.runner.shipping import PollFailed, ShippingService, latest_review
 from limo.runner.tickets import TicketBoard, TicketRef, TicketState
 from limo.vcs.git import GitError
 from limo.vcs.views import PlanViews
@@ -415,6 +415,9 @@ class RunnerService:
             failed, result = e, e.result
         for ticket in result.commented:  # a reviewer spoke: the fix pass runs instead of the escalation
             self._incidents.close_for_ticket(project.id, ticket, "new MR comments sent to Build")
+        for ticket in result.capped:  # too many review rounds: a person decides
+            review = latest_review(Path(project.workspace), ticket)
+            self._incidents.escalate_reviews(project, ticket, review[0] - 1 if review else 0)
         self._reviews.poll(project)
         states, _ = self._board.read(Path(project.workspace), project.name)
         done = {s.id for s in states if s.status == "done"}

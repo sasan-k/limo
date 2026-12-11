@@ -70,6 +70,7 @@ _ASKS = {
     "crash": "{t}'s last run crashed. Retry it, or abandon {t}?",
     "timeout": "{t}'s last run timed out. Retry it, or abandon {t}?",
     "question": "{t} waits on an open question. What is the answer?",
+    "review-rounds": "{t} had many review rounds. Retry build, replan, or abandon?",
 }
 
 

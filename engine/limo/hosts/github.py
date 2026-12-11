@@ -37,6 +37,16 @@ def _login(item: dict[str, Any]) -> str:
     return str((item.get("user") or {}).get("login") or "")  # a deleted account has no user
 
 
+def _on_line(comment: dict[str, Any]) -> str:
+    """A comment on a line of the diff, with where it points: `path:line` before its text."""
+    body = str(comment.get("body") or "")
+    if not body.strip() or body.startswith(OWN_MARKS):
+        return body
+    line = comment.get("line") or comment.get("original_line")
+    where = f"{comment.get('path')}:{line}" if line else str(comment.get("path") or "")
+    return f"`{where}` {body}" if where else body
+
+
 class GitHubHost(HttpHost):
     label = "github"
     user_field = "login"
@@ -130,8 +140,10 @@ class GitHubHost(HttpHost):
         repo = self._repo(project)
         reviews = self._request("GET", f"/repos/{repo}/pulls/{number}/reviews")
         comments = self._request("GET", f"/repos/{repo}/issues/{number}/comments")
+        inline = self._request("GET", f"/repos/{repo}/pulls/{number}/comments?per_page=100")
         found = [(r["submitted_at"] or "", f"r{r['id']}", r["body"] or "", _login(r)) for r in reviews]
         found += [(c["created_at"], str(c["id"]), c["body"] or "", _login(c)) for c in comments]
+        found += [(c["created_at"], f"c{c['id']}", _on_line(c), _login(c)) for c in inline]
         return [
             ReviewComment(cid, body, author)
             for _, cid, body, author in sorted(found)

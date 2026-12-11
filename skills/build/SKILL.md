@@ -88,10 +88,11 @@ findings (`- Merge conflicts with origin/<base> in: …`, `- The pipeline failed
 fix to the same MR and asks them to review again. Every round costs a full review: answer everything in this one.
 0. Merge conflicts: resolve them first (see **Merge conflicts**). A failed pipeline: reproduce it locally
    (lint, build, the failing tests) and fix the cause.
-1. **Ledger.** Read the plan's Design, the latest build report's Files changed, every earlier
-   `work/reports/TKT-n-review-*.md` (older asks) and `TKT-n-build-review-*.md` (your older answers). Write a
-   numbered list of asks, one line each in your words (what the reviewer wants, and where): every ask in the note,
-   plus every older ask answered ❓ or whose fix this round could undo. A comment with several asks is several items.
+1. **Ledger.** Already in your task: the plan's Design, the latest build report's Files changed and
+   Deviations, and the review ledger (every round's comments and your answers). Read only the files the items
+   point to. Write a numbered list of asks, one line each in your words (what the reviewer wants, and where):
+   every ask in the note, plus every older ask answered ❓ or whose fix this round could undo. A comment with
+   several asks is several items; `path:line` before a comment is where it points.
 2. **Fix each item where it points and everywhere the same pattern occurs**: search the whole diff
    (`git diff origin/<base>...HEAD`) and the files you changed. A reviewer flags one example of a pattern.
 3. **Unclear item:** take the reading that fits the plan and `context/code-rules.md`, do it, and state that

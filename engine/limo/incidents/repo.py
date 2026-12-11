@@ -24,6 +24,9 @@ _BY_PROJECT = _SELECT + " WHERE project_id = ? ORDER BY rowid"
 _BY_ID = _SELECT + " WHERE id = ?"
 
 
+REVIEW_ROUNDS = "review-rounds"  # an MR had as many review rounds as allowed: a person decides
+
+
 class IncidentRepo:
     def __init__(self, db_path: Path) -> None:
         self._db_path = db_path
@@ -167,6 +170,11 @@ class IncidentRepo:
         finally:
             conn.close()
         return int(row[0])
+
+    def review_rounds(self, project_id: str, ticket: str) -> tuple[int, bool]:
+        """(review-round escalations of the ticket so far, whether one is still open)."""
+        rows = [r for r in self.list(project_id) if r.ticket == ticket and r.trigger == REVIEW_ROUNDS]
+        return len(rows), any(r.status in ("open", "needs_human") for r in rows)
 
     def exists_for_run(self, project_id: str, ticket: str, trigger: str, run_id: str | None) -> bool:
         if run_id is None:

@@ -26,6 +26,7 @@ from limo.agents.plan_context import BATCH, batch_preloads, batch_task, plan_pre
 from limo.agents.ports import StageGate
 from limo.agents.preload import Preload, preload_task
 from limo.agents.repo import RunRepo
+from limo.agents.review_context import review_preloads
 from limo.agents.settings_repo import AgentSettingsRepo
 from limo.agents.spec_context import spec_preloads, spec_scope, spec_task
 from limo.agents.tools import AccessScope, ToolBox, ToolContext, ToolOutcome
@@ -366,8 +367,10 @@ class RunService:
         )
         setup = _Setup(workspace, _task(run))
         if run.agent == "build" and run.ticket is not None:
-            if (run.args or "").startswith("review="):
-                return setup  # a review fix pass: one session over the worktree, led by the MR comments
+            if (run.args or "").startswith("review="):  # one session over the worktree, led by the comments
+                preloads = review_preloads(setup.workspace, run.ticket)
+                self._record_preloads(run, preloads)
+                return replace(setup, task=preload_task(setup.task, preloads))
             return self._build_setup(run.ticket, setup)
         if run.agent == "plan":
             return self._plan_setup(run, project, setup)

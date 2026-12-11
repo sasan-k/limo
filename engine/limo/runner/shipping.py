@@ -4,6 +4,7 @@ import logging
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 
 from limo.common.errors import Conflict, ExternalError
 from limo.hosts.issue_repo import IssueRepo
@@ -78,6 +79,63 @@ def _edited(comments: list[ReviewComment], seen: str, new: list[ReviewComment]) 
     return [c for c in comments if c.id not in fresh and before.get(c.id, now[c.id]) != now[c.id]]
 
 
+NO_ACTION = re.compile(
+    r"(still working|working on (it|this|an earlier)|in progress|i'?m on it"
+    r"|(will|'ll) (review|take a look|look)|^(re)?viewing\b|queued|review (started|requested)"
+    r"|started (a |the )?review|^(lgtm|looks good( to me)?|approved?"
+    r"|no (further )?(issues|comments|changes)( found| needed| requested)?)\W*$)",
+    re.I,
+)
+
+
+def _record(result: PollResult, ticket: str, outcome: str) -> None:
+    """Put one MR check's outcome in the poll result."""
+    if outcome == "capped":
+        result.capped.append(ticket)
+    elif outcome == "held":
+        return
+    elif outcome == "merged":
+        result.merged.append(ticket)
+    elif outcome:
+        result.changes_requested.append(ticket)
+    if outcome == "commented":
+        result.commented.append(ticket)
+
+
+def no_action(body: str) -> bool:
+    """A reviewer's status or approval reply with nothing to fix ("still working on an earlier request",
+    "LGTM"): short, one paragraph, no code. It must not start a fix pass that changes nothing."""
+    text = body.strip()
+    return len(text) <= 200 and "\n\n" not in text and "`" not in text and NO_ACTION.search(text) is not None
+
+
+ANSWERS_SHOWN = 6000  # characters of a fix pass's answers quoted in the re-review ask
+
+
+def _ask_again(asked: list[str], answers: str) -> str:
+    """The re-review ask after a fix pass: its answer to each comment, and to check those items only. A
+    fresh full review each round found new things every time: rounds without end."""
+    names = " ".join(f"@{u}" for u in asked)
+    head = f"{names} please review again." if names else "Please review again."
+    shown = answers if len(answers) <= ANSWERS_SHOWN else answers[:ANSWERS_SHOWN].rstrip() + "\n…"
+    return (
+        f"{head} The agent answered each comment below (✅ done, with proof · ❓ a question for you)."
+        " Check these items. Request changes only for an item that is not done, or for a new issue that"
+        " blocks merging (a security or correctness problem, a scenario not met); approve otherwise.\n\n"
+        f"{shown.strip()}"
+    )
+
+
+def fix_answers(workspace: Path, ticket: str) -> tuple[int, str] | None:
+    """The newest fix pass's answers: (review k, `TKT-n-build-review-<k>.md` of the newest review k)."""
+    review = latest_review(workspace, ticket)
+    if review is None:
+        return None
+    path = reports_dir(workspace) / f"{ticket}-build-review-{review[0]}.md"
+    text = path.read_text().strip() if path.is_file() else ""
+    return (review[0], text) if text else None
+
+
 def _ask(asked: list[str], ticket: str) -> str:
     """The review request: only what the reviewer must check before approving."""
     names = " ".join(f"@{u}" for u in asked)
@@ -102,6 +160,12 @@ class PollFailed(ExternalError):
         self.result = result
 
 
+class ReviewRounds(Protocol):
+    def review_rounds(self, project_id: str, ticket: str) -> tuple[int, bool]:
+        """(review-round escalations of the ticket so far, whether one is still open)."""
+        ...
+
+
 @dataclass(frozen=True)
 class ShipStores:
     mrs: MergeRequestRepo
@@ -109,6 +173,8 @@ class ShipStores:
     issues: IssueRepo
     labels: LabelRepo | None = None
     auto_merge: AutoMergeRepo | None = None  # repos whose MRs open with auto-merge on
+    rounds: ReviewRounds | None = None  # escalations of too many review rounds
+    round_limit: int = 0  # review rounds before a person decides (0: no limit)
 
 
 class ShippingService:
@@ -121,6 +187,8 @@ class ShippingService:
         worktrees: TicketWorkspaces,
     ) -> None:
         self._git = git
+        self._rounds = stores.rounds
+        self._round_limit = stores.round_limit
         self._worktrees = worktrees
         self._host = host
         self._mrs = stores.mrs
@@ -367,28 +435,38 @@ class ShippingService:
             self._mrs.set_ask_pending(mr.id, "")
 
     def _ask(self, project: Project, mr: MrRecord) -> None:
-        """Ask the repo's reviewers (Settings) to review and approve, with only the checks to make (the fix
-        pass's answers are not quoted: short asks); after a fix pass with no reviewers set, the commenters.
+        """Ask the repo's reviewers (Settings) to review and approve, with only the checks to make; after a
+        fix pass, its answers with a request to check those items, and with no reviewers set the commenters.
         Never when the MR is approved, or when its head is the one they were last asked about: a reviewer
         bot's "still working" reply or edited verdict starts a fix pass that changes nothing, and asking
         again made it reply again, round after round. A host error only logs."""
         workspace = Path(project.workspace)
         repo = self._worktrees.repo(project, mr.ticket)
         users = self._reviewers.get(project.id, repo.name)
+        answers = None
         if mr.ask_pending == "fix":
             review = latest_review(workspace, mr.ticket)
             authors = REVIEW_AUTHOR.findall(review[1]) if review else []
             users = users or list(dict.fromkeys(authors))
+            found = fix_answers(workspace, mr.ticket)
+            answers = found if found is not None and found[0] > mr.answered else None
         host_project, _ = self._host_project(project, mr.ticket)
         try:
             status = self._host.merge_request_status(host_project, mr.number)
-            if status.approved or (status.head_sha and status.head_sha == mr.asked_sha):
-                return  # approved, or nothing new since the last ask
+            if status.approved:
+                return
+            if status.head_sha and status.head_sha == mr.asked_sha:  # nothing new to review since last asked
+                if answers is not None:  # a fix pass that only asked questions: they still reach the reviewer
+                    note = f"{LIMO_MARK}\nThe agent's answers (no code change):\n\n{answers[1]}"
+                    self._host.comment_merge_request(host_project, mr.number, note)
+                    self._mrs.set_answered(mr.id, answers[0])
+                return
             asked = self._host.request_review(host_project, mr.number, users) if users else []
-            self._host.comment_merge_request(
-                host_project, mr.number, f"{LIMO_MARK}\n{_ask(asked, mr.ticket)}"
-            )
+            text = _ask_again(asked, answers[1]) if answers else _ask(asked, mr.ticket)
+            self._host.comment_merge_request(host_project, mr.number, f"{LIMO_MARK}\n{text}")
             self._mrs.set_asked(mr.id, status.head_sha)
+            if answers is not None:
+                self._mrs.set_answered(mr.id, answers[0])
         except HostError as e:
             log.warning("MR %s of %s: review not requested: %s", mr.number, mr.ticket, e)
 
@@ -464,13 +542,7 @@ class ShippingService:
                 continue
             if status.state == "open":
                 self._note_open(project, host_project, mr, status)
-            outcome = self._check(project, mr, status, statuses.get(mr.ticket))
-            if outcome == "merged":
-                result.merged.append(mr.ticket)
-            elif outcome:
-                result.changes_requested.append(mr.ticket)
-            if outcome == "commented":
-                result.commented.append(mr.ticket)
+            _record(result, mr.ticket, self._check(project, mr, status, statuses.get(mr.ticket)))
         if failed:
             raise PollFailed(result) from failed[0]
         return result
@@ -523,21 +595,12 @@ class ShippingService:
             self._mrs.log(mr.id, "Merged")
             self._board.set_status(ref, "done", f"MR !{mr.number} merged")
             return "merged"
-        fresh = new_since(status.change_requests, mr.last_review_id)
-        new = _edited(status.change_requests, mr.seen, fresh) + fresh  # a placeholder replaced by findings
-        if new:
-            pending = latest_review(workspace, mr.ticket) if mr.needs_push else None
-            _write_review(workspace, mr.ticket, new, pending[1] if pending else "")
-            authors = ", ".join(sorted({f"@{c.author}" for c in new if c.author})) or "a reviewer"
-            self._board.set_status(
-                ref, "planned", f"New comments on MR !{mr.number} from {authors}: Build fixes them"
-            )
-            self._mrs.set_review(mr.id, fresh[-1].id if fresh else mr.last_review_id, True)
+        taken = self._take_comments(project, mr, status)
         seen = _bodies(status.change_requests)
         if seen != mr.seen:  # after the fix pass got them: an edit is never lost
             self._mrs.set_seen(mr.id, seen)
-        if new:
-            return "commented"
+        if taken:
+            return taken
         if ticket_status != "review":
             return ""  # back in Build or Verify: conflicts and CI are checked once its fix is pushed
         problems, reason = self._problems(project, mr, status)
@@ -553,6 +616,49 @@ class ShippingService:
         if status.head_sha != mr.checked_sha:
             self._mrs.set_checked(mr.id, status.head_sha)
         return ""
+
+    def _take_comments(self, project: Project, mr: MrRecord, status: MrStatus) -> str:
+        """New (or edited) MR comments → a review report and a fix pass: 'commented'; past the review
+        round limit 'capped' (no fix pass: a person decides); '' when there are none or only status
+        replies ("still working", "LGTM": logged, nothing to fix)."""
+        workspace = Path(project.workspace)
+        fresh = new_since(status.change_requests, mr.last_review_id)
+        found = _edited(status.change_requests, mr.seen, fresh) + fresh  # a placeholder replaced by findings
+        new = [c for c in found if not no_action(c.body)]
+        last = fresh[-1].id if fresh else mr.last_review_id
+        if found and not new:
+            who = ", ".join(sorted({f"@{c.author}" for c in found if c.author})) or "a reviewer"
+            self._mrs.log(mr.id, f"Ignored a status reply from {who}: no fix pass")
+            self._mrs.set_review(mr.id, last, mr.needs_push)
+        if not new:
+            return ""
+        pending = latest_review(workspace, mr.ticket) if mr.needs_push else None
+        _write_review(workspace, mr.ticket, new, pending[1] if pending else "")
+        self._mrs.set_review(mr.id, last, True)
+        hold = self._hold(project, mr)
+        if hold:
+            return hold
+        authors = ", ".join(sorted({f"@{c.author}" for c in new if c.author})) or "a reviewer"
+        ref = TicketRef(workspace, project.name, mr.ticket)
+        self._board.set_status(
+            ref, "planned", f"New comments on MR !{mr.number} from {authors}: Build fixes them"
+        )
+        return "commented"
+
+    def _hold(self, project: Project, mr: MrRecord) -> str:
+        """No fix pass on its own once the MR had as many review rounds as allowed since a person last
+        decided: 'capped' (the runner opens the Inbox escalation), 'held' (it is open already: the new
+        comments wait in the review report for the fix pass a person sends), else ''."""
+        if not self._round_limit or self._rounds is None:
+            return ""
+        decided, waiting = self._rounds.review_rounds(project.id, mr.ticket)
+        if waiting:
+            return "held"
+        review = latest_review(Path(project.workspace), mr.ticket)
+        if review is None or review[0] <= self._round_limit * (decided + 1):
+            return ""
+        self._mrs.log(mr.id, f"{review[0] - 1} review rounds: a person decides in the Inbox")
+        return "capped"
 
     def _problems(self, project: Project, mr: MrRecord, status: MrStatus) -> tuple[list[str], str]:
         """What keeps the MR from merging that a fix pass can repair: files that conflict with the latest

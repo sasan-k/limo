@@ -17,7 +17,7 @@ from limo.incidents.detect import SEND_BACK, trigger_for, write_bundle
 from limo.incidents.digest import forced_escalation, latest_report, review_rounds
 from limo.incidents.models import Incident, IncidentRow, IncidentStatus
 from limo.incidents.notes import stage_note
-from limo.incidents.repo import Escalation, IncidentRepo
+from limo.incidents.repo import REVIEW_ROUNDS, Escalation, IncidentRepo
 from limo.projects.models import Project
 from limo.projects.repo import ProjectRepo
 from limo.requirements.paths import plan_rel, reports_dir
@@ -408,6 +408,22 @@ class IncidentService:
         row = _new_row(ticket, k, "limits", "needs_human", run_id)
         self._record(project, row)
         ask = f"{ticket} was rejected at its attempt limit. Retry the stage with a fix, replan, or abandon?"
+        return self._escalate(project, row, summary, ask)
+
+    def escalate_reviews(self, project: Project, ticket: str, rounds: int) -> StepResult:
+        """Too many MR review rounds: a `review-rounds` incident, escalated (no resolver run). The newest
+        comments wait in the review report; Retry build sends them to a fix pass."""
+        k = self._repo.count_for(project.id, ticket) + 1
+        latest = self._runs.latest_for_ticket(project.id, ticket)
+        summary = f"{ticket}'s MR had {rounds} review rounds and the reviewers still asked for changes."
+        lines = [f"# Incident {ticket} #{k}", "- trigger: review-rounds", f"- rounds: {rounds}"]
+        write_bundle(Path(project.workspace), ticket, k, lines)
+        row = _new_row(ticket, k, REVIEW_ROUNDS, "needs_human", latest.id if latest else None)
+        self._record(project, row)
+        ask = (
+            f"{ticket} had {rounds} review rounds. Retry build to answer the newest comments, replan, or"
+            " abandon? (Or settle the open points on the MR first.)"
+        )
         return self._escalate(project, row, summary, ask)
 
     def _start_resolver(self, project: Project, row: IncidentRow) -> StepResult:

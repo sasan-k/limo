@@ -27,6 +27,7 @@ _WHY = {
     "no-transition": "the {agent} run finished but did not move the ticket on (it stayed {status})",
     "human-reply": "you replied to an escalation in the Inbox",
     "send-back": "Verify sent the ticket back to Plan",
+    "review-rounds": "its MR had as many review rounds as allowed",
 }
 _CHOICE = {"plan": "Re-plan", "build": "Retry build", "verify": "Retry verify", "close": "Accept as is"}
 _FRONT = re.compile(r"^(diagnosis|confidence):\s*(.+)$", re.MULTILINE)

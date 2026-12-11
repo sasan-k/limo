@@ -2338,6 +2338,11 @@ export interface components {
              * @default []
              */
             waiting: string[];
+            /**
+             * Capped
+             * @default []
+             */
+            capped: string[];
         };
         /** Price */
         Price: {

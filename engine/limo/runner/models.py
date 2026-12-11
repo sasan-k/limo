@@ -33,6 +33,7 @@ class PollResult(BaseModel):
     changes_requested: list[str]
     commented: list[str] = []  # of those, the ones with new MR comments (a human spoke: escalations close)
     waiting: list[str] = []  # not read now: a run of the ticket is under way
+    capped: list[str] = []  # new comments after as many review rounds as allowed: a person decides
 
 
 class RunnerSwitch(BaseModel):

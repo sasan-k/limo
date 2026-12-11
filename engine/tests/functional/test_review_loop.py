@@ -92,8 +92,9 @@ def test_review_comments_go_to_a_build_fix_pass_and_the_reviewers_are_asked_agai
     assert host.mrs[1].reviewers == ["proxima"]  # the reviewer set in Settings, not the other commenter
     reply = host.mrs[1].notes[-1].body
     assert reply.startswith(LIMO_MARK)
-    assert "total() is cart_total()" not in reply  # the fix pass's answers stay in its report: short asks
-    assert "\n@proxima please review and approve." in reply
+    assert "- rename: done, total() is cart_total()" in reply  # each item's answer, on the MR
+    assert "\n@proxima please review again." in reply
+    assert "Check these items. Request changes only for an item that is not done" in reply
     assert "@ann" not in reply
     assert "limo" not in reply.lower()
     assert client.post(POLL).json()["changes_requested"] == []  # Limo's own reply is not a review
@@ -383,7 +384,7 @@ def test_a_merge_left_open_with_nothing_to_change_is_concluded_before_the_push(
 
 
 @NO_VERIFY
-def test_a_fix_pass_that_changes_nothing_does_not_ask_again(
+def test_a_reviewer_bots_status_reply_starts_no_fix_pass(
     client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
 ) -> None:
     """A reviewer bot answers every ask with "still working": that reply starts a fix pass with nothing to
@@ -397,12 +398,12 @@ def test_a_fix_pass_that_changes_nothing_does_not_ask_again(
     client.post(STEP)
     asks = sum(1 for n in host.mrs[1].notes if n.body.startswith(LIMO_MARK))
     host.request_changes(1, "I'm still working on an earlier request on this one", author="proxima")
-    assert client.post(POLL).json()["changes_requested"] == ["TKT-1"]
-    llm.script = _built()  # nothing to fix
-    wait_run(client, client.post(STEP).json()["run"]["id"])
-    assert client.post(STEP).json()["reason"] == "shipped"
+    assert client.post(POLL).json()["changes_requested"] == []  # a status reply: no fix pass at all
+    assert get_status(settings, "shop", "TKT-1") == "review"
     client.post(POLL)
     assert sum(1 for n in host.mrs[1].notes if n.body.startswith(LIMO_MARK)) == asks
+    log = client.get("/api/projects/shop/board/TKT-1").json()["merge_log"]
+    assert any("Ignored a status reply from @proxima" in line["text"] for line in log)
 
 
 @NO_VERIFY
@@ -419,7 +420,7 @@ def test_an_approved_mr_is_not_asked_again(
     assert client.post(STEP).json()["reason"] == "shipped"
     client.post(POLL)
     assert host.mrs[1].reviewers == []
-    assert not any("please review and approve" in n.body for n in host.mrs[1].notes[1:])
+    assert not any("please review" in n.body for n in host.mrs[1].notes[1:])
 
 
 @NO_VERIFY
@@ -466,3 +467,47 @@ def test_a_run_after_the_merge_that_changed_nothing_opens_no_follow_up(
     assert client.post(STEP).json()["reason"] == "shipped"
     assert get_status(settings, "shop", "TKT-1") == "done"
     assert list(host.mrs) == [1]
+
+
+@NO_VERIFY
+def test_a_fix_pass_that_only_asks_questions_still_answers_on_the_mr(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    """No code change, so no new commit to ask about: its answers still reach the reviewer, once."""
+    _build_and_ship(client, llm, settings, tmp_path)
+    host.request_changes(1, "Should totals include tax?", author="ann")
+    client.post(POLL)
+    report = "work/reports/TKT-1-build-review-1.md"
+    answer = "❓ 1. include tax → only for EU carts, or for all?\n"
+    llm.script = [tool_use("write_file", {"path": report, "content": answer}), *_built()]
+    wait_run(client, client.post(STEP).json()["run"]["id"])
+    client.post(STEP)
+    client.post(POLL)
+    client.post(POLL)
+    answered = [n.body for n in host.mrs[1].notes if "only for EU carts" in n.body]
+    assert len(answered) == 1 and answered[0].startswith(LIMO_MARK)
+
+
+@pytest.mark.parametrize("settings", [{"verify_stage": False, "review_round_limit": 2}], indirect=True)
+def test_after_the_review_round_limit_a_person_decides_in_the_inbox(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    _build_and_ship(client, llm, settings, tmp_path)
+    for n in (1, 2):
+        host.request_changes(1, f"round {n}: rename total()", author="ann")
+        assert client.post(POLL).json()["changes_requested"] == ["TKT-1"]
+        llm.script = [_rename(), *_built()]
+        wait_run(client, client.post(STEP).json()["run"]["id"])
+        client.post(STEP)
+    host.request_changes(1, "round 3: rename it again", author="ann")
+
+    result = client.post(POLL).json()
+
+    assert result["capped"] == ["TKT-1"] and result["changes_requested"] == []
+    assert get_status(settings, "shop", "TKT-1") == "review"  # no fix pass on its own
+    [item] = [i for i in client.get("/api/inbox").json() if i["kind"] == "escalation"]
+    assert item["ticket"] == "TKT-1" and "2 review rounds" in item["reason"]
+    assert item["choices"] == ["build"]
+    host.request_changes(1, "round 3b: and this", author="ann")
+    assert client.post(POLL).json()["capped"] == []  # waits in the same escalation
+    assert len([i for i in client.get("/api/inbox").json() if i["kind"] == "escalation"]) == 1

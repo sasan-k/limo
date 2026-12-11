@@ -27,7 +27,7 @@ def _cut(text: str) -> str:
 def _latest_build_report(workspace: Path, ticket: str) -> str:
     reports = reports_dir(workspace)
     found = (
-        sorted(reports.glob(f"{ticket}-build-r*.md"), key=lambda p: p.stat().st_mtime)
+        sorted(reports.glob(f"{ticket}-build-r[0-9]*.md"), key=lambda p: p.stat().st_mtime)
         if reports.is_dir()
         else []
     )
@@ -63,8 +63,8 @@ def mr_description(
 ) -> str:
     """The MR/PR description for a ticket: its title, `closes` (e.g. `Closes #12`), Problem (its spec:
     requirement, scope, dependencies, REQs, NFRs, decisions), Solution (the plan's Design), the files the
-    build changed, and how review works (comments go to the agent; approve and merge when done). `issues`
-    maps ticket ids to issue numbers (dependency links)."""
+    build changed, its changes outside the plan, and how review works (comments go to the agent; approve and
+    merge when done). `issues` maps ticket ids to issue numbers (dependency links)."""
     rows = [e for e in json.loads(board_json or "[]") if isinstance(e, dict) and e.get("id") == ticket]
     title = str(rows[0].get("title") or "") if rows else ""
     lines = [f"**{ticket}: {title}**" if title else f"**{ticket}**"]
@@ -76,9 +76,13 @@ def mr_description(
     design = _section(plan.read_text(), "Design") if plan.is_file() else ""
     if design:
         lines += ["", "## Solution", _cut(design)]
-    files = _section(_latest_build_report(workspace, ticket), "Files changed")
+    report = _latest_build_report(workspace, ticket)
+    files = _section(report, "Files changed")
     if files:
         lines += ["", "## Files changed", files]
+    outside = _section(report, "Deviations")
+    if outside and outside.strip("-` \n").lower() != "none":  # flagged up front: the reviewer need not ask
+        lines += ["", "## Changes outside the plan", _cut(outside)]
     lines += [
         "",
         "## Review",

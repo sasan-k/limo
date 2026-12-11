@@ -33,6 +33,17 @@ _CI_DONE = {
 }
 
 
+def _on_line(note: dict[str, Any]) -> str:
+    """A diff note, with where it points: `path:line` before its text (other notes as they are)."""
+    body = str(note["body"])
+    position = note.get("position") or {}
+    path = position.get("new_path") or position.get("old_path")
+    line = position.get("new_line") or position.get("old_line")
+    if not path or body.startswith(OWN_MARKS):
+        return body
+    return f"`{path}:{line}` {body}" if line else f"`{path}` {body}"
+
+
 class GitLabHost(HttpHost):
     label = "gitlab"
     user_field = "username"
@@ -101,7 +112,7 @@ class GitLabHost(HttpHost):
         else:
             state = "closed"
         changes = [
-            ReviewComment(str(note["id"]), note["body"], note["author"]["username"])
+            ReviewComment(str(note["id"]), _on_line(note), note["author"]["username"])
             for note in notes
             if not note["system"] and not note["body"].startswith(OWN_MARKS)
         ]
@@ -131,7 +142,7 @@ class GitLabHost(HttpHost):
     def merge_request_comments(self, project: HostProject, number: int) -> list[ReviewComment]:
         notes = self._notes(f"{self._project(project)}/merge_requests/{number}/{NOTES}")
         return [
-            ReviewComment(str(note["id"]), note["body"], note["author"]["username"])
+            ReviewComment(str(note["id"]), _on_line(note), note["author"]["username"])
             for note in notes
             if not note["system"] and not note["body"].startswith(OWN_MARKS)
         ]

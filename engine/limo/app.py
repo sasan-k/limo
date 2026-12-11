@@ -231,7 +231,13 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
         git,
         host,
         ShipStores(
-            MergeRequestRepo(settings.db_path), reviewers, IssueRepo(settings.db_path), labels, auto_merge
+            MergeRequestRepo(settings.db_path),
+            reviewers,
+            IssueRepo(settings.db_path),
+            labels,
+            auto_merge,
+            IncidentRepo(settings.db_path),
+            settings.review_round_limit,
         ),
         board,
         worktrees,

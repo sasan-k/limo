@@ -138,7 +138,7 @@ def test_ft_203_4_manual_review_ticket_ships_then_poll_merges(
     assert ("enable_auto_merge", 1) in host.calls
     assert not any(name == "merge" for name, _ in host.calls)
     first = poll(client)
-    assert first == {"merged": [], "changes_requested": [], "commented": [], "waiting": []}
+    assert first == {"merged": [], "changes_requested": [], "commented": [], "waiting": [], "capped": []}
     assert get_status(settings, "shop", "TKT-1") == "review"
     host.approve(1)
     host.merge(1)

@@ -415,7 +415,7 @@ def test_gitlab_mr_comments_keep_every_human_note_but_none_of_limos(respx_mock):
     assert body_of(post) == {"body": "<!-- limo -->\ndone"}
 
 
-def test_github_pr_comments_merge_reviews_and_conversation_in_time_order(respx_mock):
+def test_github_pr_comments_merge_reviews_conversation_and_line_comments_in_time_order(respx_mock):
     reviews = [
         {
             "id": 9,
@@ -435,8 +435,22 @@ def test_github_pr_comments_merge_reviews_and_conversation_in_time_order(respx_m
         },
         {"id": 32, "body": "<!-- limo -->\nPushed review fixes", "created_at": "2026-12-06T10:07:00Z"},
     ]
+    inline = [
+        {
+            "id": 41,
+            "body": "Log the order id here",
+            "path": "app/orders.py",
+            "line": 42,
+            "created_at": "2026-12-06T10:06:00Z",
+            "user": {"login": "rev"},
+        },
+        {"id": 42, "body": "<!-- limo -->\nDone", "path": "app/orders.py", "line": 42, "created_at": "x"},
+    ]
     respx_mock.get(f"{GH_REPO}/pulls/7/reviews").mock(return_value=httpx.Response(200, json=reviews))
     respx_mock.get(f"{GH_REPO}/issues/7/comments").mock(return_value=httpx.Response(200, json=comments))
+    respx_mock.get(f"{GH_REPO}/pulls/7/comments?per_page=100").mock(
+        return_value=httpx.Response(200, json=inline)
+    )
     post = respx_mock.post(f"{GH_REPO}/issues/7/comments").mock(
         return_value=httpx.Response(201, json={"id": 33})
     )
@@ -448,6 +462,7 @@ def test_github_pr_comments_merge_reviews_and_conversation_in_time_order(respx_m
     assert found == [
         ReviewComment("31", "stack.md: Python 3.12, not 3.11", "ann"),
         ReviewComment("r9", "Rename the Shape section", "rev"),
+        ReviewComment("c41", "`app/orders.py:42` Log the order id here", "rev"),
     ]
     assert body_of(post) == {"body": "<!-- limo -->\ndone"}
 
@@ -844,3 +859,21 @@ def test_gitlab_reports_an_mr_merged_at_once(respx_mock):
         return_value=httpx.Response(200, json={"state": "merged"})
     )
     assert make_host("gitlab").enable_auto_merge(project_for("gitlab"), 7) == "merged"
+
+
+def test_gitlab_diff_notes_say_which_file_and_line_they_point_at(respx_mock):
+    notes = [
+        {
+            "id": 7,
+            "body": "Validate the quantity",
+            "system": False,
+            "author": {"username": "rev"},
+            "position": {"new_path": "app/cart.py", "new_line": 12, "old_path": "app/cart.py"},
+        },
+        {"id": 8, "body": "Looks fine otherwise", "system": False, "author": {"username": "rev"}},
+    ]
+    respx_mock.get(f"{GL_PROJECT}/merge_requests/7/notes?sort=asc&per_page=100&page=1").mock(
+        return_value=httpx.Response(200, json=notes)
+    )
+    comments = make_host("gitlab").merge_request_comments(project_for("gitlab"), 7)
+    assert [c.body for c in comments] == ["`app/cart.py:12` Validate the quantity", "Looks fine otherwise"]

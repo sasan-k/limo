@@ -110,6 +110,7 @@ stateDiagram-v2
     verified --> review: Close (MR/PR open)
     review --> done: MR/PR merged
     review --> planned: changes requested, fix pass
+    review --> review: status reply (no fix) · past the review round limit (Inbox)
     review --> todo: changes requested, re-plan
     todo --> abandoned: Close abandon
     planned --> abandoned: Close abandon

@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     # Verify + Close stages after Build (off: Build applies the doc updates, then the MR opens and review
     # comments go back to Build)
     verify_stage: bool = False
+    review_round_limit: int = Field(default=5, ge=0)  # MR review rounds before a person decides; 0: no limit
     approval_attempt_limit: int = 3  # Manual mode: a reject at this stage attempt escalates (ADR-20)
     anthropic_api_key: SecretStr | None = Field(
         default=None, validation_alias=AliasChoices("ANTHROPIC_API_KEY", "anthropic_api_key")
