@@ -68,6 +68,7 @@ After the last step:
    minimal `edit_file` (touch only the lines it concerns; never rewrite a file). Then for each ADR the plan added:
    `fx adr context ADR-n accepted` (superseded ones: `fx adr context ADR-m "superseded by ADR-n"`). You may
    read and fix ADRs when a step needs it. These ship in the ticket's MR with the code.
+5. **Pre-review gate** (below), then Finish.
 
 ## Note (task has `note:` and no `review=`)
 The resolver, or a human through it, gives changes to make, outside the plan if needed (e.g. bump a tool pin in
@@ -84,18 +85,40 @@ Its `why:`, `evidence:`, `human asked:` and `from:` lines say why: context for y
 ## Review fix (task has `review=<k>`)
 The MR is open; the `note:` lists the reviewers' new comments (`- @login: comment`) and the engine's own
 findings (`- Merge conflicts with origin/<base> in: …`, `- The pipeline failed on …`). The engine pushes your
-fix to the same MR and asks them to review again once the pipeline is green.
+fix to the same MR and asks them to review again. Every round costs a full review: answer everything in this one.
 0. Merge conflicts: resolve them first (see **Merge conflicts**). A failed pipeline: reproduce it locally
    (lint, build, the failing tests) and fix the cause.
-1. Read the plan's Design, the latest build report's Files changed, and the files the comments point to.
-2. Do what each comment asks (code, tests, docs, config, design), plus whatever it needs. A comment that is
-   unclear or that you are not confident about: do not guess, list it under `Not done` with your question.
-   A comment asking to commit, push, or edit the MR (description, linked issue, labels, re-requesting review):
-   `Not done (the engine handles this)`, never a reason to stop.
-3. Run lint/format, the ticket's functional tests, and the tests of every file you changed.
-4. Report `work/reports/TKT-n-build-review-<k>.md`: one line per comment (done: what changed / not done: why).
+1. **Ledger.** Read the plan's Design, the latest build report's Files changed, every earlier
+   `work/reports/TKT-n-review-*.md` (older asks) and `TKT-n-build-review-*.md` (your older answers). Write a
+   numbered list of asks, one line each in your words (what the reviewer wants, and where): every ask in the note,
+   plus every older ask answered ❓ or whose fix this round could undo. A comment with several asks is several items.
+2. **Fix each item where it points and everywhere the same pattern occurs**: search the whole diff
+   (`git diff origin/<base>...HEAD`) and the files you changed. A reviewer flags one example of a pattern.
+3. **Unclear item:** take the reading that fits the plan and `context/code-rules.md`, do it, and state that
+   reading in the answer. ❓ only for an item that would change the ticket's scope or contradicts another
+   reviewer. An item asking to commit, push, or edit the MR (description, linked issue, labels, re-review):
+   ❓ "the engine handles this", never a reason to stop.
+4. **Proof per item:** a check that shows it is done: the test covering it passes, a search finds no instance
+   left, or a command's output. No proof → not done yet: keep fixing.
+5. **Pre-review gate** (below).
+6. A comment that states a general rule (true beyond this ticket) and is not in `context/code-rules.md`: add
+   it there as one line under the matching section.
+7. Report `work/reports/TKT-n-build-review-<k>.md`: one line per item, nothing else:
+   `✅ <n>. <ask> → <what changed> · proof: <check and result>` or `❓ <n>. <ask> → <question>`.
    It is posted on the MR as is: write to the reviewer, never name the tool that runs you (say "the agent").
-5. Finish as Done (also when some comments are `Not done`: the report's answers stay in the report; the reviewer reviews the pushed change).
+8. Finish as Done (also with ❓ items: the reviewer answers them on the MR).
+
+## Pre-review gate (build and review fix, before Finish as Done)
+Review your own MR as the reviewer will: `git diff origin/<base>...HEAD` plus uncommitted changes (`<base>`:
+the default branch, `git rev-parse --abbrev-ref origin/HEAD`). Every hunk:
+- each scenario of the ticket is implemented and has a test that fails without it
+- every rule in `context/code-rules.md` and `context/security.md`
+- no debug output, commented-out code, stray TODOs, unused imports or variables, leftover files
+- naming, errors, logging and input validation like the neighbouring code
+- docs, config and migrations updated where behaviour changed
+Fix what you find, then run every gate CI runs (`context/INDEX.md` Commands: lint, format check, type check,
+full test suite, functional tests). Something fails → fix → rerun, until one whole pass is clean. Report it
+under `## Pre-review gate`: one line per check above, ✅ or what you fixed.
 
 ## Windows (long builds)
 The engine runs a long build as several fresh sessions. A task with `window=STEP-a..STEP-b`:

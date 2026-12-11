@@ -21,6 +21,15 @@ last_passed: <STEP-n | none>
 <!-- Changes outside the plan (Own judgment), or `none`. One line each. -->
 - `<path>`: <what changed> — why: <evidence> — checked: <command and result>
 
+## Pre-review gate
+<!-- One line per gate check: ✅, or what was found and fixed. `not reached` when stopped. -->
+- scenarios tested: ✅
+- code-rules.md / security.md: ✅
+- hygiene: ✅
+- consistent with neighbouring code: ✅
+- docs / config / migrations: ✅
+- CI gates (lint, format, types, full suite, functional tests): ✅
+
 ## Stop reason
 <!-- only if stopped. Facts only, ≤ 10 lines. -->
 - step: <STEP-n | final check>
