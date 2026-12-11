@@ -311,8 +311,8 @@ class RequirementService:
     def archive(self, project_name: str, requirement: str, close_on_host: bool) -> ArchiveResult:
         """Archive: the requirement and its tickets leave the board, the runner, MR checks and the inbox;
         nothing is deleted. With `close_on_host` its tickets' open issues and MRs are closed with a comment
-        (reopened on restore). 409 requirement_not_archivable while a run of it is under way or an open
-        ticket of another requirement depends on its tickets."""
+        (reopened on restore), once it is archived and outside the lock. 409 requirement_not_archivable
+        while a run of it is under way or an open ticket of another requirement depends on its tickets."""
         project = self._project(project_name)
         if self._archive is None:
             raise Conflict("archive_unavailable", "archive is not set up")
@@ -322,10 +322,16 @@ class RequirementService:
             reason = self._archive.blocker(project, requirement, row.status)
             if reason is not None:
                 raise Conflict("requirement_not_archivable", reason)
-            result, record = self._archive.archive(project, requirement, close_on_host)
+            ids = self._archive.take_off(project, requirement)
             at = datetime.now(UTC).isoformat(timespec="seconds")
-            self._repo.set_archived(project.id, requirement, at, record)
+            self._repo.set_archived(project.id, requirement, at)
         self._changed(project, requirement)
+        if not close_on_host:
+            return ArchiveResult()
+        # Host calls outside the lock: two per issue and MR, slow on a big requirement, and nothing else may
+        # wait on them. It is archived already, so nothing reopens what this closes meanwhile.
+        result, record = self._archive.close_on_host(project, requirement, ids)
+        self._repo.set_archived(project.id, requirement, at, record)
         return result
 
     def restore(self, project_name: str, requirement: str) -> ArchiveResult:

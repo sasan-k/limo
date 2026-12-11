@@ -81,27 +81,28 @@ class RequirementArchive:
                 busy |= {t for t in ids if re.search(rf"\b{t}\b", text)}
         return min(busy) if busy else None
 
-    def archive(self, project: Project, requirement: str, close: bool) -> tuple[ArchiveResult, str]:
-        """Take its tickets off the queue and close their open incidents; with `close`, comment on and close
-        their open issues and MRs. Returns what was done and the record of what was closed (JSON)."""
-        tickets = self.tickets(project, requirement)
-        ids = {str(t["id"]) for t in tickets}
+    def take_off(self, project: Project, requirement: str) -> set[str]:
+        """Take its tickets off the queue and close their open incidents; returns its ticket ids. Quick: no
+        host call."""
+        ids = {str(t["id"]) for t in self.tickets(project, requirement)}
         self._stores.queue.remove(project.id, ids)
         self._stores.started.remove(project.id, ids)
         why = json.dumps({"type": "human", "why": f"{requirement} was archived"})
         for row in self._stores.incidents.list(project.id):
             if row.ticket in ids and row.status in ("open", "needs_human"):
                 self._stores.incidents.close(row.id, "resolved", why)
+        return ids
+
+    def close_on_host(self, project: Project, requirement: str, ids: set[str]) -> tuple[ArchiveResult, str]:
+        """Comment on and close its tickets' open issues and MRs (two host calls each). Returns what was done
+        and the record of what was closed (JSON)."""
         result = ArchiveResult()
-        if close:
-            text = (
-                f"{LIMO_MARK}\nClosed: requirement {requirement} was archived in Limo."
-                " Restoring it reopens this."
-            )
-            self._close_issues(project, ids, text, result)
-            self._close_mrs(project, ids, text, result)
-        record = json.dumps({"issues": result.issues, "mrs": result.mrs})
-        return result, record
+        text = (
+            f"{LIMO_MARK}\nClosed: requirement {requirement} was archived in Limo. Restoring it reopens this."
+        )
+        self._close_issues(project, ids, text, result)
+        self._close_mrs(project, ids, text, result)
+        return result, json.dumps({"issues": result.issues, "mrs": result.mrs})
 
     def _close_issues(self, project: Project, ids: set[str], text: str, result: ArchiveResult) -> None:
         hp = HostProject(name=project.name, git_url=project.git_url, kind=project.host)

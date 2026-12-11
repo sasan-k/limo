@@ -6,7 +6,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from limo.config import Settings
-from limo.hosts.ports import HostProject
+from limo.hosts.ports import HostProject, MrChanges
 from limo.hosts.repo import MergeRequestRepo, NewMr
 from limo.projects.repo import ProjectRepo
 from tests.builders import get_status, set_status, write_workspace_file
@@ -132,3 +132,25 @@ def test_a_done_requirement_others_depend_on_is_archived_and_their_tickets_stay_
     assert "TKT-4" not in tickets
     assert tickets["TKT-7"]["depends_on"] == []  # its done dependency is met, not missing
     assert client.get(f"{BOARD}/TKT-7").json()["waiting_on"] == []
+
+
+def test_while_its_issues_and_mrs_are_closed_it_is_archived_and_the_requirements_answer(
+    client: TestClient, host: FakeHost, llm: FakeLlm, settings: Settings, tmp_path: Path
+) -> None:
+    """Closing on the host is two calls per issue and MR: it runs after the requirement is archived and holds
+    nothing the other requirement pages wait on."""
+    _ticketed(client, llm, settings, tmp_path)
+    _open_mr(settings, host, "TKT-4")
+    seen: list[tuple[str | None, int]] = []
+    close = host.update_merge_request
+
+    def slow_close(project: HostProject, number: int, changes: MrChanges) -> None:
+        seen.append((client.get(f"{REQS}/RQ-2").json()["archived_at"], client.get(REQS).status_code))
+        close(project, number, changes)
+
+    host.update_merge_request = slow_close  # type: ignore[method-assign]
+
+    assert client.post(f"{REQS}/RQ-2/archive", json={"close_on_host": True}).json()["mrs"] == [1]
+
+    [(archived_at, listed)] = seen
+    assert archived_at and listed == 200
