@@ -26,7 +26,7 @@ class MrRecord:
     last_review_id: str
     needs_push: bool
     auto_merge_pending: bool = False
-    ask_pending: str = ""  # '' | 'new' | 'fix': the review ask waits for a green pipeline
+    ask_pending: str = ""  # '' | 'new' | 'fix' | 'catchup': the review ask waits for a green pipeline
     checked_sha: str = ""  # the head commit whose CI result was already acted on
     ruled: bool = False  # the repo's MR rules (title, assignee, labels) were applied
     seen: str = ""  # JSON {comment id: body hash} of the comments read ('' : none recorded yet)

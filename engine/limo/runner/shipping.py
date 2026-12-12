@@ -181,6 +181,16 @@ def fix_answers(workspace: Path, ticket: str, after: int = 0) -> tuple[int, str]
     return None
 
 
+def _ask_after_catch_up(asked: list[str]) -> str:
+    """After Limo merged the latest default branch into an approved MR: approve again (no other change)."""
+    names = " ".join(f"@{u}" for u in asked)
+    head = f"{names} please approve again." if names else "Please approve again."
+    return (
+        f"{head} Limo merged the latest default branch into this branch so it can merge; nothing else"
+        " changed."
+    )
+
+
 def _ask(asked: list[str], ticket: str) -> str:
     """The review request: only what the reviewer must check before approving."""
     names = " ".join(f"@{u}" for u in asked)
@@ -511,7 +521,10 @@ class ShippingService:
                     self._answers_only(project, mr, host_project, users, answers)
                 return
             asked = self._host.request_review(host_project, mr.number, users) if users else []
-            if mr.ask_pending == "fix":  # after a fix pass: check its items, never a fresh full review
+            if mr.ask_pending == "catchup":
+                text = _ask_after_catch_up(asked)
+                self._mrs.log(mr.id, "Asked to approve again after merging the latest default branch")
+            elif mr.ask_pending == "fix":  # after a fix pass: check its items, never a fresh full review
                 text = _ask_again(asked, answers[1] if answers else "")
                 said = f"with the answers of round {answers[0]}" if answers else "with no answers found"
                 self._mrs.log(mr.id, f"Asked to review the fix again, {said}")
@@ -701,11 +714,40 @@ class ShippingService:
             self._mrs.set_checked(mr.id, status.head_sha)
             return "problems"
         if mr.ask_pending and self._pipeline_ready(project, mr, status):
+            if self._caught_up(project, mr, "before asking the reviewers") and self._waits_for_pipeline(
+                project
+            ):
+                return ""  # its pipeline runs again on the new head; the reviewers are asked once it passes
             self._ask(project, mr)
             self._mrs.set_ask_pending(mr.id, "")
+        elif self._ready_but_behind(status) and self._caught_up(project, mr, "approved but behind"):
+            self._mrs.set_ask_pending(mr.id, "catchup")  # a host that resets approvals on push asks again
+            return ""
         if status.head_sha != mr.checked_sha:
             self._mrs.set_checked(mr.id, status.head_sha)
         return ""
+
+    @staticmethod
+    def _ready_but_behind(status: MrStatus) -> bool:
+        """Approved and green: the only thing that may still keep it from merging is an old base."""
+        return status.approved and status.ci in ("success", "none")
+
+    def _caught_up(self, project: Project, mr: MrRecord, why: str) -> bool:
+        """Merge the latest default branch into the MR branch and push, when it is behind (no agent: the
+        merge is clean, conflicts went to Build before this). Only right before the reviewers are asked and
+        when the MR is approved and green: catching up on every move of the default branch would reset
+        approvals on hosts that do so on push."""
+        base = self._worktrees.repo(project, mr.ticket).default_branch
+        try:
+            if not self._worktrees.behind_base(project, mr.ticket):
+                return False
+            if not self._push(project, mr.ticket, self._title(project, mr.ticket)):
+                return False
+        except (GitError, ExternalError) as e:
+            log.warning("MR %s of %s: not caught up with %s: %s", mr.number, mr.ticket, base, e)
+            return False
+        self._mrs.log(mr.id, f"Merged the latest {base} into the branch and pushed ({why})")
+        return True
 
     def _waits_for_pipeline(self, project: Project) -> bool:
         return self._after_pipeline and has_ci(Path(project.workspace))

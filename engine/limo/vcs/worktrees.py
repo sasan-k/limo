@@ -185,6 +185,12 @@ class TicketWorkspaces:
         own = self.branch(project, ticket)
         return path.is_dir() and self._behind(path, own, own)
 
+    def behind_base(self, project: Project, ticket: str) -> bool:
+        """The latest default branch (fetched now) has commits the ticket's branch lacks: the MR cannot
+        fast-forward and is not tested against the newest code."""
+        path = self.path(project, ticket)
+        return path.is_dir() and self._git.behind(path, self.repo(project, ticket).default_branch)
+
     def _behind(self, path: Path, ref: str, own: str) -> bool:
         """origin's `ref` (fetched now) has commits HEAD lacks; the ticket's own branch (`own`) is fetched by
         name."""
