@@ -37,6 +37,15 @@ export function formatSpan(seconds: number): string {
   return `${Math.floor(h / 24)}d ${h % 24}h`;
 }
 
+/** One short line per Inbox item kind; the item itself shows under the overview. */
+const WAITS_ON_YOU: Record<string, string> = {
+  todo: "The agent left something only you can do: see below",
+  escalation: "The resolver needs your decision: see below",
+  question: "A spec question needs your answer: see below",
+  budget: "Its budget ran out: see below",
+  approval: "Approve or reject its last stage",
+};
+
 const NEXT: Record<string, string> = {
   planned: "Build is next",
   built: "Verify is next",
@@ -80,7 +89,8 @@ function settled(d: TicketDetail, inbox: InboxItem | undefined): Health | null {
   const { status } = d.ticket;
   if (status === "done") return { tone: "success", label: "Done", text: "Merged and closed" };
   if (status === "abandoned") return { tone: "neutral", label: "Abandoned", text: "No more work on it" };
-  if (inbox) return { tone: "warning", label: "Waiting on you", text: inbox.reason };
+  if (inbox)
+    return { tone: "warning", label: "Waiting on you", text: WAITS_ON_YOU[inbox.kind] ?? "See below" };
   if (status === "awaiting_approval")
     return { tone: "warning", label: "Waiting on you", text: "Approve or reject its last stage" };
   return null;

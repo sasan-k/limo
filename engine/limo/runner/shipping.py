@@ -146,10 +146,18 @@ _QUESTION = re.compile(r"❓\s*(.+?)(?=(?:✅|❓)|\n\s*\n|\Z)", re.DOTALL)
 QUESTION_MAX = 600
 
 
+_ENGINE_HANDLES = re.compile(r"engine handles", re.IGNORECASE)
+
+
 def questions(answers: str) -> list[str]:
-    """A fix pass's ❓ items: what it could not do or decide (a question for the reviewer or for you)."""
+    """A fix pass's ❓ items for a person: what it could not do or decide. Not the ones it marks "the engine
+    handles this" (commit, push, MR edits, a re-review request): Limo does those itself."""
     found = (" ".join(m.group(1).split()) for m in _QUESTION.finditer(answers))
-    return [q if len(q) <= QUESTION_MAX else q[: QUESTION_MAX - 1].rstrip() + "…" for q in found if q]
+    return [
+        q if len(q) <= QUESTION_MAX else q[: QUESTION_MAX - 1].rstrip() + "…"
+        for q in found
+        if q and not _ENGINE_HANDLES.search(q)
+    ]
 
 
 def fix_answers(workspace: Path, ticket: str, after: int = 0) -> tuple[int, str] | None:

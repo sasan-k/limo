@@ -77,7 +77,29 @@ test("ticket details link to the PR with its state", async () => {
   expect(link).toHaveAttribute("target", "_blank");
 });
 
-test("a ticket waiting on a human says so in its details, with the ask and what its latest stage said", async () => {
+/** An escalation and a fix pass's ❓ item, both on TKT-1. */
+const WAITING = [
+  {
+    id: "inc-9",
+    project: "shop",
+    ticket: "TKT-1",
+    kind: "escalation",
+    reason: "What should Limo do with TKT-1?",
+    created_at: "2026-11-29T05:57:59+00:00",
+    link: "https://github.com/acme/shop/issues/48",
+  },
+  {
+    id: "todo-1",
+    project: "shop",
+    ticket: "TKT-1",
+    kind: "todo",
+    reason: '2. "edit the MR title" → the agent cannot change MR metadata from the worktree',
+    created_at: "2026-11-29T06:00:00+00:00",
+    link: "https://github.com/acme/shop/pull/51",
+  },
+];
+
+test("a ticket waiting on you says so once, short: what is asked and where to answer; a to-do has Done", async () => {
   const run = detail().runs[0]!;
   serveApi({
     current: {
@@ -90,17 +112,7 @@ test("a ticket waiting on a human says so in its details, with the ask and what 
           { ...run, id: "r1", agent: "build", output: "Build stopped at STEP-8: mypy fails." },
         ],
       },
-      "/api/inbox": [
-        {
-          id: "inc-9",
-          project: "shop",
-          ticket: "TKT-1",
-          kind: "escalation",
-          reason: "What should Limo do with TKT-1?",
-          created_at: "2026-11-29T05:57:59+00:00",
-          link: "https://github.com/acme/shop/issues/48",
-        },
-      ],
+      "/api/inbox": WAITING,
     },
   });
   renderApp();
@@ -108,10 +120,11 @@ test("a ticket waiting on a human says so in its details, with the ask and what 
   fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
   const hold = within(await screen.findByRole("region", { name: "waiting for you" }));
   expect(hold.getByText("What should Limo do with TKT-1?")).toBeInTheDocument();
-  expect(hold.getByText("build")).toBeInTheDocument();
-  expect(screen.getByRole("region", { name: "waiting for you" })).toHaveTextContent(
-    "Build stopped at STEP-8: mypy fails.",
-  );
+  expect(hold.getByText("edit the MR title")).toBeInTheDocument();
+  expect(hold.getByText("the agent cannot change MR metadata from the worktree")).toBeInTheDocument();
+  expect(hold.getByRole("button", { name: "Done" })).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "waiting for you" })).not.toHaveTextContent("mypy fails");
+  expect(screen.getByTestId("ticket-health")).not.toHaveTextContent("What should Limo do"); // said once
   expect(hold.getByRole("link", { name: /Open issue/ })).toHaveAttribute(
     "href",
     "https://github.com/acme/shop/issues/48",

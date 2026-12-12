@@ -63,3 +63,5 @@ def test_answers_with_no_code_change_ask_the_reviewers_once_and_questions_go_to_
 def test_questions_are_the_items_marked_with_a_question_mark() -> None:
     text = "✅ 1. a → done ❓ 2. b → who\nopens it? ❓ 3. c → title\n\nPre-review gate ❓ not this"
     assert questions(text) == ["2. b → who opens it?", "3. c → title", "not this"]
+    engine = "❓ 1. ask for approval → MR metadata; the engine handles re-review ❓ 2. scope? → which one"
+    assert questions(engine) == ["2. scope? → which one"]  # Limo does what the engine handles

@@ -112,7 +112,10 @@ test("health: an agent at work, a person to answer, or quiet for too long", () =
     reason: "Retry?",
     created_at: "",
   } as unknown as InboxItem;
-  expect(ticketHealth(d, item, false, at)).toMatchObject({ label: "Waiting on you", text: "Retry?" });
+  expect(ticketHealth(d, item, false, at)).toMatchObject({
+    label: "Waiting on you",
+    text: "The resolver needs your decision: see below",
+  });
 });
 
 test("actions sit in a ⋯ menu beside the title; Escape closes the menu, not the details", async () => {

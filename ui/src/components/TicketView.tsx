@@ -100,7 +100,7 @@ function DocBody(props: { project: string; id: string; pick: "spec" | "scenarios
 function Waits({ project, detail }: { project: string; detail: TicketDetail }) {
   return (
     <>
-      <TicketHold project={project} ticket={detail.ticket.id} runs={detail.runs} />
+      <TicketHold project={project} ticket={detail.ticket.id} />
       {detail.ticket.status === "awaiting_approval" && (
         <TicketApproval project={project} ticket={detail.ticket.id} />
       )}
