@@ -3,7 +3,7 @@ import { ExternalLink } from "lucide-react";
 
 import { getJson } from "@/api/client";
 import type { InboxItem, TicketDetail } from "@/api/types";
-import { autoMergeText } from "@/components/TicketCard";
+import { autoMergeText } from "@/components/TicketChips";
 import { formatTokens, formatTokensShort, formatUsd, totalTokens } from "@/lib/format";
 import { StatusBadge } from "@/components/StatusBadge";
 import { HUE_SOFT, requirementHue } from "@/lib/hues";
