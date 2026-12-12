@@ -1,12 +1,10 @@
 import type { ReactNode } from "react";
 
-import { useResolverAudit } from "@/api/resolver";
 import type { AuditRun, ResolverAudit } from "@/api/types";
 import { RunLinks } from "@/components/RunLinks";
 import { formatTime, formatUsd, statusLabel } from "@/lib/format";
 import { TONE_BADGE, type Tone } from "@/lib/status";
 import { cn } from "@/lib/utils";
-import { Fold } from "@/components/Fold";
 
 const OUTCOME: Record<ResolverAudit["outcome"], { label: string; tone: Tone }> = {
   running: { label: "resolving", tone: "progress" },
@@ -139,16 +137,5 @@ export function ResolverAuditList({ entries }: { entries: ResolverAudit[] }) {
         <ResolverAuditEntry key={e.id} entry={e} />
       ))}
     </div>
-  );
-}
-
-/** In the ticket details: the ticket's resolver audit, shown once the resolver has been called on it. */
-export function TicketResolver({ project, ticket }: { project: string; ticket: string }) {
-  const audit = useResolverAudit(project, ticket);
-  if (!audit.data || audit.data.length === 0) return null;
-  return (
-    <Fold label="resolver" title="Resolver">
-      <ResolverAuditList entries={audit.data} />
-    </Fold>
   );
 }

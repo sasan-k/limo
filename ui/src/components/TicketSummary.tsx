@@ -50,13 +50,7 @@ export function useTicketSummary(project: string, id: string) {
 export function SummarizeButton({ summary }: { summary: ReturnType<typeof useTicketSummary> }) {
   const { latest, run } = summary;
   return (
-    <Button
-      size="sm"
-      variant="outline"
-      className="bg-hue-2-bg text-hue-2-fg border-transparent hover:brightness-95"
-      disabled={run.isPending}
-      onClick={() => run.mutate()}
-    >
+    <Button size="sm" variant="outline" disabled={run.isPending} onClick={() => run.mutate()}>
       <ScrollText aria-hidden className={run.isPending ? "motion-safe:animate-pulse" : undefined} />
       {run.isPending ? "Summarizing…" : latest.data ? "Summarize again" : "Summarize"}
     </Button>
@@ -70,11 +64,8 @@ export function SummaryCard({ summary }: { summary: ReturnType<typeof useTicketS
   if (run.isError) return <p className="text-tone-danger-fg text-xs">{run.error.message}</p>;
   if (!s) return null;
   return (
-    <section
-      aria-label="summary"
-      className="bg-hue-2-bg/50 flex flex-col gap-1.5 rounded-xl p-3 ring-1 ring-hue-2-border"
-    >
-      <h3 className="text-hue-2-fg flex items-center gap-1.5 text-sm font-semibold">
+    <section aria-label="summary" className="flex flex-col gap-1.5 rounded-xl border border-border p-3">
+      <h3 className="flex items-center gap-1.5 text-sm font-semibold">
         <ScrollText aria-hidden className="size-4" />
         Summary
       </h3>

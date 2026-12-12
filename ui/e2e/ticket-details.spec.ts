@@ -39,7 +39,7 @@ const BACK = {
   reason: "New review comments on MR #245: use casefold, not lower",
 };
 
-/** A ticket in review that went back once: overview tiles, health, action bar and back and forth. */
+/** A ticket in review that went back once: overview, health, action bar and its turns. */
 async function serveRich(page: import("@playwright/test").Page) {
   await page.route("**/api/projects/shop/board/TKT-2?docs=false", async (route) => {
     const d = await (await route.fetch()).json();
@@ -78,9 +78,7 @@ async function serveRich(page: import("@playwright/test").Page) {
   });
 }
 
-test("a ticket in review shows its overview, actions and back and forth with AA contrast", async ({
-  page,
-}) => {
+test("a ticket in review shows its overview, actions and turns with AA contrast", async ({ page }) => {
   await serveRich(page);
   for (const mode of ["light", "dark"]) {
     await page.goto("/");
@@ -90,9 +88,9 @@ test("a ticket in review shows its overview, actions and back and forth with AA 
     await page.getByTestId("ticket-TKT-2").click();
     const panel = page.getByRole("dialog", { name: "ticket TKT-2" });
     await expect(panel.getByTestId("ticket-health")).toContainText("Waiting on reviewers");
-    await expect(
-      panel.getByRole("region", { name: "back and forth" }).getByText("1 time sent back"),
-    ).toBeVisible();
+    const turns = panel.getByRole("region", { name: "turns" });
+    await expect(turns.getByTestId("turn-detail")).toContainText("Why");
+    await expect(panel.getByTestId("ticket-cost")).toBeVisible();
     await panel.getByRole("button", { name: "Ask resolver" }).click();
     if (process.env.SHOT_DIR) await panel.screenshot({ path: `${process.env.SHOT_DIR}/ticket-${mode}.png` });
     expect((await new AxeBuilder({ page }).withRules(["color-contrast"]).analyze()).violations).toEqual([]);

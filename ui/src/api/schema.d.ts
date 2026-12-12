@@ -2801,6 +2801,8 @@ export interface components {
             args?: string | null;
             /** Ticket Status */
             ticket_status?: string | null;
+            /** End Status */
+            end_status?: string | null;
             /** Note */
             note?: string | null;
             /**

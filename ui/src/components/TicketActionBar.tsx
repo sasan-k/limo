@@ -10,29 +10,18 @@ import { TicketAskResolver } from "@/components/TicketAskResolver";
 import { TicketFeedback } from "@/components/TicketFeedback";
 import { SummarizeButton, SummaryCard, useTicketSummary } from "@/components/TicketSummary";
 import { Button } from "@/components/ui/button";
-import { HUE_SOFT, type Hue } from "@/lib/hues";
 import { cn } from "@/lib/utils";
 
 type Panel = "build" | "resolver" | "activity";
 
-function Toggle(props: {
-  hue: Hue;
-  icon: typeof Activity;
-  label: string;
-  open: boolean;
-  onClick: () => void;
-}) {
+function Toggle(props: { icon: typeof Activity; label: string; open: boolean; onClick: () => void }) {
   const Icon = props.icon;
   return (
     <Button
       size="sm"
       variant="outline"
       aria-expanded={props.open}
-      className={cn(
-        "border-transparent hover:brightness-95",
-        HUE_SOFT[props.hue],
-        props.open && "ring-2 ring-current/40",
-      )}
+      className={cn(props.open && "bg-muted")}
       onClick={props.onClick}
     >
       <Icon aria-hidden />
@@ -63,13 +52,10 @@ function Toggles(props: { detail: TicketDetail; panel: Panel | null; toggle: (p:
   const toggle = (p: Panel) => ({ open: props.panel === p, onClick: () => props.toggle(p) });
   return (
     <>
-      {live && ticket.mr?.state === "open" && (
-        <Toggle hue={4} icon={Wrench} label="Fix on MR" {...toggle("build")} />
-      )}
-      {live && <Toggle hue={6} icon={LifeBuoy} label="Ask resolver" {...toggle("resolver")} />}
+      {live && ticket.mr?.state === "open" && <Toggle icon={Wrench} label="Fix on MR" {...toggle("build")} />}
+      {live && <Toggle icon={LifeBuoy} label="Ask resolver" {...toggle("resolver")} />}
       {activity.run && (
         <Toggle
-          hue={5}
           icon={Activity}
           label={activity.live ? "What is it doing?" : "What happened?"}
           {...toggle("activity")}
@@ -92,13 +78,13 @@ function OpenPanel({
   const activity = activityRun(detail.runs);
   if (panel === "build")
     return (
-      <div className="bg-hue-4-bg/40 ring-hue-4-border rounded-xl p-3 ring-1">
+      <div className="rounded-xl border border-border p-3">
         <TicketFeedback project={project} id={ticket.id} />
       </div>
     );
   if (panel === "resolver")
     return (
-      <div className="bg-hue-6-bg/40 ring-hue-6-border rounded-xl p-3 ring-1">
+      <div className="rounded-xl border border-border p-3">
         <TicketAskResolver project={project} id={ticket.id} status={ticket.status} />
       </div>
     );

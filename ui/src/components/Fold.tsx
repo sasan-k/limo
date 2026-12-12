@@ -28,7 +28,7 @@ export function Fold(props: {
             aria-hidden
             className="text-muted-foreground size-4 transition-transform group-open:rotate-90"
           />
-          <h3 className="text-hue-4-fg text-sm font-semibold">{props.title}</h3>
+          <h3 className="text-sm font-semibold">{props.title}</h3>
           {props.note && <span className="text-muted-foreground text-xs">{props.note}</span>}
         </summary>
         <div className="mt-2 flex flex-col gap-2">{!props.lazy || opened ? props.children : null}</div>

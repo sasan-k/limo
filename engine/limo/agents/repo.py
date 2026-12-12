@@ -6,25 +6,29 @@ from limo.store.db import connect
 
 _BY_REQUIREMENT = (
     "SELECT r.id, p.name AS project, r.agent, r.requirement, r.ticket, r.status, r.model,"
-    " r.output, r.error, r.created_at, r.finished_at, r.args, r.ticket_status, r.note, r.attempt"
+    " r.output, r.error, r.created_at, r.finished_at, r.args, r.ticket_status, r.note, r.attempt,"
+    " r.end_status"
     " FROM runs r JOIN projects p ON p.id = r.project_id"
     " WHERE r.project_id = ? AND r.requirement = ? ORDER BY r.created_at DESC"
 )
 _BY_TICKET = (
     "SELECT r.id, p.name AS project, r.agent, r.requirement, r.ticket, r.status, r.model,"
-    " r.output, r.error, r.created_at, r.finished_at, r.args, r.ticket_status, r.note, r.attempt"
+    " r.output, r.error, r.created_at, r.finished_at, r.args, r.ticket_status, r.note, r.attempt,"
+    " r.end_status"
     " FROM runs r JOIN projects p ON p.id = r.project_id"
     " WHERE r.project_id = ? AND r.ticket = ? ORDER BY r.created_at DESC"
 )
 _BY_ARGS = (
     "SELECT r.id, p.name AS project, r.agent, r.requirement, r.ticket, r.status, r.model,"
-    " r.output, r.error, r.created_at, r.finished_at, r.args, r.ticket_status, r.note, r.attempt"
+    " r.output, r.error, r.created_at, r.finished_at, r.args, r.ticket_status, r.note, r.attempt,"
+    " r.end_status"
     " FROM runs r JOIN projects p ON p.id = r.project_id"
     " WHERE r.project_id = ? AND r.agent = ? AND r.args = ? ORDER BY r.created_at DESC"
 )
 _BY_AGENT = (
     "SELECT r.id, p.name AS project, r.agent, r.requirement, r.ticket, r.status, r.model,"
-    " r.output, r.error, r.created_at, r.finished_at, r.args, r.ticket_status, r.note, r.attempt"
+    " r.output, r.error, r.created_at, r.finished_at, r.args, r.ticket_status, r.note, r.attempt,"
+    " r.end_status"
     " FROM runs r JOIN projects p ON p.id = r.project_id"
     " WHERE r.project_id = ? AND r.agent = ? ORDER BY r.created_at DESC LIMIT ?"
 )
@@ -70,7 +74,7 @@ class RunRepo:
             row = conn.execute(
                 "SELECT r.id, p.name AS project, r.agent, r.requirement, r.ticket, r.status, r.model,"
                 " r.output, r.error, r.created_at, r.finished_at, r.args, r.ticket_status, r.note,"
-                " r.attempt"
+                " r.attempt, r.end_status"
                 " FROM runs r JOIN projects p ON p.id = r.project_id WHERE r.id = ?",
                 (run_id,),
             ).fetchone()
@@ -84,7 +88,7 @@ class RunRepo:
             row = conn.execute(
                 "SELECT r.id, p.name AS project, r.agent, r.requirement, r.ticket, r.status, r.model,"
                 " r.output, r.error, r.created_at, r.finished_at, r.args, r.ticket_status, r.note,"
-                " r.attempt"
+                " r.attempt, r.end_status"
                 " FROM runs r JOIN projects p ON p.id = r.project_id"
                 " WHERE r.project_id = ? AND r.agent = ? AND r.requirement = ?"
                 " ORDER BY r.created_at DESC LIMIT 1",
@@ -121,7 +125,7 @@ class RunRepo:
             row = conn.execute(
                 "SELECT r.id, p.name AS project, r.agent, r.requirement, r.ticket, r.status, r.model,"
                 " r.output, r.error, r.created_at, r.finished_at, r.args, r.ticket_status, r.note,"
-                " r.attempt"
+                " r.attempt, r.end_status"
                 " FROM runs r JOIN projects p ON p.id = r.project_id"
                 " WHERE r.project_id = ? AND r.ticket = ? AND r.agent != 'resolver'"
                 " ORDER BY r.created_at DESC LIMIT 1",

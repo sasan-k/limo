@@ -70,25 +70,34 @@ async function openTicket(d: TicketDetail) {
   return within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
 }
 
-test("the overview shows total cost, review rounds against the limit, tries and where the ticket stands", async () => {
+test("the overview is plain text: big cost and tokens, then one quiet line of counts", async () => {
   const panel = await openTicket(inReview());
   const overview = within(await panel.findByRole("region", { name: "overview" }));
-  expect(within(overview.getByTestId("tile-cost")).getByText("$2.00")).toBeInTheDocument();
-  const rounds = overview.getByTestId("tile-review-rounds");
-  expect(rounds).toHaveTextContent("4 / 5");
-  expect(rounds.className).toContain("tone-warning"); // one round from the limit
-  expect(overview.getByTestId("tile-tries")).toHaveTextContent("0 · 2");
+  expect(overview.getByTestId("ticket-cost")).toHaveTextContent("$2.00");
+  expect(overview.getByTestId("ticket-numbers")).toHaveTextContent(
+    /3 turns · review rounds 4 of 5 · built 2×/,
+  );
   expect(overview.getByTestId("ticket-health")).toHaveTextContent("Waiting on reviewers");
+  expect(overview.queryByTestId("tile-cost")).toBeNull();
   expect(calls.some((c) => c.path.endsWith("/docs"))).toBe(false); // spec, scenarios, plan load on demand
   expect(calls.some((c) => c.path.endsWith("/TKT-1?docs=false"))).toBe(true);
 });
 
-test("the back and forth lists runs and the move that sent the ticket back", async () => {
+test("turns list every run newest first; a turn opens to why, outcome and numbers", async () => {
   const panel = await openTicket(inReview());
-  const loop = within(await panel.findByRole("region", { name: "back and forth" }));
-  expect(loop.getByText("1 time sent back")).toBeInTheDocument();
-  expect(loop.getAllByText("Build #2").length).toBeGreaterThan(0);
-  expect(loop.getByText("New review comments on PR #51")).toBeInTheDocument();
+  const list = within(await panel.findByRole("region", { name: "turns" }));
+  const rows = list
+    .getAllByRole("button", { expanded: true })
+    .concat(list.getAllByRole("button", { expanded: false }));
+  expect(rows.map((r) => r.textContent)).toEqual(
+    expect.arrayContaining([expect.stringContaining("Build 2"), expect.stringContaining("Plan 1")]),
+  );
+  const open = within(list.getByTestId("turn-detail")); // the newest, Build 2
+  expect(open.getByText("Why")).toBeInTheDocument();
+  expect(open.getByText("$1.00")).toBeInTheDocument();
+  fireEvent.click(list.getByRole("button", { name: /Plan 1/ }));
+  expect(list.getAllByTestId("turn-detail")).toHaveLength(2);
+  expect(list.getByText("The ticket was picked up from To do")).toBeInTheDocument();
 });
 
 test("health: an agent at work, a person to answer, or quiet for too long", () => {

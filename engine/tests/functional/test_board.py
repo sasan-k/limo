@@ -120,6 +120,7 @@ def test_ft_13_12_ticket_detail_has_scenarios_plan_and_runs(
     assert body["plan"].startswith("# TKT-1")
     assert [x["id"] for x in body["runs"]] == [run["id"]]
     assert body["runs"][0]["agent"] == "plan"
+    assert body["runs"][0]["end_status"] == "todo"  # where the run left the ticket (it moved later, by hand)
 
 
 def test_ft_13_13_ticket_without_plan_or_runs(client: TestClient, tmp_path: Path) -> None:

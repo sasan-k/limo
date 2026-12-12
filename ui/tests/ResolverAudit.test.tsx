@@ -1,7 +1,7 @@
 import { fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import type { ResolverAudit } from "@/api/types";
+import type { ResolverAudit, TicketDetail } from "@/api/types";
 
 import { board, detail } from "./boardFixtures";
 import { renderApp, serveApi } from "./harness";
@@ -49,6 +49,37 @@ const APPLIED: ResolverAudit = {
   ],
 };
 
+/** Plan, a build that stopped, the resolver (run r1) and the re-plan it asked for. */
+function withResolver(): TicketDetail {
+  const d = detail();
+  const plan = d.runs[0]!;
+  const at = (m: number) => `2026-11-26T15:${String(m).padStart(2, "0")}:00+00:00`;
+  return {
+    ...d,
+    runs: [
+      {
+        ...plan,
+        id: "p2",
+        attempt: 2,
+        ticket_status: "planned",
+        end_status: "planned",
+        created_at: at(30),
+        note: "add the route",
+      },
+      { ...plan, id: "r1", agent: "resolver", output: null, created_at: at(20), args: "incident=2" },
+      {
+        ...plan,
+        id: "b1",
+        agent: "build",
+        ticket_status: "planned",
+        end_status: "planned",
+        created_at: at(10),
+      },
+      { ...plan, ticket_status: "todo", end_status: "planned" },
+    ],
+  };
+}
+
 beforeEach(() => {
   window.matchMedia = vi.fn().mockReturnValue({ matches: false });
 });
@@ -72,18 +103,24 @@ test("the Resolver page shows why, who sent it, what the resolver did and the re
   expect(screen.queryByRole("article", { name: "TKT-1 incident 2" })).toBeNull();
 });
 
-test("ticket details show that ticket's resolver audit", async () => {
+test("a resolver turn says why it ran and what it chose; the build after it says the resolver sent it", async () => {
   serveApi({
     current: {
       "/api/projects": [{ name: "shop" }],
       "/api/projects/shop/board": board("planned"),
-      "/api/projects/shop/board/TKT-1": detail(),
-      "/api/projects/shop/resolver-audit?ticket=TKT-1": [ENTRY],
+      "/api/projects/shop/board/TKT-1": withResolver(),
+      "/api/projects/shop/resolver-audit?ticket=TKT-1": [{ ...ENTRY, outcome: "applied" }],
     },
   });
   renderApp("Board");
   fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
   const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
-  const section = within(await panel.findByRole("region", { name: "resolver" }));
-  expect(section.getByText(ENTRY.outcome_text)).toBeInTheDocument();
+  const turns = within(await panel.findByRole("region", { name: "turns" }));
+  // newest first: Plan 2 (open), Resolver 1, Build 1, Plan 1
+  const open = within(turns.getByTestId("turn-detail"));
+  expect(await open.findByText("The resolver asked for a new plan")).toBeInTheDocument();
+  expect(open.getByText("add the route")).toBeInTheDocument();
+  fireEvent.click(turns.getByRole("button", { name: /Resolver 1/ }));
+  expect(await turns.findByText(ENTRY.why)).toBeInTheDocument();
+  expect(turns.getAllByText("Asked for a new plan").length).toBeGreaterThan(0);
 });

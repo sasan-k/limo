@@ -53,6 +53,7 @@ class Run(BaseModel):
     cost: str | None = None
     args: str | None = None
     ticket_status: str | None = None
+    end_status: str | None = None  # the ticket's status when the run finished (None: unfinished or older run)
     note: str | None = None
     attempt: int = 1
     tool_calls: int | None = None  # tools the agent called in this run
