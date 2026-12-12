@@ -14,7 +14,7 @@ test("FT-13.11 board, ticket details and inbox render in light and dark with AA 
     expect((await new AxeBuilder({ page }).withRules(["color-contrast"]).analyze()).violations).toEqual([]);
     await page.getByTestId("ticket-TKT-2").click();
     const panel = page.getByRole("dialog", { name: "ticket TKT-2" });
-    await panel.getByRole("region", { name: "scenarios" }).getByText("Scenarios").click();
+    await panel.getByRole("tab", { name: /^Scenarios/ }).click();
     await expect(panel.getByText(/Scenario: Cart total includes tax/)).toBeVisible();
     expect((await new AxeBuilder({ page }).withRules(["color-contrast"]).analyze()).violations).toEqual([]);
     await panel.getByRole("button", { name: "Close" }).click();

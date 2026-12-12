@@ -16,7 +16,8 @@ import { TicketSpend } from "@/components/TicketSpend";
 import { Button } from "@/components/ui/button";
 import { HUE_SOFT, requirementHue } from "@/lib/hues";
 import { cn } from "@/lib/utils";
-import { Fold } from "@/components/Fold";
+import { Tabs } from "@/components/Tabs";
+import type { Tab } from "@/components/Tabs";
 import { useTicketActions } from "@/components/TicketActionBar";
 import { TicketOverview } from "@/components/TicketOverview";
 import { TicketTurns } from "@/components/TicketTurns";
@@ -69,7 +70,9 @@ function useDocs(project: string, id: string) {
 }
 
 /** One of the ticket's long texts, fetched when its fold first opens. */
-function DocBody(props: { project: string; id: string; pick: "spec" | "scenarios" | "plan" }) {
+type DocPick = "spec" | "scenarios" | "plan";
+
+function DocBody(props: { project: string; id: string; pick: DocPick }) {
   const docs = useDocs(props.project, props.id);
   if (docs.isPending) return <Loading label="Loading" />;
   if (docs.isError) return <ErrorNote message={docs.error.message} />;
@@ -136,30 +139,43 @@ function Brief({ brief }: { brief: string | null | undefined }) {
 }
 
 function Body({ project, detail }: { project: string; detail: TicketDetail }) {
-  const id = detail.ticket.id;
   return (
     <>
       <TicketTurns project={project} detail={detail} />
       <Brief brief={detail.brief} />
-      <div className="flex flex-col gap-3">
-        <Fold label="spec" title="Spec" lazy>
-          <DocBody project={project} id={id} pick="spec" />
-        </Fold>
-        <Fold label="scenarios" title="Scenarios" lazy note={detail.ticket.scenarios.join(" ")}>
-          <DocBody project={project} id={id} pick="scenarios" />
-        </Fold>
-        <Fold label="plan" title="Plan" lazy>
-          <DocBody project={project} id={id} pick="plan" />
-        </Fold>
-        <TicketSpend runs={detail.runs} />
-        <TicketMergeLog log={detail.merge_log} />
-        <TicketHistory moves={detail.moves} />
-        <Fold label="details" title="Details">
-          <Facts project={project} detail={detail} />
-        </Fold>
-      </div>
+      <TicketTabs project={project} detail={detail} />
     </>
   );
+}
+
+/** Spec, scenarios, plan, cost, merge log, history and details, one at a time under a row of tabs; the
+ * docs load when their tab opens. Cost and merge log only once there is something in them. */
+function TicketTabs({ project, detail }: { project: string; detail: TicketDetail }) {
+  const id = detail.ticket.id;
+  const doc = (pick: DocPick) => () => <DocBody project={project} id={id} pick={pick} />;
+  const tabs: (Tab | false)[] = [
+    { label: "spec", title: "Spec", render: doc("spec") },
+    {
+      label: "scenarios",
+      title: "Scenarios",
+      note: String(detail.ticket.scenarios.length || ""),
+      render: doc("scenarios"),
+    },
+    { label: "plan", title: "Plan", render: doc("plan") },
+    detail.runs.length > 0 && {
+      label: "cost by agent",
+      title: "Cost",
+      render: () => <TicketSpend runs={detail.runs} />,
+    },
+    detail.merge_log.length > 0 && {
+      label: "merge-log",
+      title: "Merge log",
+      render: () => <TicketMergeLog log={detail.merge_log} />,
+    },
+    { label: "history", title: "History", render: () => <TicketHistory moves={detail.moves} /> },
+    { label: "details", title: "Details", render: () => <Facts project={project} detail={detail} /> },
+  ];
+  return <Tabs label="ticket sections" tabs={tabs.filter((t): t is Tab => t !== false)} />;
 }
 
 /** A loaded ticket: its overview with the ⋯ actions menu beside the title, what waits on it, what an action

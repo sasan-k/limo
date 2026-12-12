@@ -79,7 +79,6 @@ test("the overview is plain text: big cost and tokens, then one quiet line of co
   );
   expect(overview.getByTestId("ticket-health")).toHaveTextContent("Waiting on reviewers");
   expect(overview.queryByTestId("tile-cost")).toBeNull();
-  expect(calls.some((c) => c.path.endsWith("/docs"))).toBe(false); // spec, scenarios, plan load on demand
   expect(calls.some((c) => c.path.endsWith("/TKT-1?docs=false"))).toBe(true);
 });
 

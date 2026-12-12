@@ -99,8 +99,9 @@ export function card(overrides: Partial<AgentCard> = {}): AgentCard {
 }
 
 /** Opens the ticket details folds with these titles (their content may load on first open). */
-export async function openFolds(panel: ReturnType<typeof within>, ...titles: string[]): Promise<void> {
-  for (const title of titles) fireEvent.click(await panel.findByRole("heading", { name: title }));
+/** Open a tab of the ticket details (Spec, Scenarios, Plan, Cost, Merge log, History, Details). */
+export async function openTab(panel: ReturnType<typeof within>, title: RegExp): Promise<void> {
+  fireEvent.click(await panel.findByRole("tab", { name: title }));
 }
 
 type Scope = Pick<typeof screen, "findByRole" | "getByRole">;

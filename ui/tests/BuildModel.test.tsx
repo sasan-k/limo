@@ -4,7 +4,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import type { BuildModel } from "@/api/types";
 
 import { board, detail } from "./boardFixtures";
-import { renderApp, serveApi } from "./harness";
+import { openTab, renderApp, serveApi } from "./harness";
 
 beforeEach(() => {
   vi.unstubAllGlobals();
@@ -37,7 +37,9 @@ function serve(buildModel: BuildModel) {
 async function panel() {
   renderApp("Board");
   fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
-  return within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
+  const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
+  await openTab(panel, /^Details$/);
+  return panel;
 }
 
 test("a planned ticket shows the plan's build model and complexity; picking another saves it", async () => {

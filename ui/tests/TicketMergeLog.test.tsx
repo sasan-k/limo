@@ -4,7 +4,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import type { MrLogEntry } from "@/api/types";
 
 import { board, detail } from "./boardFixtures";
-import { renderApp, serveApi } from "./harness";
+import { openTab, renderApp, serveApi } from "./harness";
 
 const REFUSED: MrLogEntry = {
   number: 7,
@@ -43,6 +43,7 @@ test("ticket details show what each MR check did about merging, a repeated line 
   open([REFUSED, OFF]);
   fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
   const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
+  await openTab(panel, /^Merge log$/);
   const log = within(await panel.findByRole("region", { name: "merge-log" }));
   const lines = log.getAllByRole("listitem");
   expect(lines[0]).toHaveTextContent(REFUSED.text);
@@ -56,6 +57,6 @@ test("no merge log before the ticket has an MR", async () => {
   open([]);
   fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
   const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
-  await panel.findByRole("region", { name: "history" });
-  expect(panel.queryByRole("region", { name: "merge-log" })).toBeNull();
+  await panel.findByRole("tab", { name: /^History$/ });
+  expect(panel.queryByRole("tab", { name: /^Merge log$/ })).toBeNull();
 });

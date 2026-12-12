@@ -4,7 +4,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import type { Board, TicketMove } from "@/api/types";
 
 import { board, detail } from "./boardFixtures";
-import { renderApp, serveApi } from "./harness";
+import { openTab, renderApp, serveApi } from "./harness";
 
 const BACK: TicketMove = {
   at: "2026-12-06T15:00:00+00:00",
@@ -62,6 +62,7 @@ test("ticket details list every move, newest first, with who and why", async () 
   open(withMove(BACK), [BACK, BUILT]);
   fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
   const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
+  await openTab(panel, /^History$/);
   const history = within(await panel.findByRole("region", { name: "history" }));
   const moves = history.getAllByRole("listitem");
   expect(moves[0]).toHaveTextContent("blocked → todo");
