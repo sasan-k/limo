@@ -116,11 +116,11 @@ test("a resolver turn says why it ran and what it chose; the build after it says
   fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
   const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
   const turns = within(await panel.findByRole("region", { name: "turns" }));
-  // newest first: Plan 2 (open), Resolver 1, Build 1, Plan 1
+  // in order: Plan 1, Build 1, Resolver, Plan 2 (shown)
   const open = within(turns.getByTestId("turn-detail"));
   expect(await open.findByText("The resolver asked for a new plan")).toBeInTheDocument();
   expect(open.getByText("add the route")).toBeInTheDocument();
-  fireEvent.click(turns.getByRole("button", { name: /^Resolver 1/ }));
+  fireEvent.click(turns.getByRole("button", { name: /^Resolver/ }));
   expect(await turns.findByText(ENTRY.why)).toBeInTheDocument();
   expect(turns.getAllByText("Asked for a new plan").length).toBeGreaterThan(0);
 });

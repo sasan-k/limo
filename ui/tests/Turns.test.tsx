@@ -56,7 +56,7 @@ function story(): { runs: Run[]; audit: ResolverAudit } {
 test("each turn says why it ran and how it ended, in order", () => {
   const { runs, audit } = story();
   const t = turns(runs, [], [audit]);
-  expect(t.map((x) => x.title)).toEqual(["Plan 1", "Build 1", "Resolver 1", "Build 2"]);
+  expect(t.map((x) => x.title)).toEqual(["Plan 1", "Build 1", "Resolver", "Build 2"]);
   expect(t[0]).toMatchObject({
     why: "The ticket was picked up from To do",
     outcome: { text: "Moved on" },
@@ -92,7 +92,7 @@ test("a failed run, a review fix pass and a retry after a failure", () => {
   expect(t[0]!.outcome).toEqual({ tone: "danger", text: "Failed" });
   expect(t[1]!.why).toBe("Another try: Build 1 ended “failed”");
   expect(t[2]).toMatchObject({
-    title: "Review fix 2",
+    title: "Fix review round 2",
     why: "Fix the comments from review round 2",
     quote: "rename total()",
   });
@@ -101,4 +101,15 @@ test("a failed run, a review fix pass and a retry after a failure", () => {
 test("lead skips headings, bold labels and lists", () => {
   expect(lead("# Title\n\n**Why**\n\n- x\n\nIt worked.\n\nMore.")).toBe("It worked.");
   expect(lead(null)).toBeNull();
+});
+
+test("review fix passes are named by their round, a second pass of one round as another try", () => {
+  const fix = (id: string, minute: number, round: number): Run =>
+    run(id, minute, { agent: "build", args: `review=${round}`, ticket_status: "planned" });
+  const runs = [fix("f3", 50, 4), fix("f2", 40, 1), fix("f1", 30, 1)];
+  expect(turns(runs, [], []).map((t) => t.title)).toEqual([
+    "Fix review round 1",
+    "Fix review round 1 · try 2",
+    "Fix review round 4",
+  ]);
 });

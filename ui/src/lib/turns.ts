@@ -6,7 +6,7 @@ import type { Tone } from "@/lib/status";
 export type Turn = {
   n: number; // 1 = the ticket's first run
   run: Run;
-  title: string; // "Build 2", "Review fix 3", "Resolver 4"
+  title: string; // "Build 2", "Fix review round 3", "Resolver"
   why: string;
   quote: string | null; // the words behind the why: a human reply, a replan fix, review comments
   outcome: { tone: Tone; text: string };
@@ -197,12 +197,15 @@ function seconds(run: Run): number | null {
   return Math.max(0, Math.round((Date.parse(run.finished_at) - Date.parse(run.created_at)) / 1000));
 }
 
+/** "Plan 1", "Build 2"; a review fix pass by its round ("Fix review round 3", "… · try 2" when the round
+ * needed another pass); the resolver unnumbered (its detail says why it ran). */
 function titleOf(run: Run, counts: Map<string, number>): string {
   const round = reviewRound(run);
-  const key = round ? "review fix" : run.agent;
+  const key = round ? `review ${round}` : run.agent;
   const k = (counts.get(key) ?? 0) + 1;
   counts.set(key, k);
-  if (round) return `Review fix ${round}`;
+  if (round) return k > 1 ? `Fix review round ${round} · try ${k}` : `Fix review round ${round}`;
+  if (run.agent === "resolver") return "Resolver";
   return `${AGENT[run.agent] ?? run.agent} ${k}`;
 }
 
