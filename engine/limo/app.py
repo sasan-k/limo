@@ -227,6 +227,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     reviewers = ReviewerRepo(settings.db_path)
     labels = LabelRepo(settings.db_path)
     auto_merge = AutoMergeRepo(settings.db_path)
+    review_todos = ReviewTodoRepo(settings.db_path)
     shipping = ShippingService(
         git,
         host,
@@ -239,13 +240,14 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             IncidentRepo(settings.db_path),
             settings.review_round_limit,
             settings.review_after_pipeline,
+            review_todos,
         ),
         board,
         worktrees,
     )
     incident_repo = IncidentRepo(settings.db_path)
     artifact_branches = ArtifactBranchRepo(settings.db_path)
-    review_stores = ReviewStores(artifact_branches, ReviewTodoRepo(settings.db_path), reviewers)
+    review_stores = ReviewStores(artifact_branches, review_todos, reviewers)
     reviews = ArtifactReviews(review_stores, host, project_repos)
     requirements = RequirementService(
         RequirementRepo(settings.db_path),

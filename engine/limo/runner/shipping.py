@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+from limo.artifacts.todos import ReviewTodoRepo, TodoSubject
 from limo.common.errors import Conflict, ExternalError
 from limo.hosts.issue_repo import IssueRepo
 from limo.hosts.ports import (
@@ -121,7 +122,7 @@ def no_action(body: str) -> bool:
 ANSWERS_SHOWN = 6000  # characters of a fix pass's answers quoted in the re-review ask
 
 
-def _ask_again(asked: list[str], answers: str) -> str:
+def _ask_again(asked: list[str], answers: str, changed: bool = True) -> str:
     """The re-review ask after a fix pass: its answer to each comment, and to check those items only. A
     fresh full review each round found new things every time: rounds without end."""
     names = " ".join(f"@{u}" for u in asked)
@@ -133,13 +134,22 @@ def _ask_again(asked: list[str], answers: str) -> str:
     if not answers.strip():
         return f"{head} The agent pushed fixes for your comments: check they are addressed.{rule}"
     shown = answers if len(answers) <= ANSWERS_SHOWN else answers[:ANSWERS_SHOWN].rstrip() + "\n…"
+    what = "" if changed else " It changed no code this round."
     return (
-        f"{head} The agent answered each comment below (✅ done, with proof · ❓ a question for you)."
+        f"{head}{what} The agent answered each comment below (✅ done, with proof · ❓ a question for you)."
         f" Check these items.{rule}\n\n{shown.strip()}"
     )
 
 
 _ANSWERS = re.compile(r"-build-review-(\d+)\.md$")
+_QUESTION = re.compile(r"❓\s*(.+?)(?=(?:✅|❓)|\n\s*\n|\Z)", re.DOTALL)
+QUESTION_MAX = 600
+
+
+def questions(answers: str) -> list[str]:
+    """A fix pass's ❓ items: what it could not do or decide (a question for the reviewer or for you)."""
+    found = (" ".join(m.group(1).split()) for m in _QUESTION.finditer(answers))
+    return [q if len(q) <= QUESTION_MAX else q[: QUESTION_MAX - 1].rstrip() + "…" for q in found if q]
 
 
 def fix_answers(workspace: Path, ticket: str, after: int = 0) -> tuple[int, str] | None:
@@ -203,6 +213,7 @@ class ShipStores:
     rounds: ReviewRounds | None = None  # escalations of too many review rounds
     round_limit: int = 0  # review rounds before a person decides (0: no limit)
     after_pipeline: bool = False  # ask reviewers only once the MR's pipeline passed (repos with CI)
+    todos: ReviewTodoRepo | None = None  # a fix pass's ❓ items wait in the Inbox as to-dos of the ticket
 
 
 class ShippingService:
@@ -218,6 +229,7 @@ class ShippingService:
         self._rounds = stores.rounds
         self._round_limit = stores.round_limit
         self._after_pipeline = stores.after_pipeline
+        self._todos = stores.todos
         self._worktrees = worktrees
         self._host = host
         self._mrs = stores.mrs
@@ -487,10 +499,8 @@ class ShippingService:
             if status.approved:
                 return
             if status.head_sha and status.head_sha == mr.asked_sha:  # nothing new to review since last asked
-                if answers is not None:  # a fix pass that only asked questions: they still reach the reviewer
-                    note = f"{LIMO_MARK}\nThe agent's answers (no code change):\n\n{answers[1]}"
-                    self._host.comment_merge_request(host_project, mr.number, note)
-                    self._mrs.set_answered(mr.id, answers[0])
+                if answers is not None:  # a fix pass with no code change: its answers still need a reader
+                    self._answers_only(project, mr, host_project, users, answers)
                 return
             asked = self._host.request_review(host_project, mr.number, users) if users else []
             if mr.ask_pending == "fix":  # after a fix pass: check its items, never a fresh full review
@@ -503,8 +513,44 @@ class ShippingService:
             self._mrs.set_asked(mr.id, status.head_sha)
             if answers is not None:
                 self._mrs.set_answered(mr.id, answers[0])
+                self._leave_questions(project, mr, answers[1])
         except HostError as e:
             log.warning("MR %s of %s: review not requested: %s", mr.number, mr.ticket, e)
+
+    def _answers_only(
+        self,
+        project: Project,
+        mr: MrRecord,
+        host_project: HostProject,
+        users: list[str],
+        answers: tuple[int, str],
+    ) -> None:
+        """A fix pass that pushed no commit: ask the reviewers to check its answers, once per streak of such
+        rounds (a second one in a row only posts the answers: a reviewer bot's edits cannot loop). Its ❓
+        items go to the Inbox."""
+        k, text = answers
+        if mr.quiet_asked and mr.quiet_asked == mr.answered:
+            note = f"{LIMO_MARK}\nThe agent's answers (no code change):\n\n{text}"
+            self._host.comment_merge_request(host_project, mr.number, note)
+            self._mrs.log(mr.id, f"Answers of round {k} posted (no code change; reviewers asked last round)")
+        else:
+            asked = self._host.request_review(host_project, mr.number, users) if users else []
+            body = _ask_again(asked, text, changed=False)
+            self._host.comment_merge_request(host_project, mr.number, f"{LIMO_MARK}\n{body}")
+            self._mrs.set_quiet_asked(mr.id, k)
+            self._mrs.log(mr.id, f"Asked to check the answers of round {k} (no code change)")
+        self._mrs.set_answered(mr.id, k)
+        self._leave_questions(project, mr, text)
+
+    def _leave_questions(self, project: Project, mr: MrRecord, answers: str) -> None:
+        """Each ❓ item of a fix pass becomes an Inbox to-do of the ticket, linked to the MR (once)."""
+        found = questions(answers)
+        if self._todos is None or not found:
+            return
+        repo = self._worktrees.repo(project, mr.ticket)
+        subject = TodoSubject(project.id, repo.name, mr.ticket)
+        still_open = {t.body for t in self._todos.open_for(subject)}
+        self._todos.add(subject, [q for q in found if q not in still_open], mr.url)
 
     def _open_auto_merge(self, project: Project, mr: MrRecord, waiting: bool) -> None:
         """A new MR: auto-merge on when its repo sets it, once its depends_on tickets are done (`waiting`:

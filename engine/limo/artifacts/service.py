@@ -129,6 +129,7 @@ class ArtifactReviews:
                 project=t.project,
                 repo=t.repo,
                 subject=t.subject,
+                ticket=t.subject if t.subject.startswith("TKT-") else None,  # a fix pass's ❓ item
                 kind="todo",
                 reason=t.body,
                 created_at=t.created_at,

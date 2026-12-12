@@ -16,7 +16,7 @@ class ReviewTodo:
     id: str
     project: str
     repo: str
-    subject: str  # 'architecture' or 'RQ-n'
+    subject: str  # 'architecture', 'RQ-n', or 'TKT-n' (a ticket fix pass's ❓ item)
     body: str
     link: str | None  # the MR
     created_at: str
