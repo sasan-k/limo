@@ -23,11 +23,11 @@ import { createElement } from "react";
 
 /** One icon per page (ui.md › Icons). */
 export const PAGE_ICON = {
+  Board: SquareKanban,
   Home: LayoutDashboard,
   Agents: Bot,
   Plan: FileText,
   Architecture: Blocks,
-  Board: SquareKanban,
   Inbox: Inbox,
   Prompts: ScrollText,
   Cost: Coins,

@@ -110,7 +110,7 @@ test("FT-30.13 Home lists every repo of the project with its default branch", as
     primary: false,
   };
   serveShop([QUESTION], [SHOP_REPO, web]);
-  renderApp();
+  renderApp("Home");
   const repos = within(await screen.findByRole("list", { name: "repos" }));
   await vi.waitFor(() => expect(repos.getAllByRole("listitem")).toHaveLength(2));
   expect(repos.getAllByRole("listitem").map((li) => li.textContent)).toEqual([
@@ -119,9 +119,13 @@ test("FT-30.13 Home lists every repo of the project with its default branch", as
   ]);
 });
 
-test("Home opens first and shows the project with its headline numbers", async () => {
+test("Board opens first, Home is second; Home shows the project with its headline numbers", async () => {
   serveShop();
   renderApp();
+  const nav = within(screen.getByRole("navigation", { name: "pages" })).getAllByRole("button");
+  expect(nav.slice(0, 2).map((b) => b.textContent)).toEqual(["Board", "Home"]);
+  expect(nav[0]).toHaveAttribute("aria-current", "page");
+  fireEvent.click(nav[1]!);
   expect(await screen.findByTestId("home-project")).toHaveTextContent("shop");
   expect(await screen.findByText("main")).toBeInTheDocument();
   await vi.waitFor(() => expect(stat("Tickets")).toBe("4"));
@@ -134,7 +138,7 @@ test("Home opens first and shows the project with its headline numbers", async (
 
 test("Home splits tickets by stage and shows each requirement's progress and cost", async () => {
   serveShop();
-  renderApp();
+  renderApp("Home");
   const stages = within(await screen.findByRole("region", { name: "Tickets" }));
   await vi.waitFor(() => expect(stages.getByTestId("stage-done")).toHaveTextContent("250%"));
   expect(stages.getByTestId("stage-progress")).toHaveTextContent("125%");
@@ -148,7 +152,7 @@ test("Home splits tickets by stage and shows each requirement's progress and cos
 
 test("Home lists agent activity, cost per agent and what needs you; links open the pages", async () => {
   serveShop();
-  renderApp();
+  renderApp("Home");
   const activity = within(await screen.findByRole("region", { name: "Agent activity" }));
   const rows = await activity.findAllByTestId(/^activity-/);
   expect(rows.map((r) => r.dataset.testid)).toEqual(["activity-build", "activity-plan"]);
@@ -163,6 +167,6 @@ test("Home lists agent activity, cost per agent and what needs you; links open t
 
 test("Home with nothing waiting says so", async () => {
   serveShop([]);
-  renderApp();
+  renderApp("Home");
   expect(await screen.findByText("Nothing waiting for you.")).toBeInTheDocument();
 });

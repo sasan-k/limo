@@ -24,11 +24,11 @@ import { SettingsPage } from "@/pages/SettingsPage";
 import { TokensPage } from "@/pages/TokensPage";
 
 const PAGES = {
+  Board: BoardPage,
   Home: HomePage,
   Agents: AgentsPage,
   Plan: PlanPage,
   Architecture: ArchitecturePage,
-  Board: BoardPage,
   Inbox: InboxPage,
   Prompts: PromptsPage,
   Cost: CostPage,
@@ -83,7 +83,7 @@ function TopBar({ page, go }: { page: PageName; go: (page: PageName) => void }) 
 
 export function App() {
   useLiveEvents();
-  const [page, setPage] = useState<PageName>("Home");
+  const [page, setPage] = useState<PageName>("Board");
   const Page: ComponentType<{ go: Go }> = PAGES[page];
   return (
     <ProjectProvider>
