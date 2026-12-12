@@ -55,9 +55,11 @@ test("FT-13.18 Queue to plan in ticket details queues the ticket; Back to todo d
   const planned = page.getByRole("region", { name: "planning" });
   await page.getByTestId("ticket-TKT-3").click();
   const panel = page.getByRole("dialog", { name: "ticket TKT-3" });
-  await panel.getByRole("button", { name: "Queue to plan" }).click();
+  await panel.getByRole("button", { name: "Ticket actions" }).click();
+  await panel.getByRole("menuitem", { name: "Queue to plan" }).click();
   await expect(planned.getByTestId("ticket-TKT-3")).toHaveAttribute("data-queued", "true");
-  await panel.getByRole("button", { name: "Back to todo" }).click();
+  await panel.getByRole("button", { name: "Ticket actions" }).click();
+  await panel.getByRole("menuitem", { name: "Back to todo" }).click();
   await expect(page.getByRole("region", { name: "todo" }).getByTestId("ticket-TKT-3")).toBeVisible();
 });
 

@@ -114,3 +114,18 @@ test("health: an agent at work, a person to answer, or quiet for too long", () =
   } as unknown as InboxItem;
   expect(ticketHealth(d, item, false, at)).toMatchObject({ label: "Waiting on you", text: "Retry?" });
 });
+
+test("actions sit in a ⋯ menu beside the title; Escape closes the menu, not the details", async () => {
+  const panel = await openTicket(inReview());
+  fireEvent.click(await panel.findByRole("button", { name: "Ticket actions" }));
+  const menu = within(panel.getByRole("menu", { name: "Ticket actions" }));
+  expect(menu.getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
+    "Check MR",
+    "Fix on MR…",
+    "What happened?",
+    "Summarize",
+  ]);
+  fireEvent.keyDown(menu.getByRole("menuitem", { name: "Check MR" }), { key: "Escape" });
+  expect(panel.queryByRole("menu")).toBeNull();
+  expect(screen.getByRole("dialog", { name: "ticket TKT-1" })).toBeInTheDocument();
+});

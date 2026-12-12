@@ -88,6 +88,8 @@ test("a ticket in review shows its overview, actions and turns with AA contrast"
     await page.getByTestId("ticket-TKT-2").click();
     const panel = page.getByRole("dialog", { name: "ticket TKT-2" });
     await expect(panel.getByTestId("ticket-health")).toContainText("Waiting on reviewers");
+    await panel.getByRole("button", { name: "Ticket actions" }).click();
+    await expect(panel.getByRole("menuitem", { name: "Check MR" })).toBeVisible();
     const turns = panel.getByRole("region", { name: "turns" });
     await expect(turns.getByTestId("turn-detail")).toContainText("Why");
     await expect(panel.getByTestId("ticket-cost")).toBeVisible();

@@ -3,7 +3,6 @@ import { ScrollText } from "lucide-react";
 
 import { getJson, postJson } from "@/api/client";
 import type { TicketSummary as Summary } from "@/api/types";
-import { Button } from "@/components/ui/button";
 import { formatTime, formatUsd } from "@/lib/format";
 
 /** "claude-haiku-5-5" → "Haiku 5.5". */
@@ -45,16 +44,6 @@ export function useTicketSummary(project: string, id: string) {
     onSuccess: (data) => queryClient.setQueryData(key, data),
   });
   return { latest, run };
-}
-
-export function SummarizeButton({ summary }: { summary: ReturnType<typeof useTicketSummary> }) {
-  const { latest, run } = summary;
-  return (
-    <Button size="sm" variant="outline" disabled={run.isPending} onClick={() => run.mutate()}>
-      <ScrollText aria-hidden className={run.isPending ? "motion-safe:animate-pulse" : undefined} />
-      {run.isPending ? "Summarizing…" : latest.data ? "Summarize again" : "Summarize"}
-    </Button>
-  );
 }
 
 /** The latest summary as a card; nothing before the first one. */

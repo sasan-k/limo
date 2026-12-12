@@ -4,7 +4,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import type { Board } from "@/api/types";
 
 import { board, detail } from "./boardFixtures";
-import { renderApp, serveApi } from "./harness";
+import { renderApp, serveApi, pickAction } from "./harness";
 
 const MR = {
   number: 51,
@@ -52,7 +52,7 @@ test("Check MR on an open MR reads it now and says what it found", async () => {
   });
   fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
   const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
-  fireEvent.click(await panel.findByRole("button", { name: "Check MR" }));
+  await pickAction(panel, /^Check MR$/);
   expect(await panel.findByText("New review comments: Build will fix them.")).toBeInTheDocument();
   expect(calls.some((c) => c.method === "POST" && c.path === "/api/projects/shop/poll")).toBe(true);
 });
@@ -144,7 +144,7 @@ test("Review feedback typed in the details goes to Build for a fix on the same M
   fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
   const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
   expect(panel.queryByLabelText("Tell Build what to fix on this MR")).toBeNull(); // one box, on demand
-  fireEvent.click(await panel.findByRole("button", { name: "Fix on MR" }));
+  await pickAction(panel, /^Fix on MR/);
   fireEvent.change(panel.getByLabelText("Tell Build what to fix on this MR"), {
     target: { value: "Use Decimal for money" },
   });

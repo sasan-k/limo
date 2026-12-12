@@ -71,7 +71,8 @@ test("What is it doing? shows a running run's live activity in ticket details", 
   await page.getByRole("navigation", { name: "pages" }).getByRole("button", { name: "Board" }).click();
   await page.getByTestId("ticket-TKT-2").click();
   const panel = page.getByRole("dialog", { name: "ticket TKT-2" });
-  await panel.getByRole("button", { name: "What is it doing?" }).click();
+  await panel.getByRole("button", { name: "Ticket actions" }).click();
+  await panel.getByRole("menuitem", { name: "What is it doing?" }).click();
   const activity = panel.getByRole("region", { name: "activity of the build run" });
   await expect(activity.getByText("last agent event 10m 00s ago")).toBeVisible();
   await expect(activity.getByRole("region", { name: "steps" }).getByText("1 of 3 passed")).toBeVisible();
@@ -89,15 +90,17 @@ test("What is it doing? shows a running run's live activity in ticket details", 
     activity.getByRole("table", { name: "last tool calls" }).getByText("src/cart.py"),
   ).toBeVisible();
   expect((await new AxeBuilder({ page }).withRules(["color-contrast"]).analyze()).violations).toEqual([]);
-  await panel.getByRole("button", { name: "What is it doing?" }).click();
+  await panel.getByRole("button", { name: "Ticket actions" }).click();
+  await panel.getByRole("menuitem", { name: "What is it doing?" }).click();
   await expect(activity).toBeHidden();
 });
 
-test("a ticket with no run under way has no What is it doing? button", async ({ page }) => {
+test("a ticket with no run under way has no What is it doing? action", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("navigation", { name: "pages" }).getByRole("button", { name: "Board" }).click();
   await page.getByTestId("ticket-TKT-2").click();
   const panel = page.getByRole("dialog", { name: "ticket TKT-2" });
   await expect(panel.getByRole("heading", { name: /./ }).first()).toBeVisible();
-  await expect(panel.getByRole("button", { name: "What is it doing?" })).toHaveCount(0);
+  await panel.getByRole("button", { name: "Ticket actions" }).click();
+  await expect(panel.getByRole("menuitem", { name: "What is it doing?" })).toHaveCount(0);
 });

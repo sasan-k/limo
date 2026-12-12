@@ -4,7 +4,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import type { TicketSummary } from "@/api/types";
 
 import { board, detail } from "./boardFixtures";
-import { renderApp, serveApi } from "./harness";
+import { renderApp, serveApi, menuItem, pickAction } from "./harness";
 
 const URL = "/api/projects/shop/board/TKT-1/summary";
 const SUMMARY: TicketSummary = {
@@ -40,12 +40,12 @@ async function openDetails() {
 test("Summarize asks the engine and shows the bullets with model, cost and time", async () => {
   const calls = open(null);
   await openDetails();
-  fireEvent.click(await screen.findByRole("button", { name: "Summarize" }));
+  await pickAction(screen, /^Summarize$/);
   const section = within(await screen.findByRole("region", { name: "summary" }));
   expect(await section.findByText("Build failed twice on a type error.")).toBeInTheDocument();
   expect(section.getAllByRole("listitem")).toHaveLength(2);
   expect(section.getByText(/Haiku 5\.5 · \$0\.00/)).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Summarize again" })).toBeInTheDocument();
+  expect(await menuItem(screen, /^Summarize again$/)).toBeInTheDocument();
   expect(calls.some((c) => c.method === "POST" && c.path === URL)).toBe(true);
 });
 

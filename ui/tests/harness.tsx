@@ -102,3 +102,16 @@ export function card(overrides: Partial<AgentCard> = {}): AgentCard {
 export async function openFolds(panel: ReturnType<typeof within>, ...titles: string[]): Promise<void> {
   for (const title of titles) fireEvent.click(await panel.findByRole("heading", { name: title }));
 }
+
+type Scope = Pick<typeof screen, "findByRole" | "getByRole">;
+
+/** Open the ticket details' ⋯ menu and return the action named `name`. */
+export async function menuItem(scope: Scope, name: RegExp): Promise<HTMLElement> {
+  fireEvent.click(await scope.findByRole("button", { name: "Ticket actions" }));
+  return scope.getByRole("menuitem", { name });
+}
+
+/** Open the ⋯ menu and choose an action. */
+export async function pickAction(scope: Scope, name: RegExp): Promise<void> {
+  fireEvent.click(await menuItem(scope, name));
+}

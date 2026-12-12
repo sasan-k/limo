@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button";
 import { HUE_SOFT, requirementHue } from "@/lib/hues";
 import { cn } from "@/lib/utils";
 import { Fold } from "@/components/Fold";
-import { TicketActionBar } from "@/components/TicketActionBar";
+import { useTicketActions } from "@/components/TicketActionBar";
 import { TicketOverview } from "@/components/TicketOverview";
 import { TicketTurns } from "@/components/TicketTurns";
 
@@ -162,6 +162,27 @@ function Body({ project, detail }: { project: string; detail: TicketDetail }) {
   );
 }
 
+/** A loaded ticket: its overview with the ⋯ actions menu beside the title, what waits on it, what an action
+ * opened or reported, then its turns and folds. */
+function Loaded(props: { project: string; detail: TicketDetail; queued: boolean; now: number }) {
+  const { project, detail } = props;
+  const actions = useTicketActions({ project, queued: props.queued, detail });
+  return (
+    <>
+      <TicketOverview
+        project={project}
+        detail={detail}
+        queued={props.queued}
+        now={props.now}
+        menu={actions.menu}
+      />
+      <Waits project={project} detail={detail} />
+      {actions.below}
+      <Body project={project} detail={detail} />
+    </>
+  );
+}
+
 /** The clock, ticking every 30 s (ages and quiet times on the overview). */
 function useNow(): number {
   const [now, setNow] = useState(() => Date.now());
@@ -229,10 +250,7 @@ export function TicketView(props: { project: string; id: string; queued: boolean
       </Button>
       {detail.isPending && <Loading label={`Loading ${id}`} />}
       {detail.isError && <ErrorNote message={detail.error.message} />}
-      {d && <TicketOverview project={project} detail={d} queued={props.queued} now={now} />}
-      {d && <Waits project={project} detail={d} />}
-      {d && <TicketActionBar project={project} queued={props.queued} detail={d} />}
-      {d && <Body project={project} detail={d} />}
+      {d && <Loaded project={project} detail={d} queued={props.queued} now={now} />}
     </aside>
   );
 }

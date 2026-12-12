@@ -1,106 +1,129 @@
-import { Activity, Wrench } from "lucide-react";
-import { useState } from "react";
+import { Activity, Hammer, ListStart, RefreshCw, ScrollText, Undo2, Wrench } from "lucide-react";
+import { useState, type ReactNode } from "react";
 
+import { useQueue } from "@/api/board";
 import type { TicketDetail } from "@/api/types";
-import { CheckMrButton } from "@/components/CheckMrButton";
-import { QueueButton } from "@/components/QueueButton";
+import { ActionMenu, type MenuAction } from "@/components/ActionMenu";
+import { mrOutcome, useCheckMr } from "@/components/CheckMrButton";
 import { activityRun, RunActivityPanel } from "@/components/RunActivity";
-import { StartBuildButton } from "@/components/StartBuildButton";
+import { startBuildState, useStartBuild } from "@/components/StartBuildButton";
 import { TicketFeedback } from "@/components/TicketFeedback";
-import { SummarizeButton, SummaryCard, useTicketSummary } from "@/components/TicketSummary";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { SummaryCard, useTicketSummary } from "@/components/TicketSummary";
 
 type Panel = "build" | "activity";
+type Props = { project: string; queued: boolean; detail: TicketDetail };
+type Part = { actions: MenuAction[]; notes: string[] };
 
-function Toggle(props: { icon: typeof Activity; label: string; open: boolean; onClick: () => void }) {
-  const Icon = props.icon;
-  return (
-    <Button
-      size="sm"
-      variant="outline"
-      aria-expanded={props.open}
-      className={cn(props.open && "bg-muted")}
-      onClick={props.onClick}
-    >
-      <Icon aria-hidden />
-      {props.label}
-    </Button>
-  );
+const errors = (...es: Array<Error | null>) => es.filter((e) => e !== null).map((e) => e.message);
+
+/** Queue a todo ticket for planning, or take it back. */
+function useQueueAction({ project, queued, detail }: Props): Part {
+  const queue = useQueue(project);
+  const id = detail.ticket.id;
+  if (detail.ticket.status !== "todo") return { actions: [], notes: [] };
+  const action: MenuAction = {
+    label: queued ? "Back to todo" : "Queue to plan",
+    icon: queued ? Undo2 : ListStart,
+    disabled: queue.isPending,
+    onSelect: () => queue.mutate({ id, queued: !queued }),
+  };
+  return { actions: [action], notes: errors(queue.error) };
 }
 
-type BarProps = { project: string; queued: boolean; detail: TicketDetail };
+/** Start a planned ticket's build now, beside the runner's own ticket. */
+function useStartAction({ project, detail }: Props): Part {
+  const start = useStartBuild(project, detail.ticket.id);
+  const state = detail.ticket.mr?.state === "open" ? null : startBuildState(detail);
+  const notes = errors(start.error);
+  if (start.data?.reason === "run_active") notes.push("Starts once a run slot frees.");
+  if (state === "started")
+    notes.push("Started by you: it builds outside the active ticket limit until done.");
+  if (state !== "offer") return { actions: [], notes };
+  const waiting = detail.waiting_on;
+  const action: MenuAction = {
+    label: "Start build",
+    icon: Hammer,
+    disabled: start.isPending || waiting.length > 0,
+    hint: waiting.length > 0 ? `Waits for ${waiting.join(", ")}` : undefined,
+    onSelect: () => start.mutate(),
+  };
+  return { actions: [action], notes };
+}
 
-/** Queue a todo ticket, start a planned one's build, check an open MR. */
-function StageButtons({ project, queued, detail }: BarProps) {
+/** Check its MR now, and say what that found. */
+function useMrAction({ project, detail }: Props): Part {
+  const check = useCheckMr(project);
+  if (detail.ticket.mr?.state !== "open") return { actions: [], notes: [] };
+  const notes = check.data ? [mrOutcome(check.data, detail.ticket.id)] : [];
+  if (check.isPending) notes.push("Checking the MR…");
+  const action = {
+    label: "Check MR",
+    icon: RefreshCw,
+    disabled: check.isPending,
+    onSelect: () => check.mutate(),
+  };
+  return { actions: [action], notes: [...notes, ...errors(check.error)] };
+}
+
+/** The two that open a box under the overview: Fix on MR and the run activity. */
+function panelActions(detail: TicketDetail, toggle: (p: Panel) => () => void): MenuAction[] {
   const { ticket } = detail;
-  const mrOpen = ticket.mr?.state === "open";
-  return (
-    <>
-      {ticket.status === "todo" && <QueueButton project={project} id={ticket.id} queued={queued} />}
-      {ticket.status === "planned" && !mrOpen && <StartBuildButton project={project} detail={detail} />}
-      {mrOpen && <CheckMrButton project={project} id={ticket.id} />}
-    </>
-  );
+  const actions: MenuAction[] = [];
+  const live = ticket.status !== "done" && ticket.status !== "abandoned";
+  if (live && ticket.mr?.state === "open")
+    actions.push({ label: "Fix on MR…", icon: Wrench, onSelect: toggle("build") });
+  const activity = activityRun(detail.runs);
+  if (activity.run)
+    actions.push({
+      label: activity.live ? "What is it doing?" : "What happened?",
+      icon: Activity,
+      onSelect: toggle("activity"),
+    });
+  return actions;
 }
 
-function Toggles(props: { detail: TicketDetail; panel: Panel | null; toggle: (p: Panel) => void }) {
-  const { ticket } = props.detail;
-  const live = ticket.status !== "done" && ticket.status !== "abandoned";
+function Below(props: { notes: string[]; panel: Panel | null; project: string; detail: TicketDetail }) {
   const activity = activityRun(props.detail.runs);
-  const toggle = (p: Panel) => ({ open: props.panel === p, onClick: () => props.toggle(p) });
   return (
     <>
-      {live && ticket.mr?.state === "open" && <Toggle icon={Wrench} label="Fix on MR" {...toggle("build")} />}
-      {activity.run && (
-        <Toggle
-          icon={Activity}
-          label={activity.live ? "What is it doing?" : "What happened?"}
-          {...toggle("activity")}
-        />
+      {props.notes.length > 0 && (
+        <p data-testid="action-notes" className="text-muted-foreground text-sm">
+          {props.notes.join(" · ")}
+        </p>
+      )}
+      {props.panel === "build" && (
+        <div className="rounded-xl border border-border p-3">
+          <TicketFeedback project={props.project} id={props.detail.ticket.id} />
+        </div>
+      )}
+      {props.panel === "activity" && activity.run && (
+        <RunActivityPanel run={activity.run} live={activity.live} />
       )}
     </>
   );
 }
 
-function OpenPanel({
-  project,
-  detail,
-  panel,
-}: {
-  project: string;
-  detail: TicketDetail;
-  panel: Panel | null;
-}) {
-  const { ticket } = detail;
-  const activity = activityRun(detail.runs);
-  if (panel === "build")
-    return (
-      <div className="rounded-xl border border-border p-3">
-        <TicketFeedback project={project} id={ticket.id} />
-      </div>
-    );
-  if (panel === "activity" && activity.run)
-    return <RunActivityPanel run={activity.run} live={activity.live} />;
-  return null;
-}
-
-/** Every action on the ticket in one bar: queue or start it, check its MR, tell Build what to fix on the MR,
- * see what its run is doing or did, summarize it. The two that take words open one text
- * box under the bar; the latest summary shows under it too. */
-export function TicketActionBar(props: BarProps) {
+/** Every action on the ticket, for a ⋯ menu beside its title (`menu`), and what they open or report, for
+ * under the overview (`below`): results and errors, the Fix on MR box, the run activity, the summary. */
+export function useTicketActions(props: Props): { menu: ReactNode; below: ReactNode } {
   const [panel, setPanel] = useState<Panel | null>(null);
   const summary = useTicketSummary(props.project, props.detail.ticket.id);
-  const toggle = (p: Panel) => setPanel((cur) => (cur === p ? null : p));
-  return (
-    <section aria-label="actions" className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-start gap-2">
-        <StageButtons {...props} />
-        <Toggles detail={props.detail} panel={panel} toggle={toggle} />
-        <SummarizeButton summary={summary} />
-      </div>
-      <OpenPanel project={props.project} detail={props.detail} panel={panel} />
+  const parts = [useQueueAction(props), useStartAction(props), useMrAction(props)];
+  const toggle = (p: Panel) => () => setPanel((cur) => (cur === p ? null : p));
+  const summarize: MenuAction = {
+    label: summary.latest.data ? "Summarize again" : "Summarize",
+    icon: ScrollText,
+    disabled: summary.run.isPending,
+    onSelect: () => summary.run.mutate(),
+  };
+  const actions = [...parts.flatMap((p) => p.actions), ...panelActions(props.detail, toggle), summarize];
+  const notes = parts.flatMap((p) => p.notes);
+  if (summary.run.isPending) notes.push("Summarizing…");
+  const below = (
+    <>
+      <Below notes={notes} panel={panel} project={props.project} detail={props.detail} />
       <SummaryCard summary={summary} />
-    </section>
+    </>
   );
+  return { menu: <ActionMenu label="Ticket actions" actions={actions} />, below };
 }

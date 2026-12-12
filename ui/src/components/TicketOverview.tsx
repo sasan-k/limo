@@ -159,6 +159,7 @@ export function TicketOverview(props: {
   detail: TicketDetail;
   queued: boolean;
   now: number;
+  menu?: React.ReactNode;
 }) {
   const { detail: d, project } = props;
   const inbox = useQuery({ queryKey: ["inbox"], queryFn: () => getJson<InboxItem[]>("/api/inbox") });
@@ -168,7 +169,10 @@ export function TicketOverview(props: {
   const health = ticketHealth(d, item, props.queued, props.now);
   return (
     <section aria-label="overview" className="flex flex-col gap-3 pr-10">
-      <h2 className="text-xl leading-snug font-semibold">{d.ticket.title}</h2>
+      <div className="flex items-start gap-2">
+        <h2 className="text-xl leading-snug font-semibold">{d.ticket.title}</h2>
+        {props.menu}
+      </div>
       <Badges ticket={d.ticket} />
       <p
         data-testid="ticket-health"

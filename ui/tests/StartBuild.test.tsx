@@ -4,7 +4,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import type { TicketDetail } from "@/api/types";
 
 import { board, detail } from "./boardFixtures";
-import { renderApp, serveApi } from "./harness";
+import { renderApp, serveApi, menuItem, pickAction } from "./harness";
 
 beforeEach(() => {
   window.matchMedia = vi.fn().mockReturnValue({ matches: false });
@@ -29,7 +29,7 @@ test("Start build on a planned ticket starts its build now", async () => {
   const { calls, panel } = await openTicket(detail(), {
     "POST /api/projects/shop/tickets/TKT-1/build": { status: 200, body: { run: null, reason: "run_active" } },
   });
-  fireEvent.click(await panel.findByRole("button", { name: "Start build" }));
+  await pickAction(panel, /^Start build/);
   expect(await panel.findByText("Starts once a run slot frees.")).toBeInTheDocument();
   expect(calls.some((c) => c.method === "POST" && c.path === "/api/projects/shop/tickets/TKT-1/build")).toBe(
     true,
@@ -38,8 +38,9 @@ test("Start build on a planned ticket starts its build now", async () => {
 
 test("Start build waits for the tickets it depends on", async () => {
   const { panel } = await openTicket({ ...detail(), waiting_on: ["TKT-0"] });
-  expect(await panel.findByRole("button", { name: "Start build" })).toBeDisabled();
-  expect(panel.getByText("Waits for TKT-0 to be done.")).toBeInTheDocument();
+  const item = await menuItem(panel, /^Start build/);
+  expect(item).toBeDisabled();
+  expect(item).toHaveTextContent("Waits for TKT-0");
 });
 
 test("a ticket started by a human says so instead of the button", async () => {
