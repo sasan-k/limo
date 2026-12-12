@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, within } from "@testing-library/react";
-import { vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { expect, vi } from "vitest";
 
 import type { AgentCard } from "@/api/types";
 import { App } from "@/App";
@@ -102,6 +102,17 @@ export function card(overrides: Partial<AgentCard> = {}): AgentCard {
 /** Open a tab of the ticket details (Spec, Scenarios, Plan, Cost, Merge log, History, Details). */
 export async function openTab(panel: ReturnType<typeof within>, title: RegExp): Promise<void> {
   fireEvent.click(await panel.findByRole("tab", { name: title }));
+}
+
+/** Open a tab and wait until its panel (region `label`) shows `text`. */
+export async function tabShows(
+  panel: ReturnType<typeof within>,
+  title: RegExp,
+  label: string,
+  text: string,
+): Promise<void> {
+  await openTab(panel, title);
+  await waitFor(() => expect(panel.getByRole("region", { name: label })).toHaveTextContent(text));
 }
 
 type Scope = Pick<typeof screen, "findByRole" | "getByRole">;

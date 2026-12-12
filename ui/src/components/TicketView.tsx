@@ -113,27 +113,12 @@ function Waits({ project, detail }: { project: string; detail: TicketDetail }) {
 
 /** Spec's plain-words brief: what the ticket changes and what one sees after, with examples; the first lines
  * show, Show all opens the rest. */
+/** Spec's plain-words brief of what the ticket changes, in full (it heads the Details tab). */
 function Brief({ brief }: { brief: string | null | undefined }) {
-  const [all, setAll] = useState(false);
   if (!brief) return null;
   return (
-    <section aria-label="what this ticket changes" className="flex flex-col gap-1">
-      <div className={cn("relative overflow-hidden", !all && "max-h-28")}>
-        <RichText text={brief} className="text-sm leading-relaxed" />
-        {!all && (
-          <span
-            aria-hidden
-            className="from-background pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-linear-to-t"
-          />
-        )}
-      </div>
-      <button
-        type="button"
-        className="text-muted-foreground hover:text-foreground w-fit text-xs"
-        onClick={() => setAll((a) => !a)}
-      >
-        {all ? "Show less" : "Show all"}
-      </button>
+    <section aria-label="what this ticket changes" className="border-t pt-3">
+      <RichText text={brief} className="text-sm leading-relaxed" />
     </section>
   );
 }
@@ -142,18 +127,27 @@ function Body({ project, detail }: { project: string; detail: TicketDetail }) {
   return (
     <>
       <TicketTurns project={project} detail={detail} />
-      <Brief brief={detail.brief} />
       <TicketTabs project={project} detail={detail} />
     </>
   );
 }
 
-/** Spec, scenarios, plan, cost, merge log, history and details, one at a time under a row of tabs; the
+/** Details (facts, then what the ticket changes), spec, scenarios, plan, cost, merge log and history, one at a time under a row of tabs; the
  * docs load when their tab opens. Cost and merge log only once there is something in them. */
 function TicketTabs({ project, detail }: { project: string; detail: TicketDetail }) {
   const id = detail.ticket.id;
   const doc = (pick: DocPick) => () => <DocBody project={project} id={id} pick={pick} />;
   const tabs: (Tab | false)[] = [
+    {
+      label: "details",
+      title: "Details",
+      render: () => (
+        <>
+          <Facts project={project} detail={detail} />
+          <Brief brief={detail.brief} />
+        </>
+      ),
+    },
     { label: "spec", title: "Spec", render: doc("spec") },
     {
       label: "scenarios",
@@ -173,7 +167,6 @@ function TicketTabs({ project, detail }: { project: string; detail: TicketDetail
       render: () => <TicketMergeLog log={detail.merge_log} />,
     },
     { label: "history", title: "History", render: () => <TicketHistory moves={detail.moves} /> },
-    { label: "details", title: "Details", render: () => <Facts project={project} detail={detail} /> },
   ];
   return <Tabs label="ticket sections" tabs={tabs.filter((t): t is Tab => t !== false)} />;
 }
