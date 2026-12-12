@@ -4,42 +4,60 @@ import { ExternalLink } from "lucide-react";
 import { getJson } from "@/api/client";
 import type { InboxItem, TicketDetail } from "@/api/types";
 import { autoMergeText } from "@/components/TicketCard";
-import { formatTokens, formatTokensShort, formatUsd, statusLabel, totalTokens } from "@/lib/format";
-import { TONE_SOLID, TONE_TEXT } from "@/lib/status";
+import { formatTokens, formatTokensShort, formatUsd, totalTokens } from "@/lib/format";
+import { StatusBadge } from "@/components/StatusBadge";
+import { HUE_SOFT, requirementHue } from "@/lib/hues";
+import { TONE_BADGE, TONE_SOLID } from "@/lib/status";
 import { firstActivity, formatSpan, lastActivity, ticketHealth } from "@/lib/ticketHealth";
 import { cn } from "@/lib/utils";
 
 type Ticket = TicketDetail["ticket"];
 
-function HostLink(props: { href: string; field: string; children: React.ReactNode }) {
+function HostBadge(props: { href: string; field: string; className: string; children: React.ReactNode }) {
   return (
     <a
       href={props.href}
       target="_blank"
       rel="noopener noreferrer"
       data-field={props.field}
-      className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 underline-offset-2 hover:underline"
+      className={cn(
+        "inline-flex h-[22px] items-center gap-1 rounded-md px-2 text-xs font-medium hover:brightness-95",
+        props.className,
+      )}
     >
       {props.children}
-      <ExternalLink aria-hidden className="size-3" />
+      <ExternalLink aria-hidden className="size-3 opacity-70" />
     </a>
   );
 }
 
-/** Its issue and PR/MR on the repo host as plain links, each opening in a new tab. */
+const MR_LOOK: Record<string, string> = {
+  open: "bg-tone-progress-bg text-tone-progress-fg",
+  merged: "bg-hue-1-bg text-hue-1-fg",
+  closed: "bg-muted text-muted-foreground",
+};
+
+/** Its issue and PR/MR on the repo host as colored badges, each opening in a new tab. */
 function HostLinks({ ticket }: { ticket: Ticket }) {
   const { issue, mr } = ticket;
+  const approved = mr?.state === "open" && mr.approved;
   return (
     <>
       {issue && (
-        <HostLink href={issue.url} field="issue">
+        <HostBadge href={issue.url} field="issue" className="bg-hue-7-bg text-hue-7-fg">
           Issue #{issue.number}
-        </HostLink>
+        </HostBadge>
       )}
       {mr && (
-        <HostLink href={mr.url} field="mr">
-          {mr.kind} #{mr.number} · {mr.state === "open" && mr.approved ? "approved" : mr.state}
-        </HostLink>
+        <HostBadge
+          href={mr.url}
+          field="mr"
+          className={
+            approved ? "bg-tone-success-bg text-tone-success-fg" : (MR_LOOK[mr.state] ?? MR_LOOK.closed!)
+          }
+        >
+          {mr.kind} #{mr.number} · {approved ? "approved" : mr.state}
+        </HostBadge>
       )}
     </>
   );
@@ -113,6 +131,27 @@ function Numbers({ detail: d, now }: { detail: TicketDetail; now: number }) {
   );
 }
 
+/** Id, requirement, status, issue and MR as colored badges. */
+function Badges({ ticket }: { ticket: Ticket }) {
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <span className="bg-foreground text-background rounded-md px-2 font-mono text-xs leading-[22px] font-semibold">
+        {ticket.id}
+      </span>
+      <span
+        className={cn(
+          "rounded-md px-2 font-mono text-xs leading-[22px] font-semibold",
+          HUE_SOFT[requirementHue(ticket.requirement)],
+        )}
+      >
+        {ticket.requirement}
+      </span>
+      <StatusBadge kind="ticket" status={ticket.status} field="status" />
+      <HostLinks ticket={ticket} />
+    </div>
+  );
+}
+
 /** The top of the ticket details, plain: ids, status and links, the title, one line on how it is doing, then
  * cost and tokens (large) and the rest of the numbers in one quiet line. */
 export function TicketOverview(props: {
@@ -129,21 +168,18 @@ export function TicketOverview(props: {
   const health = ticketHealth(d, item, props.queued, props.now);
   return (
     <section aria-label="overview" className="flex flex-col gap-3 pr-10">
-      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-        <span className="font-mono font-semibold">{d.ticket.id}</span>
-        <span className="text-muted-foreground font-mono">{d.ticket.requirement}</span>
-        <span data-field="status" className="font-medium capitalize">
-          {statusLabel(d.ticket.status)}
-        </span>
-        <HostLinks ticket={d.ticket} />
-      </p>
       <h2 className="text-xl leading-snug font-semibold">{d.ticket.title}</h2>
-      <p data-testid="ticket-health" data-tone={health.tone} className="flex items-baseline gap-2 text-sm">
-        <span
-          aria-hidden
-          className={cn("size-2 shrink-0 translate-y-[-1px] rounded-full", TONE_SOLID[health.tone])}
-        />
-        <span className={cn("font-semibold", TONE_TEXT[health.tone])}>{health.label}</span>
+      <Badges ticket={d.ticket} />
+      <p
+        data-testid="ticket-health"
+        data-tone={health.tone}
+        className={cn(
+          "flex w-fit items-center gap-2 rounded-md border px-2.5 py-1 text-sm",
+          TONE_BADGE[health.tone],
+        )}
+      >
+        <span aria-hidden className={cn("size-2 shrink-0 rounded-full", TONE_SOLID[health.tone])} />
+        <span className="font-semibold">{health.label}</span>
         <span>{health.text}</span>
       </p>
       <AutoMergeNote ticket={d.ticket} />

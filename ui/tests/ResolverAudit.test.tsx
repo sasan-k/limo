@@ -120,7 +120,7 @@ test("a resolver turn says why it ran and what it chose; the build after it says
   const open = within(turns.getByTestId("turn-detail"));
   expect(await open.findByText("The resolver asked for a new plan")).toBeInTheDocument();
   expect(open.getByText("add the route")).toBeInTheDocument();
-  fireEvent.click(turns.getByRole("button", { name: /Resolver 1/ }));
+  fireEvent.click(turns.getByRole("button", { name: /^Resolver 1/ }));
   expect(await turns.findByText(ENTRY.why)).toBeInTheDocument();
   expect(turns.getAllByText("Asked for a new plan").length).toBeGreaterThan(0);
 });

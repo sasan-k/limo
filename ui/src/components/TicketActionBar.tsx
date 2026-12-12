@@ -1,4 +1,4 @@
-import { Activity, LifeBuoy, Wrench } from "lucide-react";
+import { Activity, Wrench } from "lucide-react";
 import { useState } from "react";
 
 import type { TicketDetail } from "@/api/types";
@@ -6,13 +6,12 @@ import { CheckMrButton } from "@/components/CheckMrButton";
 import { QueueButton } from "@/components/QueueButton";
 import { activityRun, RunActivityPanel } from "@/components/RunActivity";
 import { StartBuildButton } from "@/components/StartBuildButton";
-import { TicketAskResolver } from "@/components/TicketAskResolver";
 import { TicketFeedback } from "@/components/TicketFeedback";
 import { SummarizeButton, SummaryCard, useTicketSummary } from "@/components/TicketSummary";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-type Panel = "build" | "resolver" | "activity";
+type Panel = "build" | "activity";
 
 function Toggle(props: { icon: typeof Activity; label: string; open: boolean; onClick: () => void }) {
   const Icon = props.icon;
@@ -53,7 +52,6 @@ function Toggles(props: { detail: TicketDetail; panel: Panel | null; toggle: (p:
   return (
     <>
       {live && ticket.mr?.state === "open" && <Toggle icon={Wrench} label="Fix on MR" {...toggle("build")} />}
-      {live && <Toggle icon={LifeBuoy} label="Ask resolver" {...toggle("resolver")} />}
       {activity.run && (
         <Toggle
           icon={Activity}
@@ -82,19 +80,13 @@ function OpenPanel({
         <TicketFeedback project={project} id={ticket.id} />
       </div>
     );
-  if (panel === "resolver")
-    return (
-      <div className="rounded-xl border border-border p-3">
-        <TicketAskResolver project={project} id={ticket.id} status={ticket.status} />
-      </div>
-    );
   if (panel === "activity" && activity.run)
     return <RunActivityPanel run={activity.run} live={activity.live} />;
   return null;
 }
 
 /** Every action on the ticket in one bar: queue or start it, check its MR, tell Build what to fix on the MR,
- * ask the resolver, see what its run is doing or did, summarize it. The two that take words open one text
+ * see what its run is doing or did, summarize it. The two that take words open one text
  * box under the bar; the latest summary shows under it too. */
 export function TicketActionBar(props: BarProps) {
   const [panel, setPanel] = useState<Panel | null>(null);

@@ -83,20 +83,17 @@ test("the overview is plain text: big cost and tokens, then one quiet line of co
   expect(calls.some((c) => c.path.endsWith("/TKT-1?docs=false"))).toBe(true);
 });
 
-test("turns list every run newest first; a turn opens to why, outcome and numbers", async () => {
+test("turns are steps in order; pressing one shows what happened in it below", async () => {
   const panel = await openTicket(inReview());
   const list = within(await panel.findByRole("region", { name: "turns" }));
-  const rows = list
-    .getAllByRole("button", { expanded: true })
-    .concat(list.getAllByRole("button", { expanded: false }));
-  expect(rows.map((r) => r.textContent)).toEqual(
-    expect.arrayContaining([expect.stringContaining("Build 2"), expect.stringContaining("Plan 1")]),
-  );
-  const open = within(list.getByTestId("turn-detail")); // the newest, Build 2
-  expect(open.getByText("Why")).toBeInTheDocument();
-  expect(open.getByText("$1.00")).toBeInTheDocument();
-  fireEvent.click(list.getByRole("button", { name: /Plan 1/ }));
-  expect(list.getAllByTestId("turn-detail")).toHaveLength(2);
+  const steps = within(list.getByRole("list", { name: "steps in order" })).getAllByRole("button");
+  expect(steps.map((b) => b.textContent)).toEqual(["Plan 1", "Build 1", "Build 2"]);
+  expect(steps[2]).toHaveAttribute("aria-pressed", "true"); // the latest starts shown
+  const shown = within(list.getByTestId("turn-detail"));
+  expect(shown.getByText("Why")).toBeInTheDocument();
+  expect(shown.getByText("$1.00")).toBeInTheDocument();
+  fireEvent.click(steps[0]!);
+  expect(list.getAllByTestId("turn-detail")).toHaveLength(1);
   expect(list.getByText("The ticket was picked up from To do")).toBeInTheDocument();
 });
 

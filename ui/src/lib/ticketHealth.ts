@@ -50,7 +50,7 @@ function idle(d: TicketDetail, now: number): Health {
     return {
       tone: "danger",
       label: "Stuck?",
-      text: `Nothing has happened for ${formatSpan(quiet)} and no agent is running. Ask the resolver.`,
+      text: `Nothing has happened for ${formatSpan(quiet)} and no agent is running. See its latest turn.`,
     };
   return { tone: "info", label: "Moving", text: NEXT[d.ticket.status] ?? "The runner picks it up next" };
 }
@@ -96,7 +96,7 @@ function pending(d: TicketDetail, queued: boolean): Health | null {
   }
   if (d.waiting_on.length)
     return { tone: "neutral", label: "Waiting", text: `On ${d.waiting_on.join(", ")}` };
-  if (status === "blocked") return { tone: "danger", label: "Blocked", text: "Ask the resolver or retry" };
+  if (status === "blocked") return { tone: "danger", label: "Blocked", text: "See its latest turn for why" };
   if (status !== "todo") return null;
   return queued
     ? { tone: "info", label: "Queued", text: "Plan starts when a slot frees up" }

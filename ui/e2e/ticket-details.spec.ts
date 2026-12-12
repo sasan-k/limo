@@ -91,7 +91,6 @@ test("a ticket in review shows its overview, actions and turns with AA contrast"
     const turns = panel.getByRole("region", { name: "turns" });
     await expect(turns.getByTestId("turn-detail")).toContainText("Why");
     await expect(panel.getByTestId("ticket-cost")).toBeVisible();
-    await panel.getByRole("button", { name: "Ask resolver" }).click();
     if (process.env.SHOT_DIR) await panel.screenshot({ path: `${process.env.SHOT_DIR}/ticket-${mode}.png` });
     expect((await new AxeBuilder({ page }).withRules(["color-contrast"]).analyze()).violations).toEqual([]);
   }

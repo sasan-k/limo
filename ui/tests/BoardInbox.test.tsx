@@ -109,7 +109,7 @@ test("FT-13.12 clicking a ticket opens its scenarios, plan and runs; Close dismi
   expect(scenarios).toHaveTextContent("Scenario: Cart shows a total");
   expect(panel.getByRole("region", { name: "spec" })).toHaveTextContent("REQ-1 [F] total");
   expect(panel.getByRole("region", { name: "plan" })).toHaveTextContent("1. add total()");
-  expect(within(panel.getByRole("region", { name: "turns" })).getByText("Plan 1")).toBeInTheDocument();
+  expect(within(panel.getByRole("list", { name: "steps in order" })).getByText("Plan 1")).toBeTruthy();
   fireEvent.click(panel.getByRole("button", { name: "Close" }));
   expect(screen.queryByRole("dialog")).toBeNull();
 });

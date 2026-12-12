@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { useState } from "react";
 
 import { getJson } from "@/api/client";
@@ -16,12 +16,12 @@ import {
   formatUsd,
   statusLabel,
 } from "@/lib/format";
+import { agentHue, HUE_SOFT } from "@/lib/hues";
+import { AgentIcon } from "@/lib/icons";
 import { TONE_SOLID, TONE_TEXT } from "@/lib/status";
 import { formatSpan } from "@/lib/ticketHealth";
 import { turns, type Turn } from "@/lib/turns";
 import { cn } from "@/lib/utils";
-
-const SHOWN = 8;
 
 function Outcome({ turn }: { turn: Turn }) {
   const { tone, text } = turn.outcome;
@@ -111,7 +111,13 @@ function TurnDetail({ turn }: { turn: Turn }) {
   const { run } = turn;
   const live = run.status === "running" || run.status === "queued";
   return (
-    <div data-testid="turn-detail" className="flex flex-col gap-3 pt-1 pb-4 pl-9">
+    <div data-testid="turn-detail" className="flex flex-col gap-3 rounded-xl border border-border p-4">
+      <h4 className="flex flex-wrap items-center gap-x-3 text-sm font-semibold">
+        <span>
+          {turn.title} <span className="text-muted-foreground font-mono text-xs font-normal">#{turn.n}</span>
+        </span>
+        <span className="text-muted-foreground text-xs font-normal">{formatShortTime(run.created_at)}</span>
+      </h4>
       <dl className="grid grid-cols-[6.5rem_1fr] gap-x-3 gap-y-2 text-sm">
         <Label>Why</Label>
         <dd className="flex flex-col gap-1">
@@ -162,90 +168,60 @@ function Report({ run }: { run: Turn["run"] }) {
   );
 }
 
-function TurnRow({ turn, open, onToggle }: { turn: Turn; open: boolean; onToggle: () => void }) {
+function Chip({ turn, selected, onClick }: { turn: Turn; selected: boolean; onClick: () => void }) {
+  const { tone, text } = turn.outcome;
   return (
-    <li className="border-border border-b last:border-b-0">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={onToggle}
-        className="hover:bg-muted/60 flex w-full items-center gap-3 rounded-md px-1 py-2 text-left text-sm"
-      >
-        <ChevronRight
-          aria-hidden
-          className={cn("text-muted-foreground size-4 shrink-0 transition-transform", open && "rotate-90")}
-        />
-        <span className="text-muted-foreground w-6 shrink-0 font-mono text-xs">{turn.n}</span>
-        <span className="w-28 shrink-0 font-semibold">{turn.title}</span>
-        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3">
-          <Outcome turn={turn} />
-          <Change turn={turn} />
-        </span>
-        <span className="hidden w-16 shrink-0 text-right font-mono text-xs @lg:inline">
-          {turn.seconds === null ? "…" : formatSpan(turn.seconds)}
-        </span>
-        <span className="w-14 shrink-0 text-right font-mono text-xs font-semibold">
-          {formatUsd(String(turn.cost))}
-        </span>
-        <span className="hidden w-12 shrink-0 text-right font-mono text-xs @lg:inline">
-          {formatTokensShort(turn.tokens)}
-        </span>
-        <span className="text-muted-foreground hidden w-24 shrink-0 text-right font-mono text-xs @xl:inline">
-          {formatShortTime(turn.run.created_at)}
-        </span>
-      </button>
-      {open && <TurnDetail turn={turn} />}
-    </li>
+    <button
+      type="button"
+      aria-pressed={selected}
+      title={`${turn.title} · ${text} · ${formatUsd(String(turn.cost))}`}
+      onClick={onClick}
+      className={cn(
+        "flex items-center gap-1.5 rounded-full px-2.5 text-xs leading-7 font-medium transition hover:brightness-95",
+        HUE_SOFT[agentHue(turn.run.agent)],
+        tone === "danger" && "ring-tone-danger-solid ring-2",
+        selected && "ring-foreground ring-2 ring-offset-1 ring-offset-background",
+      )}
+    >
+      <AgentIcon agent={turn.run.agent} className="size-3.5" />
+      {turn.title}
+      <span
+        aria-label={text}
+        className={cn(
+          "size-2 rounded-full",
+          TONE_SOLID[tone],
+          tone === "progress" && "motion-safe:animate-pulse",
+        )}
+      />
+    </button>
   );
 }
 
-/** Which turns are open; `first` starts open. */
-function useToggleSet(first: string | undefined): [Set<string>, (id: string) => void] {
-  const [opened, setOpened] = useState<Set<string>>(() => new Set(first ? [first] : []));
-  const toggle = (id: string) =>
-    setOpened((s) => {
-      const next = new Set(s);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  return [opened, toggle];
-}
-
-/** Every run on the ticket as a numbered turn, newest first; a turn opens to say why it ran, what it did and
- * how it ended. The newest turn starts open. */
+/** Every run on the ticket as a step in a flow, oldest first; pressing a step shows what happened in it below
+ * (why it ran, what it did, how it ended). The latest step starts selected. */
 export function TicketTurns({ project, detail }: { project: string; detail: TicketDetail }) {
   const audits = useResolverAudit(project, detail.ticket.id);
-  const list = turns(detail.runs, detail.moves, Array.isArray(audits.data) ? audits.data : []).reverse();
-  const [opened, toggle] = useToggleSet(list[0]?.run.id);
-  const [all, setAll] = useState(false);
-  if (list.length === 0)
-    return (
-      <section aria-label="turns">
-        <h3 className="text-sm font-semibold">Turns</h3>
-        <p className="text-muted-foreground text-sm">No runs yet.</p>
-      </section>
-    );
-  const shown = all ? list : list.slice(0, SHOWN);
+  const list = turns(detail.runs, detail.moves, Array.isArray(audits.data) ? audits.data : []);
+  const [picked, setPicked] = useState<string | null>(null);
+  const shown = list.find((t) => t.run.id === picked) ?? list.at(-1);
   return (
-    <section aria-label="turns" className="@container flex flex-col gap-1">
+    <section aria-label="turns" className="flex flex-col gap-3">
       <h3 className="text-sm font-semibold">
-        Turns <span className="text-muted-foreground font-normal">· {list.length}, newest first</span>
+        Turns <span className="text-muted-foreground font-normal">· {list.length}</span>
       </h3>
-      <ol>
-        {shown.map((t) => (
-          <TurnRow key={t.run.id} turn={t} open={opened.has(t.run.id)} onToggle={() => toggle(t.run.id)} />
-        ))}
-      </ol>
-      {list.length > SHOWN && (
-        <button
-          type="button"
-          className="text-muted-foreground hover:text-foreground w-fit text-xs"
-          onClick={() => setAll((a) => !a)}
-        >
-          {all ? "Show fewer" : `Show all ${list.length}`}
-        </button>
+      {list.length === 0 ? (
+        <p className="text-muted-foreground text-sm">No runs yet.</p>
+      ) : (
+        <ol aria-label="steps in order" className="flex flex-wrap items-center gap-1.5">
+          {list.map((t, i) => (
+            <li key={t.run.id} className="flex items-center gap-1.5">
+              {i > 0 && <ArrowRight aria-hidden className="text-muted-foreground size-3" />}
+              <Chip turn={t} selected={t === shown} onClick={() => setPicked(t.run.id)} />
+            </li>
+          ))}
+        </ol>
       )}
+      {shown && <TurnDetail key={shown.run.id} turn={shown} />}
     </section>
   );
 }
