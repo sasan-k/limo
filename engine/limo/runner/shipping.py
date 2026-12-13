@@ -723,7 +723,8 @@ class ShippingService:
         elif self._ready_but_behind(status) and self._caught_up(project, mr, "approved but behind"):
             self._mrs.set_ask_pending(mr.id, "catchup")  # a host that resets approvals on push asks again
             return ""
-        if status.head_sha != mr.checked_sha:
+        if status.head_sha != mr.checked_sha and status.ci != "running":
+            # only a final result: a head marked while its pipeline ran would hide that pipeline's failure
             self._mrs.set_checked(mr.id, status.head_sha)
         return ""
 
