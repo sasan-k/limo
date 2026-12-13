@@ -94,7 +94,7 @@ def test_review_comments_go_to_a_build_fix_pass_and_the_reviewers_are_asked_agai
     assert reply.startswith(LIMO_MARK)
     assert "- rename: done, total() is cart_total()" in reply  # each item's answer, on the MR
     assert "\n@proxima please review again." in reply
-    assert "Check these items. Request changes only for an item that is not done" in reply
+    assert "Check these items only." in reply and reply.rstrip().endswith("please review and approve.")
     assert "@ann" not in reply
     assert "limo" not in reply.lower()
     assert client.post(POLL).json()["changes_requested"] == []  # Limo's own reply is not a review

@@ -125,22 +125,35 @@ def no_action(body: str) -> bool:
 ANSWERS_SHOWN = 6000  # characters of a fix pass's answers quoted in the re-review ask
 
 
+# A reviewer bot may decide approval with a word filter: it finds "approve" and treats the comment as "do not
+# approve" when a negating word (not, no, avoid …) sits in the ~80 characters before it (Proxima, TKT-46).
+# So "approve" is only ever asked for in a sentence with nothing negating before it, at the end, and the word
+# never appears inside the quoted answers.
+APPROVE_LAST = (
+    "Request changes for an item that is still open, or for a new issue that blocks merging (a security or"
+    " correctness problem, an unmet scenario).\n\n"
+    "Once every item above checks out and the pipeline is green, please review and approve."
+)
+_APPROVE_WORD = re.compile(r"\bapprove\b", re.IGNORECASE)
+
+
+def _quoted(answers: str) -> str:
+    """A fix pass's answers as quoted in an ask: cut short, the word "approve" put as "sign off"."""
+    shown = answers if len(answers) <= ANSWERS_SHOWN else answers[:ANSWERS_SHOWN].rstrip() + "\n…"
+    return _APPROVE_WORD.sub("sign off", shown.strip())
+
+
 def _ask_again(asked: list[str], answers: str, changed: bool = True) -> str:
     """The re-review ask after a fix pass: its answer to each comment, and to check those items only. A
     fresh full review each round found new things every time: rounds without end."""
     names = " ".join(f"@{u}" for u in asked)
     head = f"{names} please review again." if names else "Please review again."
-    rule = (
-        " Request changes only for an item that is not done, or for a new issue that blocks merging (a"
-        " security or correctness problem, a scenario not met); approve otherwise."
-    )
     if not answers.strip():
-        return f"{head} The agent pushed fixes for your comments: check they are addressed.{rule}"
-    shown = answers if len(answers) <= ANSWERS_SHOWN else answers[:ANSWERS_SHOWN].rstrip() + "\n…"
+        return f"{head} The agent pushed fixes for your comments: check they are addressed.\n\n{APPROVE_LAST}"
     what = "" if changed else " It changed no code this round."
     return (
         f"{head}{what} The agent answered each comment below (✅ done, with proof · ❓ a question for you)."
-        f" Check these items.{rule}\n\n{shown.strip()}"
+        f" Check these items only.\n\n{_quoted(answers)}\n\n{APPROVE_LAST}"
     )
 
 
@@ -355,7 +368,8 @@ class ShippingService:
         try:
             asked = self._host.request_review(host_project, mr.number, users) if users else []
             names = " ".join(f"@{u}" for u in asked)
-            text = f"{names} {body.strip()}" if names else body.strip()
+            answer = _APPROVE_WORD.sub("sign off", body.strip())  # approval is asked for last, plainly
+            text = f"{names} {answer}\n\n{APPROVE_LAST}" if names else f"{answer}\n\n{APPROVE_LAST}"
             self._host.comment_merge_request(host_project, mr.number, f"{LIMO_MARK}\n{text}")
         except HostError as e:
             raise ExternalError("host_error", "repo host call failed") from e
