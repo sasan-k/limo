@@ -18,7 +18,7 @@ from tests.builders import (
     write_workspace_file,
 )
 from tests.fakes.host import FakeHost
-from tests.fakes.llm import FakeLlm, blocking_build, stage_responder
+from tests.fakes.llm import FakeLlm, blocking_build, final, stage_responder
 
 
 def restart(settings: Settings, llm: FakeLlm, host: FakeHost) -> TestClient:
@@ -193,3 +193,31 @@ def test_ft_11_7_first_build_run_has_attempt_one(
     run = wait_run(client, r.json()["run"]["id"])
     assert run["agent"] == "build"
     assert run["attempt"] == 1
+
+
+def test_ft_11_8_restart_reruns_interrupted_resolver(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    """FT-11.8 a resolver run a restart interrupted is run again on the same incident, so its ticket is not
+    held for good."""
+    add_cart_project(client, tmp_path)
+    set_status(settings, "shop", "TKT-1", "blocked")
+
+    def slow(_request: Any) -> Any:
+        time.sleep(1.5)
+        return final()
+
+    llm.responder = slow
+    first = client.post("/api/projects/shop/step").json()
+    assert first["reason"] == "resolving"
+    wait_for_status(client, first["run"]["id"], "running")
+
+    restarted = restart(settings, llm, host)
+    assert restarted.get(f"/api/runs/{first['run']['id']}").json()["status"] == "interrupted"
+    llm.responder = lambda _request: final()
+    again = restarted.post("/api/projects/shop/step").json()
+    assert again["reason"] == "resolving"
+    assert again["run"]["agent"] == "resolver"
+    assert again["run"]["id"] != first["run"]["id"]
+    incidents = restarted.get("/api/projects/shop/incidents").json()
+    assert [(i["ticket"], i["status"]) for i in incidents] == [("TKT-1", "open")]

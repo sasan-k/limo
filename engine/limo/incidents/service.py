@@ -182,7 +182,11 @@ class IncidentService:
     ) -> StepResult | None:
         """Apply finished resolver runs, follow up human replies, else open the next incident; `exempt`
         tickets are not stuck however their last run ended (a review moved them on: a fix pass is due)."""
-        outcome = self.apply_finished(project) or self._review_resolver_due(project)
+        outcome = (
+            self.apply_finished(project)
+            or self._rerun_interrupted(project)
+            or self._review_resolver_due(project)
+        )
         if outcome is not None:
             return outcome
         replied = self._repo.replied(project.id)
@@ -198,6 +202,17 @@ class IncidentService:
             run = self._runs.get(incident.resolver_run_id)
             if run.status in ("succeeded", "failed"):
                 return self._apply(project, incident, run)
+        return None
+
+    def _rerun_interrupted(self, project: Project) -> StepResult | None:
+        """An engine restart interrupted a resolver run: its incident would stay open (holding the ticket)
+        forever, as only finished runs are applied. The same incident gets a new resolver run (from step only:
+        settle starts no run); the loop guard counts incidents, so this is not another attempt."""
+        for incident in self._repo.open_for(project.id):
+            if incident.resolver_run_id is None:
+                continue
+            if self._runs.get(incident.resolver_run_id).status == "interrupted":
+                return self._start_resolver(project, incident)
         return None
 
     def _apply(self, project: Project, incident: IncidentRow, run: Run) -> StepResult:
