@@ -71,6 +71,17 @@ A mix of code and questions is `review-code`: the fix pass answers the questions
 the fix pass as above. When you are not confident, the cheapest safe choice is `retry` `build` (the fix pass as
 it came); escalate only what no agent can decide. A triage is not counted by the loop guard.
 
+## Stalled (trigger `stalled`)
+The ticket's MR had nothing new for checks in a row (no comment, no push, no pipeline change, no approval):
+`## The merge log, newest first` is its history (each check's decision marked `[check]` with its count), and
+`## The MR on the code host now` its state. Find what it waits for and move it yourself:
+- green, nothing left to fix, the reviewer judged it good or said nothing → `ask-approval`;
+- a reviewer comment that wants an answer → `reply`; code left → `retry` `build` with a note; a red pipeline
+  not the change's fault → `rerun-ci`;
+- it only needs time (a reviewer still at work, a pipeline running) → `dismiss` with `wait_minutes` (≤ 1440);
+- only a person can move it (merge by hand with auto-merge off, a decision) → `escalate`, saying what to do.
+This holds past the review round limit too. After three tries on the same stuck state a person gets it.
+
 ## Questions (trigger `questions`)
 A fix pass was pushed and left ❓ items it could not settle; they would otherwise wait for a person. The bundle
 lists them and has `## The MR on the code host now` (every failed job with its failed tests, its failure lines
@@ -142,7 +153,8 @@ A run with no valid action escalates with the questions. Not counted by the loop
   ask): Limo posts "@reviewer review and approve", nothing else, and the ticket stays in review.
 - `rerun-ci` — the runner runs the MR's failed pipeline jobs again, holding the ticket meanwhile: green → back to
   review, red again → the fix pass. Only for a failure that is not the change's fault.
-- `dismiss` — `why`: the fix pass's questions need nothing (only for trigger `questions`); the incident closes.
+- `dismiss` — `why`: nothing to do (trigger `questions`: the fix pass's questions need nothing; trigger
+  `stalled`: it only needs time, `wait_minutes` before the next look, default 30); the incident closes.
 - `model` — not an action: an optional field of `retry` `build` and `fix` (see Build model).
 - `escalate` — `summary`: what is wrong, `ask`: what the person does. Both are read by a busy person in the
   Inbox, not by an engineer reading logs. Write them as you would tell a colleague in one breath:
@@ -206,7 +218,7 @@ Your final message, in this shape:
 ---
 ticket: TKT-<n>
 incident: <k>
-trigger: <blocked | no-transition | crash | timeout | limits | question | send-back | human-reply | human-request | feedback | questions>
+trigger: <blocked | no-transition | crash | timeout | limits | question | send-back | human-reply | human-request | feedback | questions | stalled>
 diagnosis: <transient | no-transition | answerable | underspecified | plan-detail | plan-shape | build-env | build-fix | send-back | rebuild | human-directed | review-code | review-answer | engine-job | ci-flake | ci-setup | other>
 confidence: <high | low>
 ---
@@ -233,6 +245,6 @@ confidence: <high | low>
      or {"type": "reply", "body": "<the answer to the MR feedback, ≤ 40 lines>", "why": "<one line>"}
      or {"type": "rerun-ci", "why": "<one line: why the failure is not the change's fault>"}
      or {"type": "ask-approval", "why": "<one line: the reviewer's words that it is good>"}
-     or {"type": "dismiss", "why": "<one line: why the fix pass's questions need nothing>"}
+     or {"type": "dismiss", "why": "<one line: why nothing is to do now>", "wait_minutes": <stalled only, optional>}
      or {"type": "escalate", "summary": "<≤ 3 lines>", "ask": "<one question for a human>"} -->
 ````

@@ -363,3 +363,64 @@ def test_a_reviewer_who_judges_it_good_but_does_not_approve_is_asked_plainly(
     assert host.mrs[1].notes[-1].body == f"{LIMO_MARK}\n@proxima review and approve"
     assert get_status(settings, "shop", "TKT-1") == "review"
     assert _no_run_of_tkt1(client)  # no fix pass
+
+
+def _quiet_checks(client: TestClient, n: int) -> None:
+    for _ in range(n):
+        client.post(POLL)
+
+
+@TRIAGE
+def test_two_checks_with_nothing_new_hand_the_mr_to_the_resolver_which_asks_for_approval(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    """Green, no comment, no approval: two checks in a row with nothing new and the resolver reads the history
+    (the merge log in its bundle) and moves it: a plain approval ask."""
+    minds = _in_review(client, llm, settings, tmp_path)
+    assert client.put("/api/projects/shop/repos/shop/reviewers", json={"reviewers": ["proxima"]}).is_success
+    host.mrs[1].ci = "success"
+    _quiet_checks(client, 1)
+    assert _no_run_of_tkt1(client)  # one quiet check: not yet
+    _quiet_checks(client, 1)
+    minds.resolver = {"type": "ask-approval", "why": "green, nothing to fix, and not approved"}
+    run = _run(client, "resolver")
+    assert client.post(STEP).json()["reason"] == "resolved"
+    bundle = (
+        settings.workspaces_dir / "shop" / f"work/incidents/TKT-1-{run['args'].split('=')[1]}.md"
+    ).read_text()
+    assert (
+        "- trigger: stalled" in bundle and "## The merge log, newest first" in bundle and "[check]" in bundle
+    )
+    assert host.mrs[1].notes[-1].body.endswith("@proxima review and approve")
+    log = [e["text"] for e in client.get("/api/projects/shop/board/TKT-1").json()["merge_log"]]
+    assert any(t.startswith("Nothing new for 2 checks in a row: handed to the resolver (try 1)") for t in log)
+
+
+@TRIAGE
+def test_a_stalled_mr_the_resolver_cannot_move_reaches_a_person_after_three_tries(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    minds = _in_review(client, llm, settings, tmp_path)
+    minds.resolver = {"type": "reply", "body": "Still waiting on you, please have a look.", "why": "x"}
+    for _ in range(3):  # each try changes nothing the checks see
+        _quiet_checks(client, 2)
+        _run(client, "resolver")
+        client.post(STEP)
+    _quiet_checks(client, 2)
+    escalations = [i for i in client.get("/api/inbox").json() if i["kind"] == "escalation"]
+    assert [e["ticket"] for e in escalations] == ["TKT-1"]
+    assert _no_run_of_tkt1(client)
+
+
+@TRIAGE
+def test_a_stalled_mr_that_only_needs_time_waits_as_long_as_the_resolver_says(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    minds = _in_review(client, llm, settings, tmp_path)
+    minds.resolver = {"type": "dismiss", "why": "the reviewer bot is still at work", "wait_minutes": 60}
+    _quiet_checks(client, 2)
+    _run(client, "resolver")
+    assert client.post(STEP).json()["reason"] == "resolved"
+    _quiet_checks(client, 4)
+    assert _no_run_of_tkt1(client)  # not before the hour is up
+    assert client.get("/api/inbox").json() == []

@@ -43,9 +43,6 @@ class Settings(BaseSettings):
     # Verify + Close stages after Build (off: Build applies the doc updates, then the MR opens and review
     # comments go back to Build)
     verify_stage: bool = False
-    # a green MR with nothing left to fix and no approval this long after Limo's last move: the reviewers are
-    # asked plainly to approve, once per head commit; 0: never
-    approval_nudge_minutes: int = Field(default=30, ge=0)
     review_round_limit: int = Field(default=5, ge=0)  # MR review rounds before a person decides; 0: no limit
     review_after_pipeline: bool = True  # ask reviewers once the MR's pipeline passed (repos with CI)
     # New MR feedback (review comments, a red pipeline) goes to the resolver before any fix pass: it decides

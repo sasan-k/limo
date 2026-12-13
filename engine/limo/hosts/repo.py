@@ -38,6 +38,9 @@ class MrRecord:
     quiet_asked: int = 0  # the round whose answers re-asked the reviewers with no new commit
     retried_sha: str = ""  # the head whose failed pipeline was run again; 'failed:<sha>' once that failed too
     nudged_sha: str = ""  # the head on which the reviewers were last asked plainly to approve
+    stall_key: str = ""  # the stuck state (head + what the checks said) last handed to the resolver
+    stall_tries: int = 0  # resolver tries on that state
+    stall_wait_until: str = ""  # the resolver asked to wait until then (ISO time)
 
 
 @dataclass(frozen=True)
@@ -92,7 +95,7 @@ class MergeRequestRepo:
                 "SELECT id, project_id, ticket, number, url, branch, state,"
                 " last_review_id, needs_push, auto_merge_pending, ask_pending, checked_sha, ruled, seen,"
                 " approved, auto_merge, auto_merge_error, asked_sha, answered, quiet_asked, retried_sha,"
-                " nudged_sha"
+                " nudged_sha, stall_key, stall_tries, stall_wait_until"
                 " FROM merge_requests"
                 " WHERE project_id = ? AND state = 'open' ORDER BY id",
                 (project_id,),
@@ -109,7 +112,7 @@ class MergeRequestRepo:
                 "SELECT id, project_id, ticket, number, url, branch, state,"
                 " last_review_id, needs_push, auto_merge_pending, ask_pending, checked_sha, ruled, seen,"
                 " approved, auto_merge, auto_merge_error, asked_sha, answered, quiet_asked, retried_sha,"
-                " nudged_sha"
+                " nudged_sha, stall_key, stall_tries, stall_wait_until"
                 " FROM merge_requests"
                 " WHERE project_id = ? ORDER BY id",
                 (project_id,),
@@ -126,7 +129,7 @@ class MergeRequestRepo:
                 "SELECT id, project_id, ticket, number, url, branch, state,"
                 " last_review_id, needs_push, auto_merge_pending, ask_pending, checked_sha, ruled, seen,"
                 " approved, auto_merge, auto_merge_error, asked_sha, answered, quiet_asked, retried_sha,"
-                " nudged_sha"
+                " nudged_sha, stall_key, stall_tries, stall_wait_until"
                 " FROM merge_requests"
                 " WHERE project_id = ? AND ticket = ? ORDER BY id",
                 (project_id, ticket),
@@ -219,6 +222,25 @@ class MergeRequestRepo:
         finally:
             conn.close()
 
+    def set_stall(self, mr_id: int, key: str, tries: int, wait_until: str = "") -> None:
+        conn = connect(self._db_path)
+        try:
+            conn.execute(
+                "UPDATE merge_requests SET stall_key = ?, stall_tries = ?, stall_wait_until = ? WHERE id = ?",
+                (key, tries, wait_until, mr_id),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def set_stall_wait(self, mr_id: int, wait_until: str) -> None:
+        conn = connect(self._db_path)
+        try:
+            conn.execute("UPDATE merge_requests SET stall_wait_until = ? WHERE id = ?", (wait_until, mr_id))
+            conn.commit()
+        finally:
+            conn.close()
+
     def set_nudged(self, mr_id: int, sha: str) -> None:
         conn = connect(self._db_path)
         try:
@@ -226,17 +248,6 @@ class MergeRequestRepo:
             conn.commit()
         finally:
             conn.close()
-
-    def last_event_at(self, mr_id: int) -> str | None:
-        """When the MR's newest merge-log event (not a check decision) first happened."""
-        conn = connect(self._db_path)
-        try:
-            row = conn.execute(
-                "SELECT at FROM mr_log WHERE mr_id = ? AND kind = 'event' ORDER BY id DESC LIMIT 1", (mr_id,)
-            ).fetchone()
-        finally:
-            conn.close()
-        return None if row is None else str(row["at"])
 
     def set_quiet_asked(self, mr_id: int, k: int) -> None:
         conn = connect(self._db_path)
@@ -278,22 +289,33 @@ class MergeRequestRepo:
         finally:
             conn.close()
 
-    def log(self, mr_id: int, text: str, kind: str = "event") -> None:
+    def log(self, mr_id: int, text: str, kind: str = "event") -> int:
         """Add a merge-log line; the same line as the MR's latest of its kind only bumps its last_at and
-        tries. A repeated check decision moves to the top (newest first): it never hides behind an event."""
+        tries. A check decision folds only into the newest line of the log: an event since starts a new one,
+        so its count is the checks in a row with nothing new. Returns the line's count."""
         now = datetime.now(UTC).isoformat()
         conn = connect(self._db_path)
         try:
-            row = conn.execute(
-                "SELECT id, at, tries, text FROM mr_log WHERE mr_id = ? AND kind = ?"
-                " ORDER BY id DESC LIMIT 1",
-                (mr_id, kind),
-            ).fetchone()
+            if kind == "check":
+                row = conn.execute(
+                    "SELECT id, at, tries, text, kind FROM mr_log WHERE mr_id = ? ORDER BY id DESC LIMIT 1",
+                    (mr_id,),
+                ).fetchone()
+                row = row if row is not None and row["kind"] == "check" else None
+            else:
+                row = conn.execute(
+                    "SELECT id, at, tries, text FROM mr_log WHERE mr_id = ? AND kind = ?"
+                    " ORDER BY id DESC LIMIT 1",
+                    (mr_id, kind),
+                ).fetchone()
+            tries = 1
             if row is not None and row["text"] == text and kind == "event":
+                tries = row["tries"] + 1
                 conn.execute(
                     "UPDATE mr_log SET last_at = ?, tries = tries + 1 WHERE id = ?", (now, row["id"])
                 )
             elif row is not None and row["text"] == text:
+                tries = row["tries"] + 1
                 conn.execute("DELETE FROM mr_log WHERE id = ?", (row["id"],))
                 conn.execute(
                     "INSERT INTO mr_log (mr_id, at, last_at, tries, text, kind) VALUES (?, ?, ?, ?, ?, ?)",
@@ -307,6 +329,7 @@ class MergeRequestRepo:
             conn.commit()
         finally:
             conn.close()
+        return tries
 
     def log_for_ticket(self, project_id: str, ticket: str, limit: int = 50) -> list[MrLogLine]:
         """The merge log of every MR of the ticket, newest first."""

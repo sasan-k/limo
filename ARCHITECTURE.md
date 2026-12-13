@@ -121,7 +121,7 @@ stateDiagram-v2
     review --> planned: changes requested, fix pass
     review --> review: status reply (no fix) · past the review round limit (resolver: reply, rerun CI, or Inbox)
     review --> planned: past the round limit, resolver sure code is left (once in a row)
-    review --> review: green, nothing to fix, no approval for 30 min or the reviewer says it is good: "@reviewer review and approve" (once per head)
+    review --> review: 2 checks with nothing new → resolver (stalled): ask to approve · reply · rerun CI · wait; 3 tries, then you
     review --> todo: changes requested, re-plan
     todo --> abandoned: Close abandon
     planned --> abandoned: Close abandon

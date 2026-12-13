@@ -4,7 +4,7 @@ import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Protocol
 
@@ -249,12 +249,17 @@ class ShipStores:
     round_limit: int = 0  # review rounds before a person decides (0: no limit)
     after_pipeline: bool = False  # ask reviewers only once the MR's pipeline passed (repos with CI)
     todos: ReviewTodoRepo | None = None  # a fix pass's ❓ items wait in the Inbox as to-dos of the ticket
-    nudge_after_s: int = 0  # green, nothing to fix, not approved this long: ask plainly to approve (0: never)
 
 
 # Hands a fix pass's ❓ items to the resolver before any person (IncidentService.questions): True when it
 # took them; False leaves them as Inbox to-dos.
 RouteQuestions = Callable[[Project, str, list[str]], bool]
+# Hands a stalled MR to the resolver (IncidentService.stalled): its merge log, and whether a person decides
+# now (the resolver had its tries on this state); True when an incident opened.
+RouteStall = Callable[[Project, str, list[str], bool], bool]
+STALL_CHECKS = 2  # checks in a row with nothing new before the resolver looks
+STALL_TRIES = 3  # resolver tries on the same stuck state before a person
+STALL_LOG = 40  # merge-log lines in the resolver's bundle
 
 
 class ShippingService:
@@ -271,7 +276,7 @@ class ShippingService:
         self._round_limit = stores.round_limit
         self._after_pipeline = stores.after_pipeline
         self._todos = stores.todos
-        self._nudge_after_s = stores.nudge_after_s
+        self._route_stall: RouteStall | None = None
         self._worktrees = worktrees
         self._host = host
         self._mrs = stores.mrs
@@ -281,6 +286,9 @@ class ShippingService:
         self._auto_merge_repos = stores.auto_merge
         self._board = board
         self._route_questions: RouteQuestions | None = None
+
+    def route_stall(self, route: RouteStall) -> None:
+        self._route_stall = route
 
     def route_questions(self, route: RouteQuestions) -> None:
         """A fix pass's ❓ items go to the resolver first (set once the incident service exists)."""
@@ -359,8 +367,8 @@ class ShippingService:
         reviewers (Settings, else the commenters) are asked to check it, and the ticket is back in review
         with no fix pass due. Conflict without an open MR waiting for a fix."""
         mr = self._mrs.open_for_ticket(project.id, ticket)
-        if mr is None or not mr.needs_push:
-            raise Conflict("no_fix_due", f"{ticket} has no MR feedback waiting")
+        if mr is None:
+            raise Conflict("no_open_mr", f"{ticket} has no open MR")
         workspace = Path(project.workspace)
         review = latest_review(workspace, ticket)
         authors = REVIEW_AUTHOR.findall(review[1]) if review else []
@@ -404,21 +412,6 @@ class ShippingService:
             reason = f"MR !{mr.number}: the reviewers judged it good: asked them to approve, back to review"
             self._board.set_status(TicketRef(workspace, project.name, ticket), "review", reason)
         return True
-
-    def _nudge(self, project: Project, host_project: HostProject, mr: MrRecord, status: MrStatus) -> None:
-        """A green MR with nothing left to fix, not approved for a while since Limo's last move: the reviewers
-        are asked plainly to approve, once per head (a reviewer bot may approve only on such a comment)."""
-        if not self._nudge_after_s or status.approved or status.state != "open":
-            return
-        if status.ci not in ("success", "none") or not status.head_sha or status.head_sha == mr.nudged_sha:
-            return
-        since = self._mrs.last_event_at(mr.id)
-        if since is not None and _age_s(since) < self._nudge_after_s:
-            return
-        try:
-            self._post_approval_ask(project, host_project, mr, status, "no approval for a while")
-        except HostError as e:
-            self._mrs.log(mr.id, f"Could not ask to approve: {str(e)[:300]}")
 
     def _post_approval_ask(
         self, project: Project, host_project: HostProject, mr: MrRecord, status: MrStatus, why: str
@@ -841,23 +834,64 @@ class ShippingService:
                     mr = self._mrs.open_for_ticket(project.id, mr.ticket) or mr
             outcome = self._check(project, mr, status, statuses.get(mr.ticket))
             _record(result, mr.ticket, outcome)
-            self._log_decision(project, mr, status, statuses.get(mr.ticket), outcome)
-            if outcome in ("", "held") and statuses.get(mr.ticket) == "review":
-                self._nudge(project, host_project, mr, status)
+            said = self._log_decision(project, mr, status, statuses.get(mr.ticket), outcome)
+            if said is not None and outcome in ("", "held") and statuses.get(mr.ticket) == "review":
+                self._stall(project, mr, status, *said)
         if failed:
             raise PollFailed(result) from failed[0]
         return result
 
     def _log_decision(
         self, project: Project, mr: MrRecord, status: MrStatus, ticket_status: str | None, outcome: str
-    ) -> None:
-        """One line per check on the ticket: what it decided, and when nothing, what the MR waits for."""
+    ) -> tuple[str, int] | None:
+        """One line per check on the ticket: what it decided, and when nothing, what the MR waits for.
+        Returns it with how many checks in a row said it with nothing new between."""
         if outcome == "merged":
-            return
+            return None
         said = _DECIDED.get(outcome)
         if said is None:
             said = self._waiting_for(project, mr, status, ticket_status)
-        self._mrs.log(mr.id, said, "check")
+        return said, self._mrs.log(mr.id, said, "check")
+
+    def _stall(self, project: Project, mr: MrRecord, status: MrStatus, said: str, checks: int) -> None:
+        """STALL_CHECKS checks in a row with nothing new (no event, the same state): the resolver reads the
+        history and acts (ask to approve, reply, a fix pass, rerun CI, or wait). Up to STALL_TRIES tries on
+        the same stuck state (head + what the checks say), then a person; also past the review round limit."""
+        if self._route_stall is None or checks < STALL_CHECKS:
+            return
+        if mr.stall_wait_until and datetime.now(UTC).isoformat() < mr.stall_wait_until:
+            return
+        key = f"{status.head_sha}:{said}"
+        tries = mr.stall_tries if mr.stall_key == key else 0
+        if tries > STALL_TRIES:
+            return  # a person has it
+        person = tries == STALL_TRIES
+        lines = self._history_lines(project, mr)
+        if not self._route_stall(project, mr.ticket, lines, person):
+            return
+        self._mrs.set_stall(mr.id, key, tries + 1)
+        who = "a person decides (the resolver tried)" if person else f"the resolver (try {tries + 1})"
+        self._mrs.log(mr.id, f"Nothing new for {checks} checks in a row: handed to {who}")
+
+    def _history_lines(self, project: Project, mr: MrRecord) -> list[str]:
+        """The ticket's merge log, newest first: what each check and move did."""
+        log = self._mrs.log_for_ticket(project.id, mr.ticket, STALL_LOG)
+        return [
+            f"- {e.at[:16]} !{e.number} [{e.kind}] {e.text}"
+            + (f" (×{e.tries}, last {e.last_at[:16]})" if e.tries > 1 else "")
+            for e in log
+        ]
+
+    def stall_wait(self, project: Project, ticket: str, minutes: int) -> bool:
+        """The resolver judged a stalled MR needs only time (a reviewer still at work): no stall hand-over
+        before then."""
+        mr = self._mrs.open_for_ticket(project.id, ticket)
+        if mr is None:
+            return False
+        until = datetime.now(UTC) + timedelta(minutes=max(1, min(minutes, 24 * 60)))
+        self._mrs.set_stall_wait(mr.id, until.isoformat())
+        self._mrs.log(mr.id, f"The resolver waits {minutes} min before looking again")
+        return True
 
     def _waiting_for(
         self, project: Project, mr: MrRecord, status: MrStatus, ticket_status: str | None
@@ -1175,10 +1209,6 @@ _CI_WAIT = {
     "none": "no pipeline",
     "failed": "pipeline failed (already sent to a fix pass on this commit)",
 }
-
-
-def _age_s(iso: str) -> float:
-    return (datetime.now(UTC) - datetime.fromisoformat(iso)).total_seconds()
 
 
 def _merge_wait(status: MrStatus) -> str:

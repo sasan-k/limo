@@ -76,6 +76,7 @@ class TicketHands:
     send_fix: SendFix | None = None
     reset_code: ResetCode | None = None
     reply: Reply | None = None
+    stall_wait: Callable[[Project, str, int], bool] | None = None  # no stall hand-over for n minutes
     ask_approval: Callable[[Project, str], bool] | None = (
         None  # "@reviewer review and approve", back to review
     )
@@ -85,6 +86,7 @@ class TicketHands:
 
 
 FEEDBACK = "feedback"  # the trigger of a triage: new MR feedback the resolver reads before any fix pass
+STALLED = "stalled"  # an MR with nothing new for checks in a row: the resolver looks before any person
 QUESTIONS = "questions"  # a fix pass's ❓ items: the resolver answers what an agent can before any person
 
 
@@ -319,8 +321,17 @@ class ActionApplier:
         return self._hands.ask_approval(ctx.project, ctx.incident.ticket)
 
     def _dismiss(self, ctx: ApplyContext, action: dict[str, Any]) -> bool:
-        """A fix pass's question that needs nothing (settled, or not worth a round): closed, with why."""
-        return ctx.incident.trigger == QUESTIONS and _line(_why(action), 200)
+        """Nothing to do: a fix pass's question that needs nothing (settled, or not worth a round), or a
+        stalled MR that needs only time (`wait_minutes`, default 30: a reviewer still at work). Closed, with
+        why."""
+        if not _line(_why(action), 200):
+            return False
+        if ctx.incident.trigger == STALLED:
+            wait = action.get("wait_minutes", 30)
+            if self._hands.stall_wait is None or not isinstance(wait, int) or isinstance(wait, bool):
+                return False
+            return self._hands.stall_wait(ctx.project, ctx.incident.ticket, wait)
+        return ctx.incident.trigger == QUESTIONS
 
     def _rerun_ci(self, ctx: ApplyContext, action: dict[str, Any]) -> bool:
         """A red pipeline that is not the change's fault: its failed jobs run again (green → review, red

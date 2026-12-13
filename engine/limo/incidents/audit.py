@@ -29,6 +29,7 @@ _WHY = {
     "send-back": "Verify sent the ticket back to Plan",
     "review-rounds": "its MR had as many review rounds as allowed",
     "feedback": "new feedback on its MR (review comments or a failed pipeline): triage before any fix pass",
+    "stalled": "its MR had nothing new for checks in a row: the resolver looks before you",
     "questions": "the fix pass asked questions: the resolver answers what an agent can before you",
 }
 _CHOICE = {"plan": "Re-plan", "build": "Retry build", "verify": "Retry verify", "close": "Accept as is"}

@@ -7,7 +7,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from limo.config import Settings
-from limo.hosts.ports import LIMO_MARK
 from limo.hosts.repo import MergeRequestRepo
 from tests.builders import (
     add_cart_project,
@@ -414,22 +413,3 @@ def test_each_check_says_what_it_decided_and_what_the_mr_waits_for(client, llm, 
     client.post(P)
     top = _merge_log(client)
     assert [e["kind"] for e in top[:2]] == ["check", "event"] and "a person merges it" in top[0]["text"]
-
-
-def test_a_green_mr_nobody_approves_gets_a_plain_ask_to_approve_once_per_head(
-    client, llm, settings, host, tmp_path
-):
-    """Green, nothing left to fix, and no approval long after Limo's last move: the reviewers get a comment
-    with only "@reviewer review and approve" (a reviewer bot may approve on nothing else); once per head."""
-    add_cart_project(client, tmp_path)
-    _ship(client, llm, settings)
-    assert client.put("/api/projects/shop/repos/shop/reviewers", json={"reviewers": ["proxima"]}).is_success
-    host.mrs[1].ci = "success"
-    client.post(P)
-    assert not any(n.body.endswith("@proxima review and approve") for n in host.mrs[1].notes)  # not yet
-    with patch("limo.runner.shipping._age_s", return_value=3600.0):
-        client.post(P)
-        client.post(P)
-    asks = [n.body for n in host.mrs[1].notes if n.body.endswith("review and approve")]
-    assert asks == [f"{LIMO_MARK}\n@proxima review and approve"]
-    assert any(e["text"].startswith("Asked @proxima to approve") for e in _merge_log(client))

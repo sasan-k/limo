@@ -243,7 +243,6 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             settings.review_round_limit,
             settings.review_after_pipeline,
             review_todos,
-            settings.approval_nudge_minutes * 60,
         ),
         board,
         worktrees,
@@ -302,6 +301,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             worktrees.reset,
             reply=shipping.reply,
             ask_approval=shipping.ask_approval,
+            stall_wait=shipping.stall_wait,
             rerun_ci=shipping.rerun_ci,
             set_model=lambda p, t, m, why: build_models.set(p, t, m, "resolver", why),
             model_ids=lambda: [m.id for m in catalog.get().models] + list(settings.build_models.values()),
@@ -327,6 +327,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
         ),
         settings.run_timeout_s,
     )
+    shipping.route_stall(incidents.stalled)  # an MR with nothing new for checks in a row: the resolver first
     shipping.route_questions(incidents.questions)  # a fix pass's ❓ items: the resolver first
     runner = RunnerService(
         RunnerDeps(

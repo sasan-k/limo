@@ -15,7 +15,7 @@ from limo.events.bus import EventBus
 from limo.hosts.issue_repo import IssueRepo
 from limo.hosts.ports import HostError, HostProject, RepoHost
 from limo.incidents.actions import RETRY_STATUS, parse_action
-from limo.incidents.apply import FEEDBACK, QUESTIONS, ActionApplier, ApplyContext, to_plan
+from limo.incidents.apply import FEEDBACK, QUESTIONS, STALLED, ActionApplier, ApplyContext, to_plan
 from limo.incidents.detect import SEND_BACK, trigger_for, write_bundle
 from limo.incidents.digest import forced_escalation, latest_report, review_rounds
 from limo.incidents.models import Incident, IncidentRow, IncidentStatus
@@ -612,7 +612,7 @@ class IncidentService:
         for row in self._repo.open_for(project.id):
             if row.trigger == FEEDBACK and row.resolver_run_id is None:
                 return self._start_judge(project, row)
-            if row.trigger in (REVIEW_ROUNDS, QUESTIONS) and row.resolver_run_id is None:
+            if row.trigger in (REVIEW_ROUNDS, QUESTIONS, STALLED) and row.resolver_run_id is None:
                 return self._start_resolver(project, row)
         return None
 
@@ -704,6 +704,41 @@ class IncidentService:
         row = _new_row(ticket, k, FEEDBACK, "open", latest.id if latest else None)
         if self._record(project, row) and review is not None:
             self._infra_rerun(project, row, review[1])  # else the next step starts the judge
+        return True
+
+    def stalled(self, project: Project, ticket: str, history: list[str], person: bool) -> bool:
+        """The ticket's MR had nothing new for checks in a row: the resolver reads its history (the merge log,
+        the MR on the host now, the reviews and builds) and acts; with `person` (it had its tries on this
+        state) the ticket goes to the Inbox at once. False while a stalled incident of it is still open."""
+        if not self._triage:
+            return False
+        if any(r.ticket == ticket and r.trigger == STALLED for r in self._repo.open_for(project.id)):
+            return False
+        workspace = Path(project.workspace)
+        latest = self._runs.latest_for_ticket(project.id, ticket)
+        k = self._repo.count_for(project.id, ticket) + 1
+        lines = [
+            f"# Incident {ticket} #{k}",
+            f"- trigger: {STALLED}",
+            "- ticket status: review (its MR had nothing new for checks in a row)",
+            "",
+            "## The merge log, newest first",
+            *history,
+            "",
+        ]
+        lines += _report_lines(workspace, ticket) + self._build_lines(project, ticket)
+        if self._host_view is not None:
+            lines += ["", "## The MR on the code host now", *self._host_view(project, ticket)]
+        write_bundle(workspace, ticket, k, lines)
+        if not person:
+            return self._record(project, _new_row(ticket, k, STALLED, "open", latest.id if latest else None))
+        row = _new_row(ticket, k, STALLED, "needs_human", latest.id if latest else None)
+        if not self._record(project, row):
+            return False
+        summary = "Its MR has not moved, and the resolver's tries did not move it."
+        self._escalate(
+            project, row, summary, "Look at the MR: merge it, answer the reviewer, or press Retry build."
+        )
         return True
 
     def questions(self, project: Project, ticket: str, items: list[str]) -> bool:
