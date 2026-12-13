@@ -15,10 +15,11 @@ flowchart LR
     S2[2 · Plan<br/>high model · Plan on the Board:<br/>one run for the planning column] -->|plans/TKT-n.md, local<br/>builds on its own once deps done<br/>and a run slot is free| S3
     S3[3 · Build<br/>model per ticket: plan's complexity<br/>low Haiku 5.5 · medium Sonnet 5 · high Opus 4.8<br/>human or resolver can change it on the ticket<br/>code + doc updates] -->|LIMO_VERIFY_STAGE off:<br/>MR opens| MRV{{In review<br/>MR checked on a timer<br/>or Check MR}}
     MRV -->|conflicts with main: fix pass, same MR;<br/>reviewers asked at every push| S3
-    MRV -->|review comments · failed pipeline<br/>LIMO_TRIAGE_FEEDBACK on:<br/>trigger feedback, ticket held| TRI{{Triage<br/>resolver reads feedback,<br/>diff, plan, job logs, build runs}}
+    MRV -->|review comments · failed pipeline<br/>LIMO_TRIAGE_FEEDBACK on:<br/>trigger feedback, ticket held| TRI{{Triage, cheapest first<br/>1 rules: infra failure → jobs again ·<br/>stalled pass → model one tier up<br/>2 judge: Sonnet, no tools, one answer<br/>bundle = feedback, Design, diff, build runs<br/>3 resolver (Opus) only when judge unsure}}
     TRI -->|code needed: retry build + note<br/>(+ model up/down) · no decision:<br/>the fix pass as it came| S3
     TRI -->|no code needed: reply on the MR,<br/>reviewers asked again ·<br/>not the change's fault: failed jobs again| MRV
-    TRI -->|not confident| H2
+    TRI -->|resolver not confident| H2
+    TRI -.->|decided by rule · triage · resolver ·<br/>held or came back| AUD
     MRV -->|merged| DONE([done])
     S3 -.->|red pipeline, fix pass changed nothing:<br/>failed jobs run again once;<br/>green → back to review| MRV
     DONE -.->|a fix pass the merge overtook:<br/>its changes → follow-up MR<br/>limo/TKT-n-followup-N; ticket stays done| MRV

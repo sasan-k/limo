@@ -1,6 +1,7 @@
-"""New MR feedback (reviewer comments, a red pipeline) goes to the resolver before any fix pass: it decides
-what the feedback needs (a fix pass with its note, an answer on the MR, the failed jobs run again, a person)
-and, when confident, the model Build runs with next, up or down, over a human's pick too."""
+"""New MR feedback (reviewer comments, a red pipeline) is triaged before any fix pass, cheapest first: a rule
+(an infra failure in the job log: the failed jobs again, no model), else the triage judge (Sonnet, one call,
+no tools), else the resolver (Opus) when the judge is not confident. The decision: a fix pass with a note, an
+answer on the MR, the failed jobs again, a person; and the model the next build runs with, up or down."""
 
 import json
 from pathlib import Path
@@ -11,9 +12,10 @@ from fastapi.testclient import TestClient
 
 from limo.config import Settings
 from limo.hosts.ports import LIMO_MARK, ReviewComment
+from limo.llm.ports import LlmRequest, LlmResponse
 from tests.builders import add_cart_project, get_status, set_status, wait_run
 from tests.fakes.host import FakeHost
-from tests.fakes.llm import FakeLlm, final, resolver_responder, tool_use
+from tests.fakes.llm import FakeLlm, final, tool_use
 
 STEP = "/api/projects/shop/step"
 POLL = "/api/projects/shop/poll"
@@ -21,9 +23,30 @@ MODEL = "/api/projects/shop/tickets/TKT-1/build-model"
 TRIAGE = pytest.mark.parametrize(
     "settings", [{"verify_stage": False, "triage_feedback": True}], indirect=True
 )
+TIMED_OUT = "acceptance — ERROR: Job failed: execution took longer than 20m0s, timed out"
 
 
-def _in_review(client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path) -> None:
+class Minds:
+    """What the judge and the resolver answer (None: no valid action); every other agent ends at once."""
+
+    def __init__(self, settings: Settings, llm: FakeLlm) -> None:
+        self.judge: dict[str, Any] | None = None
+        self.resolver: dict[str, Any] | None = None
+        self.asked: list[str] = []
+        prompts = {a: (settings.skills_dir / a / "SKILL.md").read_text() for a in ("triage", "resolver")}
+
+        def respond(request: LlmRequest) -> LlmResponse:
+            for agent, prompt in prompts.items():
+                if request.system == prompt:
+                    self.asked.append(agent)
+                    action = self.judge if agent == "triage" else self.resolver
+                    return final("No decision." if action is None else f"```json\n{json.dumps(action)}\n```")
+            return final()
+
+        llm.responder = respond
+
+
+def _in_review(client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path) -> Minds:
     """TKT-1 is built and its MR is open, waiting on its reviewers."""
     add_cart_project(client, tmp_path)
     set_status(settings, "shop", "TKT-1", "planned")
@@ -35,134 +58,211 @@ def _in_review(client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: P
     wait_run(client, client.post(STEP).json()["run"]["id"])
     assert client.post(STEP).json()["reason"] == "shipped"
     assert get_status(settings, "shop", "TKT-1") == "review"
+    return Minds(settings, llm)
 
 
-def _decides(settings: Settings, llm: FakeLlm, action: dict[str, Any] | None) -> None:
-    """The resolver's answer: this action (None: no valid action); every other agent ends at once."""
-    text = "No decision." if action is None else f"```json\n{json.dumps(action)}\n```"
-    llm.responder = resolver_responder(settings.skills_dir, text)
-
-
-def _triage(client: TestClient) -> dict[str, Any]:
-    """The next step starts the triage (not a fix pass); the one after applies its decision."""
-    run = client.post(STEP).json()["run"]
-    assert (run["agent"], run["args"]) == ("resolver", "incident=1 feedback")
+def _run(client: TestClient, agent: str, args: str | None = None) -> dict[str, Any]:
+    """The next step starts this agent's run on TKT-1; it is waited for."""
+    run: dict[str, Any] = client.post(STEP).json()["run"]
+    assert run["agent"] == agent and (args is None or run["args"] == args), run
     wait_run(client, run["id"])
-    applied: dict[str, Any] = client.post(STEP).json()
-    return applied
+    return run
 
 
-def _comment(client: TestClient, host: FakeHost, body: str) -> None:
-    host.mrs[1].comments.append(ReviewComment("c1", body, "proxima"))
-    result = client.post(POLL).json()
-    assert result["commented"] == ["TKT-1"]
+def _judged(client: TestClient, k: int = 1) -> str:
+    """The judge runs; the next step applies its decision or hands the incident to the resolver."""
+    _run(client, "triage", f"incident={k}")
+    step = client.post(STEP).json()
+    if step["run"] is not None and step["run"]["agent"] == "resolver":
+        assert step["run"]["args"] == f"incident={k} feedback"
+        wait_run(client, step["run"]["id"])
+        return str(client.post(STEP).json()["reason"])
+    return str(step["reason"])
+
+
+def _comment(client: TestClient, host: FakeHost, body: str, cid: str = "c1") -> None:
+    host.mrs[1].comments.append(ReviewComment(cid, body, "proxima"))
+    assert client.post(POLL).json()["triage"] == ["TKT-1"]
+
+
+def _no_run_of_tkt1(client: TestClient) -> bool:
+    run = client.post(STEP).json()["run"]
+    return run is None or run["ticket"] != "TKT-1"
+
+
+def _model(client: TestClient) -> dict[str, Any]:
+    found: dict[str, Any] = client.get("/api/projects/shop/board/TKT-1").json()["build_model"]
+    return found
+
+
+def _retry(note: str, confidence: str = "high", **more: str) -> dict[str, Any]:
+    return {"type": "retry", "stage": "build", "note": note, "confidence": confidence, "why": "x", **more}
 
 
 @TRIAGE
-def test_a_review_comment_is_triaged_and_the_fix_pass_gets_the_note_and_the_model_picked(
+def test_a_confident_judge_sends_the_fix_pass_its_note_and_model_with_no_resolver(
     client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
 ) -> None:
-    _in_review(client, llm, settings, tmp_path)
+    minds = _in_review(client, llm, settings, tmp_path)
     _comment(client, host, "total() must handle an empty cart")
     note = "Return 0 for an empty cart in src/cart.py total(); add a test for it."
-    why = "Haiku stopped on cart logic before: Opus"
-    _decides(
-        settings,
-        llm,
-        {"type": "retry", "stage": "build", "note": note, "model": "claude-opus-5-5", "why": why},
+    minds.judge = _retry(note, model="claude-opus-5-5", why="cart logic across layers: Opus")
+    assert _judged(client) == "resolved"
+    assert minds.asked == ["triage"]  # Opus never ran
+    model = _model(client)
+    assert (model["model"], model["source"], model["reason"]) == (
+        "claude-opus-5-5",
+        "resolver",
+        "cart logic across layers: Opus",
     )
-    assert _triage(client)["reason"] == "resolved"
-    model = client.get("/api/projects/shop/board/TKT-1").json()["build_model"]
-    assert (model["model"], model["source"], model["reason"]) == ("claude-opus-5-5", "resolver", why)
-    run = client.post(STEP).json()["run"]
-    assert (run["agent"], run["args"], run["model"]) == ("build", "review=1", "claude-opus-5-5")
+    run = _run(client, "build", "review=1")
+    assert run["model"] == "claude-opus-5-5"
     assert note in run["note"] and "empty cart" in run["note"].split(note)[-1]  # the comment comes with it
 
 
 @TRIAGE
-def test_feedback_that_needs_no_code_is_answered_on_the_mr_and_the_ticket_is_back_in_review(
+def test_the_judge_runs_on_sonnet_with_the_whole_incident_and_no_tools(
     client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
 ) -> None:
-    _in_review(client, llm, settings, tmp_path)
-    _comment(client, host, "Why is total() an int and not a Decimal?")
-    answer = "Prices are kept in cents (context/data.md), so an int is exact."
-    _decides(settings, llm, {"type": "reply", "body": answer, "why": "a question, not a change"})
-    assert _triage(client)["reason"] == "resolved"
-    assert get_status(settings, "shop", "TKT-1") == "review"
-    last = host.mrs[1].notes[-1].body
-    assert last.startswith(LIMO_MARK) and "@proxima" in last and answer in last
-    run = client.post(STEP).json()["run"]
-    assert run is None or run["ticket"] != "TKT-1"  # no fix pass
+    minds = _in_review(client, llm, settings, tmp_path)
+    _comment(client, host, "Rename total to grand_total")
+    minds.judge = _retry("Rename.")
+    run = _run(client, "triage", "incident=1")
+    assert run["model"] == settings.agent_models.get("triage", settings.default_model)
+    request = next(r for r in llm.requests if r.system.startswith("---\nname: factory-triage"))
+    assert request.tools == []
+    task = json.dumps(request.messages)
+    assert "Rename total to grand_total" in task and "build model now" in task
 
 
 @TRIAGE
-def test_a_red_pipeline_the_resolver_calls_flaky_runs_again_and_green_goes_back_to_review(
+def test_a_confident_reply_answers_on_the_mr_and_the_ticket_is_back_in_review(
     client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
 ) -> None:
-    _in_review(client, llm, settings, tmp_path)
-    host.mrs[1].ci, host.mrs[1].ci_failed = "failed", ("acceptance — test timed out after 20m0s",)
+    minds = _in_review(client, llm, settings, tmp_path)
+    _comment(client, host, "Why is total() an int and not a Decimal?")
+    answer = "Prices are kept in cents (context/data.md), so an int is exact."
+    minds.judge = {"type": "reply", "body": answer, "confidence": "high", "why": "a question"}
+    assert _judged(client) == "resolved"
+    assert get_status(settings, "shop", "TKT-1") == "review"
+    last = host.mrs[1].notes[-1].body
+    assert last.startswith(LIMO_MARK) and "@proxima" in last and answer in last
+    assert _no_run_of_tkt1(client)  # no fix pass
+
+
+@TRIAGE
+def test_an_unsure_judge_hands_over_to_the_resolver_which_decides(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    minds = _in_review(client, llm, settings, tmp_path)
+    _comment(client, host, "Is this what product wanted for empty carts?")
+    minds.judge = {"type": "reply", "body": "Maybe.", "confidence": "low", "why": "unsure"}
+    minds.resolver = {"type": "reply", "body": "Yes: RQ-1 scenario 3 says 0.", "why": "the scenario says so"}
+    assert _judged(client) == "resolved"
+    assert minds.asked == ["triage", "resolver"]
+    assert "RQ-1 scenario 3" in host.mrs[1].notes[-1].body
+
+
+@TRIAGE
+def test_an_infra_failure_in_the_job_log_runs_the_jobs_again_with_no_model(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    minds = _in_review(client, llm, settings, tmp_path)
+    host.mrs[1].ci, host.mrs[1].ci_failed = "failed", (TIMED_OUT,)
     assert client.post(POLL).json()["triage"] == ["TKT-1"]
-    _decides(settings, llm, {"type": "rerun-ci", "why": "the job timed out; nothing in the change is slow"})
-    assert _triage(client)["reason"] == "resolved"
     assert [c for c in host.calls if c[0] == "retry_pipeline"] == [("retry_pipeline", 1)]
-    run = client.post(STEP).json()["run"]
-    assert run is None or run["ticket"] != "TKT-1"  # held while the jobs run again
+    assert _no_run_of_tkt1(client)  # held while the jobs run again
+    assert minds.asked == []
+    incidents = client.get("/api/projects/shop/incidents").json()
+    assert json.loads(incidents[0]["action"])["by"] == "rule"
+    audit = client.get("/api/projects/shop/resolver-audit?ticket=TKT-1").json()
+    assert audit[0]["decided_by"] == "rule" and "(a rule, no model)" in audit[0]["outcome_text"]
     host.mrs[1].ci = "success"
     assert client.post(POLL).json()["unparked"] == ["TKT-1"]
     assert get_status(settings, "shop", "TKT-1") == "review"
 
 
 @TRIAGE
-def test_a_triage_with_no_decision_lets_the_fix_pass_run_as_it_came(
+def test_a_red_pipeline_on_the_change_goes_to_the_judge(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    minds = _in_review(client, llm, settings, tmp_path)
+    host.mrs[1].ci, host.mrs[1].ci_failed = "failed", ("test — AssertionError: total() == 1, expected 0",)
+    assert client.post(POLL).json()["triage"] == ["TKT-1"]
+    assert not any(c[0] == "retry_pipeline" for c in host.calls)
+    minds.judge = _retry("Fix total().")
+    assert _judged(client) == "resolved"
+    _run(client, "build", "review=1")
+
+
+@TRIAGE
+def test_no_decision_from_either_lets_the_fix_pass_run_as_it_came(
     client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
 ) -> None:
     _in_review(client, llm, settings, tmp_path)
     _comment(client, host, "Rename total to grand_total")
-    _decides(settings, llm, None)
-    assert _triage(client)["reason"] == "resolved"
-    run = client.post(STEP).json()["run"]
-    assert (run["agent"], run["args"]) == ("build", "review=1")
+    assert _judged(client) == "resolved"
+    _run(client, "build", "review=1")
 
 
 @TRIAGE
-def test_the_resolver_may_replace_a_human_pick_of_the_build_model(
+def test_a_pass_that_stalled_moves_the_next_one_up_a_tier_by_rule(
     client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
 ) -> None:
-    _in_review(client, llm, settings, tmp_path)
+    """The judge names no model; the last fix pass on Haiku (the plan's low pick) changed nothing: Sonnet."""
+    minds = _in_review(client, llm, settings, tmp_path)
+    assert client.put(MODEL, json={"model": "claude-haiku-5-5"}).status_code == 200
+    _comment(client, host, "Rename total to grand_total")
+    minds.judge = _retry("Rename.")
+    assert _judged(client) == "resolved"
+    _run(client, "build", "review=1")  # ends without moving the ticket
+    assert get_status(settings, "shop", "TKT-1") == "planned"
+    _comment(client, host, "Still called total", "c2")
+    assert _judged(client, 2) == "resolved"
+    model = _model(client)
+    assert (model["model"], model["source"]) == ("claude-sonnet-5", "resolver")
+    assert "stalled" in model["reason"]
+    audit = client.get("/api/projects/shop/resolver-audit?ticket=TKT-1").json()
+    assert [(e["k"], e["decided_by"], e["came_back"]) for e in audit] == [
+        (2, "triage", False),
+        (1, "triage", True),
+    ]
+
+
+@TRIAGE
+def test_the_judge_may_replace_a_human_pick_of_the_build_model(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    minds = _in_review(client, llm, settings, tmp_path)
     assert client.put(MODEL, json={"model": "claude-opus-5-5"}).status_code == 200
     _comment(client, host, "Fix the typo in the docstring")
-    why = "a one-word docstring typo: Haiku"
-    _decides(
-        settings,
-        llm,
-        {"type": "fix", "note": "Fix the docstring typo.", "model": "claude-haiku-5-5", "why": why},
-    )
-    assert _triage(client)["reason"] == "resolved"
-    model = client.get("/api/projects/shop/board/TKT-1").json()["build_model"]
-    assert (model["model"], model["source"]) == ("claude-haiku-5-5", "resolver")
-    run = client.post(STEP).json()["run"]
-    assert (run["args"], run["model"]) == ("review=1", "claude-haiku-5-5")
+    minds.judge = {"type": "fix", "note": "Fix the docstring typo.", "model": "claude-haiku-5-5"}
+    minds.judge |= {"confidence": "high", "why": "a one-word typo: Haiku"}
+    assert _judged(client) == "resolved"
+    assert (_model(client)["model"], _model(client)["source"]) == ("claude-haiku-5-5", "resolver")
+    assert _run(client, "build", "review=1")["model"] == "claude-haiku-5-5"
 
 
 @TRIAGE
-def test_a_model_the_build_cannot_run_with_is_not_applied(
+def test_a_model_the_build_cannot_run_with_goes_to_the_resolver_then_a_person(
     client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
 ) -> None:
-    _in_review(client, llm, settings, tmp_path)
+    minds = _in_review(client, llm, settings, tmp_path)
     _comment(client, host, "Rename total to grand_total")
-    _decides(settings, llm, {"type": "retry", "stage": "build", "model": "gpt-9", "why": "x"})
-    assert _triage(client)["reason"] == "needs_human"
-    assert client.get("/api/projects/shop/board/TKT-1").json()["build_model"]["source"] != "resolver"
+    minds.judge = minds.resolver = _retry("Rename.", model="gpt-9")
+    assert _judged(client) == "needs_human"
+    assert _model(client)["source"] != "resolver"
 
 
 @TRIAGE
 def test_a_triage_does_not_count_toward_the_resolver_limit(
     client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
 ) -> None:
-    _in_review(client, llm, settings, tmp_path)
+    minds = _in_review(client, llm, settings, tmp_path)
     _comment(client, host, "Rename total to grand_total")
-    _decides(settings, llm, {"type": "retry", "stage": "build", "why": "a rename"})
-    _triage(client)
+    minds.judge = _retry("Rename.", confidence="low")
+    minds.resolver = {"type": "retry", "stage": "build", "why": "a rename"}
+    _judged(client)
     incidents = client.get("/api/projects/shop/incidents").json()
     assert [(i["trigger"], i["status"]) for i in incidents] == [("feedback", "resolved")]
 
@@ -172,6 +272,6 @@ def test_with_triage_off_feedback_goes_straight_to_build(
     client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
 ) -> None:
     _in_review(client, llm, settings, tmp_path)
-    _comment(client, host, "Rename total to grand_total")
-    run = client.post(STEP).json()["run"]
-    assert (run["agent"], run["args"]) == ("build", "review=1")
+    host.mrs[1].comments.append(ReviewComment("c1", "Rename total to grand_total", "proxima"))
+    assert client.post(POLL).json()["commented"] == ["TKT-1"]
+    _run(client, "build", "review=1")

@@ -84,3 +84,5 @@ class ResolverAudit(BaseModel):
     moves: list[AuditMove] = []
     bundle: str | None = None  # work/incidents/TKT-n-<k>.md
     report: str | None = None  # work/reports/TKT-n-resolve-<k>.md
+    decided_by: Literal["rule", "triage", "resolver", "human"] | None = None  # who made the decision
+    came_back: bool | None = None  # a triage: new feedback reached the ticket after it (None: not a triage)

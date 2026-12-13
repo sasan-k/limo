@@ -61,6 +61,7 @@ const AGENT_HUE: Record<string, Hue> = {
   guide: 7,
   auditor: 8,
   troubleshooter: 6,
+  triage: 6,
 };
 
 /** An agent's hue; an unknown agent gets hue 7. */

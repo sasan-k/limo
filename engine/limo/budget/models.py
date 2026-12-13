@@ -13,6 +13,7 @@ AgentName = Literal[
     "guide",
     "auditor",
     "troubleshooter",
+    "triage",
 ]
 
 

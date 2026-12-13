@@ -1935,7 +1935,7 @@ export interface components {
             /** Amount */
             amount: number;
             /** Agent */
-            agent?: ("architecture" | "spec" | "plan" | "build" | "verify" | "close" | "resolver" | "guide" | "auditor" | "troubleshooter") | null;
+            agent?: ("architecture" | "spec" | "plan" | "build" | "verify" | "close" | "resolver" | "guide" | "auditor" | "troubleshooter" | "triage") | null;
         };
         /** BuildModel */
         BuildModel: {
@@ -2816,6 +2816,10 @@ export interface components {
             bundle?: string | null;
             /** Report */
             report?: string | null;
+            /** Decided By */
+            decided_by?: ("rule" | "triage" | "resolver" | "human") | null;
+            /** Came Back */
+            came_back?: boolean | null;
         };
         /** RetryIn */
         RetryIn: {
@@ -2994,7 +2998,7 @@ export interface components {
              * Agent
              * @enum {string}
              */
-            agent: "architecture" | "spec" | "plan" | "build" | "verify" | "close" | "resolver" | "guide" | "auditor" | "troubleshooter";
+            agent: "architecture" | "spec" | "plan" | "build" | "verify" | "close" | "resolver" | "guide" | "auditor" | "troubleshooter" | "triage";
             /** Requirement */
             requirement?: string | null;
             /** Ticket */

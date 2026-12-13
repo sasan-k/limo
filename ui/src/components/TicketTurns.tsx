@@ -19,16 +19,16 @@ import { formatShortTime, formatTokens, formatUsd } from "@/lib/format";
 import { AgentIcon } from "@/lib/icons";
 import { TONE_SOLID } from "@/lib/status";
 import { steps, type Step } from "@/lib/steps";
-import { turns } from "@/lib/turns";
+import { decides, turns } from "@/lib/turns";
 import { cn } from "@/lib/utils";
 
 const RUN = "oklch(0.88 0.1 145)"; // every run the same fill: its outcome is the dot on its corner
-const RESOLVER = "var(--hue-6-border)"; // the resolver in its own pink (its agent hue), apart from the stage runs
+const RESOLVER = "var(--hue-6-border)"; // the resolver and the triage judge in the resolver's pink (its agent hue), apart from the stage runs
 const EVENT = "oklch(0.9 0 0)"; // a step that is no run (ticketed, a review, the MR): it spends nothing
 
 function fillOf(step: Step): string {
   if (step.kind !== "run") return EVENT;
-  return step.turn.run.agent === "resolver" ? RESOLVER : RUN;
+  return decides(step.turn.run) ? RESOLVER : RUN;
 }
 
 function IconOf({ step }: { step: Step }) {

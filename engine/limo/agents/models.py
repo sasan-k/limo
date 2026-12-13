@@ -40,6 +40,7 @@ class RunIn(BaseModel):
         "guide",
         "auditor",
         "troubleshooter",
+        "triage",
     ]
     requirement: str | None = Field(default=None, pattern=r"^RQ-\d+$")
     ticket: str | None = Field(default=None, pattern=r"^TKT-\d+$")

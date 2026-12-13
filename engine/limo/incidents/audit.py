@@ -66,7 +66,9 @@ def describe(action: dict[str, Any]) -> str:
     """An action in plain words: "retry build", "answer Q-3: use EUR", "re-plan: <fix>"..."""
     text = _describe(action)
     model = action.get("model")
-    return f"{text} · build model {model}" if model else text
+    text = f"{text} · build model {model}" if model else text
+    by = {"rule": " (a rule, no model)", "triage": " (the triage judge)"}.get(str(action.get("by")), "")
+    return text + by
 
 
 def _describe(action: dict[str, Any]) -> str:
@@ -183,6 +185,10 @@ class ResolverAuditor:
         front = dict(_FRONT.findall(report or ""))
         reasoning = _REASONING.search(report or "")
         result, text = outcome(row, action, resolver)
+        later = [
+            r for r in self._incidents.list(project.id) if r.ticket == row.ticket and r.trigger == "feedback"
+        ]
+        came_back = any(r.k > row.k for r in later) if row.trigger == "feedback" else None
         why = _WHY.get(row.trigger, row.trigger).format(
             agent=stage.agent if stage else "stage", status=status.group(1) if status else "where it was"
         )
@@ -210,7 +216,19 @@ class ResolverAuditor:
             moves=[_audit_move(m) for m in moves.get(row.resolver_run_id or "", [])],
             bundle=str(bundle_path.relative_to(workspace)) if bundle is not None else None,
             report=str(report_path.relative_to(workspace)) if report is not None else None,
+            decided_by=_decided_by(action, resolver),
+            came_back=came_back,
         )
+
+
+def _decided_by(action: dict[str, Any] | None, resolver: Run | None) -> "DecidedBy | None":
+    """Who made the incident's decision: a rule (no model), the triage judge, the resolver or a person."""
+    by = (action or {}).get("by")
+    if by in ("rule", "triage", "human"):
+        return by  # type: ignore[no-any-return]
+    if resolver is not None:
+        return "triage" if resolver.agent == "triage" else "resolver"
+    return None
 
 
 _SENT_BY = {
@@ -221,6 +239,7 @@ _SENT_BY = {
 
 
 SentBy = Literal["runner", "human", "verify"]
+DecidedBy = Literal["rule", "triage", "resolver", "human"]
 
 
 def _sent_by(trigger: str) -> SentBy:

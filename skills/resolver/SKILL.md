@@ -56,8 +56,9 @@ The bundle lists `build model now`, `build models by complexity` and every `buil
 
 ## Triage (trigger `feedback`)
 New feedback reached the ticket's open MR: reviewer comments (`- @author: …` lines) or a failed pipeline (the
-engine's lines with each failed job's log tail), quoted in the bundle. The fix pass for it is due and waits for
-you. Decide what it really needs, with evidence from the comments, the diff, the plan and the job logs:
+engine's lines with each failed job's log tail), quoted in the bundle with the plan's Design and the MR's diff.
+A cheaper triage judge (no tools) was not confident, so it is yours: use your tools where the bundle is not
+enough. The fix pass for it is due and waits for you. Decide what it really needs, with evidence from the comments, the diff, the plan and the job logs:
 | Diagnosis | Means | Action |
 |---|---|---|
 | review-code | a comment asks for a change the code needs, or the pipeline failed on the change | `retry` `build` with a `note`: exactly what to change, file by file (the comments go with it) |

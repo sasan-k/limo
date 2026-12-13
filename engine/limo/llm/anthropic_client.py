@@ -28,7 +28,7 @@ class AnthropicLlm:
                 max_tokens=MAX_TOKENS,
                 system=request.system,
                 messages=request.messages,  # type: ignore[arg-type]
-                tools=request.tools,  # type: ignore[arg-type]
+                **({"tools": request.tools} if request.tools else {}),  # type: ignore[arg-type]
                 thinking={"type": "adaptive"},
                 betas=["server-side-fallback-2026-07-01"],
                 extra_body={"fallbacks": "default", "output_config": {"effort": "high"}},

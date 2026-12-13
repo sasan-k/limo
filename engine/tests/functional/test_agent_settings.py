@@ -69,7 +69,7 @@ def test_ft_3_6_model_length_boundary(client: TestClient) -> None:
 def test_ft_3_7_all_agents_default_model(client: TestClient, settings: Settings) -> None:
     """FT-3.7 with nothing set, all 9 agents use the default model."""
     agents = client.get("/api/agents").json()
-    assert len(agents) == 10
+    assert len(agents) == 11
     assert all(a["model"] == settings.default_model for a in agents)
 
 
@@ -91,6 +91,7 @@ def test_routine_agents_default_to_cheaper_models(tmp_path: Path, monkeypatch: p
             "guide": "claude-haiku-5-5",
             "auditor": "claude-sonnet-5-5",
             "troubleshooter": "claude-opus-5-5",  # reads the most and must find the cause
+            "triage": "claude-sonnet-5-5",  # one-shot judge of MR feedback; Opus only when unsure
         }
         client.put("/api/agents/build/model", json={"model": "claude-sonnet-5-5"})
         assert {a["name"]: a["model"] for a in client.get("/api/agents").json()}[

@@ -88,6 +88,25 @@ function Result({ entry }: { entry: ResolverAudit }) {
   );
 }
 
+const DECIDED: Record<string, string> = {
+  rule: "decided by a rule (no model)",
+  triage: "decided by triage",
+  resolver: "decided by the resolver",
+  human: "decided by you",
+};
+
+/** Who decided, and for a triage whether it held (no new feedback since) or the feedback came back. */
+function DecidedBy({ entry }: { entry: ResolverAudit }) {
+  const by = entry.decided_by ? DECIDED[entry.decided_by] : null;
+  const held = entry.came_back === false ? "held" : entry.came_back ? "feedback came back" : null;
+  if (!by && !held) return null;
+  return (
+    <span data-field="decided-by" className="text-muted-foreground text-xs">
+      {[by, held].filter(Boolean).join(" · ")}
+    </span>
+  );
+}
+
 /** One incident: why the ticket went to the resolver, who sent it, what the resolver did, and the result. */
 export function ResolverAuditEntry({ entry }: { entry: ResolverAudit }) {
   const look = OUTCOME[entry.outcome];
@@ -104,6 +123,7 @@ export function ResolverAuditEntry({ entry }: { entry: ResolverAudit }) {
         <span className={cn("rounded-full border px-2 text-xs leading-5", TONE_BADGE[look.tone])}>
           {look.label}
         </span>
+        <DecidedBy entry={entry} />
       </header>
       <dl className="flex flex-col gap-2">
         <Why entry={entry} />

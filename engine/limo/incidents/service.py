@@ -1,4 +1,5 @@
 import json
+import re
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -6,7 +7,7 @@ from typing import Any, Literal
 from uuid import uuid4
 
 from limo.agents.build_model import BuildModels
-from limo.agents.models import Run, RunIn
+from limo.agents.models import NOTE_LIMIT, Run, RunIn
 from limo.agents.service import RunService
 from limo.common.errors import Conflict, ExternalError, NotFound
 from limo.events.bus import EventBus
@@ -21,7 +22,7 @@ from limo.incidents.notes import stage_note
 from limo.incidents.repo import REVIEW_ROUNDS, Escalation, IncidentRepo
 from limo.projects.models import Project
 from limo.projects.repo import ProjectRepo
-from limo.requirements.paths import plan_rel, reports_dir
+from limo.requirements.paths import incidents_dir, plan_rel, reports_dir
 from limo.requirements.questions import blocking_questions
 from limo.runner.models import StepResult
 from limo.runner.shipping import latest_review
@@ -119,6 +120,44 @@ def _new_row(ticket: str, k: int, trigger: str, status: IncidentStatus, run_id: 
 ERROR_SHOWN = 500  # chars of a run's error in an escalation
 BUILDS_SHOWN = 12  # the newest build runs listed in an incident bundle
 FEEDBACK_SHOWN = 6000  # chars of the newest review report quoted in a triage bundle
+DIFF_SHOWN = 8000  # chars of the MR's diff in a triage bundle
+DESIGN_SHOWN = 2500  # chars of the plan's Design section in a triage bundle
+# A failed job's log that says the pipeline, not the change, broke: run it again once, no model asked
+INFRA = re.compile(
+    r"timed? ?out|deadline exceeded|connection (reset|refused|timed out)|ECONNRESET|ETIMEDOUT"
+    r"|\b50[234]\b|service unavailable|bad gateway|runner system failure|no space left on device"
+    r"|rate limit|too many requests|TLS handshake|could not resolve host|temporary failure in name resolution"
+    r"|job (was )?(canceled|cancelled)|stuck_or_timeout_failure|scheduler_failure|runner_unsupported",
+    re.IGNORECASE,
+)
+JUDGE_ACTIONS = ("retry", "fix", "reply", "rerun-ci")  # what the triage judge may do on its own
+
+
+def _pipeline_only(review: str) -> bool:
+    """The feedback is the engine's red-pipeline finding alone: no reviewer line, no conflict."""
+    return "The pipeline failed" in review and "- @" not in review and "Merge conflicts" not in review
+
+
+def _design(workspace: Path, ticket: str) -> str | None:
+    """The plan's `## Design` section, cut short, or None."""
+    plan = workspace / plan_rel(ticket)
+    if not plan.is_file():
+        return None
+    found = re.search(r"^## Design\n(.*?)(?=^## |\Z)", plan.read_text(errors="ignore"), re.M | re.S)
+    if found is None:
+        return None
+    text = found.group(1).strip()
+    return text if len(text) <= DESIGN_SHOWN else text[:DESIGN_SHOWN].rstrip() + "\n…"
+
+
+def _judged(action: dict[str, Any] | None) -> bool:
+    """The triage judge decided on its own: a high-confidence action it may take (a build retry, a fix, a
+    reply, the failed jobs again). Anything else (low confidence, escalate, none) goes to the resolver."""
+    if action is None or action.get("confidence") != "high" or action.get("type") not in JUDGE_ACTIONS:
+        return False
+    return action.get("type") != "retry" or action.get("stage") == "build"
+
+
 Stage = Literal["plan", "build", "verify", "close"]
 STAGES: dict[str, Stage] = {"plan": "plan", "build": "build", "verify": "verify", "close": "close"}
 
@@ -229,6 +268,8 @@ class IncidentService:
                 continue
             run = self._runs.get(incident.resolver_run_id)
             if run.status in ("succeeded", "failed"):
+                if run.agent == "triage":
+                    return self._judge_done(project, incident, run)
                 return self._apply(project, incident, run)
         return None
 
@@ -239,7 +280,10 @@ class IncidentService:
         for incident in self._repo.open_for(project.id):
             if incident.resolver_run_id is None:
                 continue
-            if self._runs.get(incident.resolver_run_id).status == "interrupted":
+            run = self._runs.get(incident.resolver_run_id)
+            if run.status == "interrupted":
+                if run.agent == "triage":
+                    return self._start_judge(project, incident)
                 return self._start_resolver(project, incident)
         return None
 
@@ -255,6 +299,8 @@ class IncidentService:
         if incident.trigger == FEEDBACK and action is None:  # no decision: the fix pass runs as it came
             self._repo.close(incident.id, "resolved", json.dumps({"type": "fallback"}))
             return StepResult(run=None, reason="resolved")
+        if incident.trigger == FEEDBACK and action is not None:
+            action = self._with_model_rule(project, incident.ticket, action)
         failure = self._failure(incident, run) if failed else None
         status = self._applier.apply(ApplyContext(project, incident), action, failure)
         text = None if action is None else json.dumps(action, sort_keys=True)
@@ -506,15 +552,76 @@ class IncidentService:
         """Start the resolver for a review-rounds incident or a triage without one yet (from step: one run
         at a time)."""
         for row in self._repo.open_for(project.id):
-            if row.trigger in (REVIEW_ROUNDS, FEEDBACK) and row.resolver_run_id is None:
+            if row.trigger == FEEDBACK and row.resolver_run_id is None:
+                return self._start_judge(project, row)
+            if row.trigger == REVIEW_ROUNDS and row.resolver_run_id is None:
                 return self._start_resolver(project, row)
         return None
 
+    def _start_judge(self, project: Project, row: IncidentRow) -> StepResult:
+        """The triage judge (a light model, no tools): the bundle is its whole input, so one call decides."""
+        bundle = incidents_dir(Path(project.workspace)) / f"{row.ticket}-{row.k}.md"
+        text = bundle.read_text() if bundle.is_file() else f"# Incident {row.ticket} #{row.k}"
+        cut = NOTE_LIMIT - 200
+        note = text if len(text) <= cut else text[:cut].rstrip() + "\n… (cut)"
+        run = self._runs.start(
+            project.name, RunIn(agent="triage", ticket=row.ticket, args=f"incident={row.k}", note=note)
+        )
+        self._repo.set_resolver_run(row.id, run.id)
+        return StepResult(run=run, reason="resolving")
+
+    def _judge_done(self, project: Project, incident: IncidentRow, run: Run) -> StepResult:
+        """The judge's decision: applied when it is confident and may act alone; otherwise the resolver (the
+        high model, with tools) takes the same incident."""
+        action = None if run.status == "failed" else parse_action(run.output)
+        if action is not None and _judged(action):
+            action = self._with_model_rule(project, incident.ticket, action)
+            if self._applier.try_apply(ApplyContext(project, incident, by="Triage"), action):
+                self._repo.close(
+                    incident.id, "resolved", json.dumps({**action, "by": "triage"}, sort_keys=True)
+                )
+                return StepResult(run=None, reason="resolved")
+        return self._start_resolver(project, incident)
+
+    def _with_model_rule(self, project: Project, ticket: str, action: dict[str, Any]) -> dict[str, Any]:
+        """Rule, no model: when the action builds next with no model named and the ticket's last build pass
+        stalled on the model it would build with again, the next tier up (the plan's low → medium → high)."""
+        builds_next = action.get("type") == "fix" or (
+            action.get("type") == "retry" and action.get("stage") == "build"
+        )
+        if not builds_next or action.get("model") or self._build_models is None:
+            return action
+        now = self._build_models.resolve(project, ticket).model
+        tiers = list(self._build_models.tiers().values())
+        builds = sorted(
+            (r for r in self._runs.runs_for_ticket(project.id, ticket) if r.agent == "build"),
+            key=lambda r: r.created_at,
+        )
+        last = builds[-1] if builds else None
+        if last is None or last.model != now or now not in tiers or tiers.index(now) == len(tiers) - 1:
+            return action
+        stalled = last.status in ("failed", "interrupted") or (
+            last.status == "succeeded"
+            and last.end_status is not None
+            and last.end_status == last.ticket_status
+        )
+        if not stalled:
+            return action
+        up = tiers[tiers.index(now) + 1]
+        why = str(action.get("why") or "").strip()
+        return {
+            **action,
+            "model": up,
+            "why": f"{why} · model up: the last pass on {now} stalled".lstrip(" ·"),
+        }
+
     def triage(self, project: Project, ticket: str) -> bool:
-        """New MR feedback (reviewer comments or a red pipeline) reached the ticket: before any fix pass the
-        resolver reads it and decides what it needs (a fix pass with its note, an answer on the MR, the failed
-        jobs run again, a person) and which model builds next. The incident holds the ticket meanwhile; the
-        next step starts the resolver. False when triage is off."""
+        """New MR feedback (reviewer comments or a red pipeline) reached the ticket: before any fix pass it is
+        triaged, cheapest first: a rule (an infra failure in the job log: the failed jobs again), else the
+        triage judge (a light model, one call, no tools), else the resolver (the high model) when the judge is
+        not confident. The decision: a fix pass with a note, an answer on the MR, the failed jobs again, a
+        person; and the model the next build runs with. The incident holds the ticket meanwhile. False when
+        triage is off."""
         if not self._triage:
             return False
         for row in self._repo.list(project.id):  # a newer round supersedes a triage still waiting
@@ -534,9 +641,45 @@ class IncidentService:
             shown = text if len(text) <= FEEDBACK_SHOWN else text[:FEEDBACK_SHOWN].rstrip() + "\n…"
             lines += [f"- feedback: work/reports/{ticket}-review-{review[0]}.md", "", shown, ""]
         lines += _report_lines(workspace, ticket) + self._branch_lines(project, ticket)
-        lines += self._build_lines(project, ticket)
+        lines += self._build_lines(project, ticket) + self._change_lines(project, ticket)
         write_bundle(workspace, ticket, k, lines)
-        self._record(project, _new_row(ticket, k, FEEDBACK, "open", latest.id if latest else None))
+        row = _new_row(ticket, k, FEEDBACK, "open", latest.id if latest else None)
+        if self._record(project, row) and review is not None:
+            self._infra_rerun(project, row, review[1])  # else the next step starts the judge
+        return True
+
+    def _change_lines(self, project: Project, ticket: str) -> list[str]:
+        """The plan's Design and what the MR changes (commits, files, diff, cut short): so a judge decides
+        without reading files."""
+        lines: list[str] = []
+        design = _design(Path(project.workspace), ticket)
+        if design:
+            lines += ["", "## The plan's Design", "", design]
+        if self._worktrees is not None:
+            try:
+                digest = self._worktrees.digest(project, ticket, DIFF_SHOWN)
+            except GitError:
+                digest = None
+            if digest:
+                lines += ["", "## What the MR changes", "", digest]
+        return lines
+
+    def _infra_rerun(self, project: Project, row: IncidentRow, review: str) -> bool:
+        """Rule, no model: a red pipeline alone whose job log names an infra failure (a timeout, a network
+        or runner error) runs its failed jobs again once. False when the rule does not apply or the jobs
+        could not run again (the judge decides then)."""
+        if not _pipeline_only(review):
+            return False
+        found = INFRA.search(review)
+        if found is None:
+            return False
+        action = {
+            "type": "rerun-ci",
+            "why": f"the job log says {found.group(0)!r}: the pipeline, not the change",
+        }
+        if not self._applier.try_apply(ApplyContext(project, row, by="A rule"), action):
+            return False
+        self._repo.close(row.id, "resolved", json.dumps({**action, "by": "rule"}))
         return True
 
     def _start_resolver(self, project: Project, row: IncidentRow) -> StepResult:

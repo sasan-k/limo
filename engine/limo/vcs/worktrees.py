@@ -209,6 +209,15 @@ class TicketWorkspaces:
             *self._git.state_lines(path, branch, self.repo(project, ticket).default_branch),
         ]
 
+    def digest(self, project: Project, ticket: str, limit: int) -> str | None:
+        """What the ticket's pushed branch adds to the default branch (commits, files, diff cut at `limit`);
+        None without a worktree or a pushed branch."""
+        path = self.path(project, ticket)
+        if not path.is_dir():
+            return None
+        base = self.repo(project, ticket).default_branch
+        return self._git.branch_digest(path, self.branch(project, ticket), base, limit)
+
     def conflicts(self, project: Project, ticket: str) -> list[str]:
         """The files that conflict merging the latest default branch into the ticket's branch; a missing
         worktree is made again from the branch first (an MR in review must still be checked)."""

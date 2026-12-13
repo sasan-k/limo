@@ -110,10 +110,10 @@ test("review fix passes are builds, counted with them", () => {
   expect(turns(runs, [], []).map((t) => t.title)).toEqual(["Build 1", "Build 2", "Build 3"]);
 });
 
-test("a resolver run that read new MR feedback is a Triage, and says the model it picked", () => {
+test("the triage judge's run is a Triage, and says the model it picked", () => {
   const triage = run("r2", 30, {
-    agent: "resolver",
-    args: "incident=2 feedback",
+    agent: "triage",
+    args: "incident=2",
     output:
       '```json\n{"type": "retry", "stage": "build", "note": "Return 0", "model": "claude-opus-5-5"}\n```',
   });
@@ -124,8 +124,8 @@ test("a resolver run that read new MR feedback is a Triage, and says the model i
 
 test("a reply on the MR and a pipeline run again read in words", () => {
   const reply = run("r3", 30, {
-    agent: "resolver",
-    args: "incident=3 feedback",
+    agent: "triage",
+    args: "incident=3",
     output: '```json\n{"type": "reply", "body": "Prices are in cents."}\n```',
   });
   const rerun = run("r4", 40, { agent: "resolver", output: '```json\n{"type": "rerun-ci"}\n```' });

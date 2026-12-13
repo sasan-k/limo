@@ -124,3 +124,25 @@ test("a resolver turn says why it ran and what it chose; the build after it says
   expect(await turns.findByText(ENTRY.why)).toBeInTheDocument();
   expect(turns.getAllByText("Asked for a new plan").length).toBeGreaterThan(0);
 });
+
+test("a triage card says who decided and whether the feedback came back", async () => {
+  const triage: ResolverAudit = {
+    ...ENTRY,
+    id: "i5",
+    k: 5,
+    trigger: "feedback",
+    outcome: "applied",
+    outcome_text: "Applied: retry build (the triage judge)",
+    decided_by: "triage",
+    came_back: false,
+  };
+  const rule: ResolverAudit = { ...triage, id: "i4", k: 4, decided_by: "rule", came_back: true };
+  serveApi({
+    current: { "/api/projects": [{ name: "shop" }], "/api/projects/shop/resolver-audit": [triage, rule] },
+  });
+  renderApp("Resolver");
+  const held = within(await screen.findByRole("article", { name: "TKT-1 incident 5" }));
+  expect(held.getByText("decided by triage · held")).toBeInTheDocument();
+  const back = within(screen.getByRole("article", { name: "TKT-1 incident 4" }));
+  expect(back.getByText("decided by a rule (no model) · feedback came back")).toBeInTheDocument();
+});

@@ -120,8 +120,12 @@ export function modelName(id: string): string {
   return m[3] ? `${family} ${m[2]}.${m[3]}` : `${family} ${m[2]}`;
 }
 
-/** A resolver run that triaged new MR feedback before any fix pass (args `incident=k feedback`). */
-export const isTriage = (run: Run) => run.agent === "resolver" && /\bfeedback\b/.test(run.args ?? "");
+/** The triage judge's run: it read new MR feedback before any fix pass (the resolver follows when it is
+ * unsure). */
+export const isTriage = (run: Run) => run.agent === "triage";
+
+/** A run that decides what happens to the ticket (the resolver, the triage judge) rather than working on it. */
+export const decides = (run: Run) => run.agent === "resolver" || run.agent === "triage";
 
 function resolverOutcome(run: Run, audit: ResolverAudit | null): Turn["outcome"] {
   const a = actionOf(run, audit);
@@ -158,7 +162,7 @@ function outcomeOf(
 ): Turn["outcome"] {
   const state = RUN_STATE[run.status];
   if (state) return state;
-  if (run.agent === "resolver") return resolverOutcome(run, audit);
+  if (decides(run)) return resolverOutcome(run, audit);
   if (change) return moveOutcome(change);
   if (end !== null) return { tone: "warning", text: "Stopped without moving on" };
   return { tone: "success", text: "Finished" };
@@ -196,7 +200,7 @@ function special(run: Run): Why | null {
 /** Why a stage run ran: review comments, a resolver action just before it, a note, a retry, or the next stage. */
 function whyOf(run: Run, before: Turn[]): Why {
   const last = before.at(-1);
-  const viaResolver = last?.run.agent === "resolver" ? afterResolver(last, run) : null;
+  const viaResolver = last && decides(last.run) ? afterResolver(last, run) : null;
   const first = special(run) ?? viaResolver;
   if (first) return first;
   if (run.note) return { why: "Asked to run again with a note", quote: run.note };
@@ -215,17 +219,18 @@ function seconds(run: Run): number | null {
   return Math.max(0, Math.round((Date.parse(run.finished_at) - Date.parse(run.created_at)) / 1000));
 }
 
-/** "Plan 1", "Build 2" (a review fix pass is a build too, counted with them); the resolver unnumbered (its
- * detail says why it ran), named Triage when it read new MR feedback before the fix pass. */
+/** "Plan 1", "Build 2" (a review fix pass is a build too, counted with them); the resolver and the triage judge
+ * unnumbered (their detail says why they ran). */
 function titleOf(run: Run, counts: Map<string, number>): string {
   const k = (counts.get(run.agent) ?? 0) + 1;
   counts.set(run.agent, k);
-  if (run.agent === "resolver") return isTriage(run) ? "Triage" : "Resolver";
+  if (isTriage(run)) return "Triage";
+  if (run.agent === "resolver") return "Resolver";
   return `${AGENT[run.agent] ?? run.agent} ${k}`;
 }
 
 function summaryOf(run: Run, audit: ResolverAudit | null): string | null {
-  if (run.agent !== "resolver") return lead(run.output);
+  if (!decides(run)) return lead(run.output);
   const a = actionOf(run, audit);
   const said = a ? [a.summary, a.ask, a.fix, a.answer, a.body, a.note].find(Boolean) : undefined;
   return said ?? audit?.reasoning ?? lead(run.output);
@@ -237,7 +242,7 @@ function resolverWhy(audit: ResolverAudit | null): Why {
 
 function turnOf(run: Run, n: number, before: Turn[], ctx: Ctx): Turn {
   const audit = ctx.audits.get(run.id) ?? null;
-  const resolver = run.agent === "resolver";
+  const resolver = decides(run);
   const end = resolver ? null : endOf(run, ctx.moves);
   const from = run.ticket_status ?? null;
   const change = from && end && end !== from ? { from, to: end } : null;

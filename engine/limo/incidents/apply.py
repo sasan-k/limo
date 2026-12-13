@@ -25,6 +25,7 @@ class ApplyContext:
     project: Project
     incident: IncidentRow
     approved: bool = False  # a human approved the resolver's suggestion in the Inbox
+    by: str | None = None  # who decided, when not the resolver: "Triage", "A rule"
 
 
 def to_plan(action: dict[str, Any] | None) -> bool:
@@ -136,7 +137,17 @@ class ActionApplier:
         except HostError as e:
             raise ExternalError("host_error", "repo host call failed") from e
 
+    def try_apply(self, ctx: ApplyContext, action: dict[str, Any]) -> bool:
+        """Apply an action decided outside a resolver run (a rule, or the triage judge); False when it cannot
+        be applied, and nothing else happens (the caller hands the incident on)."""
+        try:
+            return self._handle(ctx, action)
+        except HostError as e:
+            raise ExternalError("host_error", "repo host call failed") from e
+
     def _who(self, ctx: ApplyContext) -> str:
+        if ctx.by:
+            return ctx.by
         return "You approved the resolver's suggestion" if ctx.approved else "Resolver"
 
     def _handle(self, ctx: ApplyContext, action: dict[str, Any] | None) -> bool:

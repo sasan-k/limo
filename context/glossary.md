@@ -32,7 +32,8 @@
 | Reference file | A template a prompt links by relative path | `ref` | Prompt |
 | Repo host | GitLab or GitHub, behind the RepoHost port | `RepoHost` | Remote |
 | Requirement document | One RQ-n: `work/requirements/RQ-n/` (request, REQs, scenarios, map.yaml); a ticket's `requirement` is its RQ-n; the board filters by it (ADR-21) | `requirement` | Ticket |
-| Resolver | Agent that runs when a ticket is stuck, when new MR feedback arrives (triage) or when a human asks | `resolver` | Runner |
+| Resolver | Agent that runs when a ticket is stuck, when the triage judge is not sure about new MR feedback, or when a human asks |
+| Triage | Deciding what new MR feedback needs before any fix pass: a rule, else the `triage` agent (Sonnet, no tools), else the resolver | `triage` | Runner | `resolver` | Runner |
 | Guide | Agent that writes a done requirement's production check checklist (check.md) | `guide` | Runner |
 | Revise tickets | Feedback on a ticketed requirement's tickets (`feedback.md`) that runs spec again; allowed while every ticket is todo and none queued | `revise` | Spec |
 | Ticket brief | Spec's plain-words `tickets/TKT-n.md`: what the ticket changes and what one sees after, with examples | `brief` | Ticket |

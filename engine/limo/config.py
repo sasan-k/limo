@@ -61,6 +61,7 @@ class Settings(BaseSettings):
         "close": "claude-sonnet-5-5",
         "guide": "claude-haiku-5-5",  # the production check guide of a done requirement: short, cheap
         "auditor": "claude-sonnet-5-5",  # token audit of a ticket or requirement: reasons over numbers
+        "triage": "claude-sonnet-5-5",  # one-shot judge of new MR feedback; Opus (resolver) only when unsure
     }
     # Build model per ticket by the plan's `complexity:` (a human can still pick another on the ticket)
     build_models: dict[str, str] = {
