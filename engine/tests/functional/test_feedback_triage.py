@@ -424,3 +424,19 @@ def test_a_stalled_mr_that_only_needs_time_waits_as_long_as_the_resolver_says(
     _quiet_checks(client, 4)
     assert _no_run_of_tkt1(client)  # not before the hour is up
     assert client.get("/api/inbox").json() == []
+
+
+@pytest.mark.parametrize("settings", [{"verify_stage": False}], indirect=True)
+def test_triage_is_a_settings_switch_read_live(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    """Off (here by LIMO_TRIAGE_FEEDBACK) until Settings turns it on: the next feedback is triaged, no
+    restart; it stays as set."""
+    assert client.get("/api/triage").json() == {"enabled": False}
+    minds = _in_review(client, llm, settings, tmp_path)
+    assert client.put("/api/triage", json={"enabled": True}).json() == {"enabled": True}
+    assert client.get("/api/triage").json() == {"enabled": True}
+    _comment(client, host, "Rename total() to cart_total()")
+    minds.judge = _retry("Rename it.")
+    assert _judged(client) == "resolved"
+    assert client.put("/api/triage", json={"enabled": False}).json() == {"enabled": False}

@@ -269,6 +269,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/triage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Triage */
+        get: operations["get_triage_api_triage_get"];
+        /** Set Triage */
+        put: operations["set_triage_api_triage_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/agents": {
         parameters: {
             query?: never;
@@ -3386,6 +3404,15 @@ export interface components {
             /** Resent Tokens */
             resent_tokens: number;
         };
+        /**
+         * TriageSwitch
+         * @description On: new MR feedback, a fix pass's questions and a stalled MR go to triage and the resolver before any
+         *     person. Default `LIMO_TRIAGE_FEEDBACK` (on); read live, no restart.
+         */
+        TriageSwitch: {
+            /** Enabled */
+            enabled: boolean;
+        };
         /** TurnPoint */
         TurnPoint: {
             /** Turn */
@@ -4147,6 +4174,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EngineSettings"];
+                };
+            };
+        };
+    };
+    get_triage_api_triage_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TriageSwitch"];
+                };
+            };
+        };
+    };
+    set_triage_api_triage_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TriageSwitch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TriageSwitch"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

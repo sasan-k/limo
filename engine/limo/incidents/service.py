@@ -194,6 +194,7 @@ class IncidentDeps:
     worktrees: TicketWorkspaces | None = None  # resolver checkouts catch up with the default branch first
     build_models: BuildModels | None = None  # the ticket's build model and the plan's picks, for the bundle
     triage: bool = False  # new MR feedback goes to the resolver before any fix pass
+    triage_on: Callable[[], bool] | None = None  # the Settings switch, read live (overrides `triage`)
     host_view: Callable[[Project, str], list[str]] | None = None  # the ticket's MR as the host shows it now
 
 
@@ -209,7 +210,8 @@ class IncidentService:
         self._events = deps.events
         self._worktrees = deps.worktrees
         self._build_models = deps.build_models
-        self._triage = deps.triage
+        self._triage_default = deps.triage
+        self._triage_on = deps.triage_on
         self._host_view = deps.host_view
         self._timeout_s = timeout_s
 
@@ -680,7 +682,7 @@ class IncidentService:
         not confident. The decision: a fix pass with a note, an answer on the MR, the failed jobs again, a
         person; and the model the next build runs with. The incident holds the ticket meanwhile. False when
         triage is off."""
-        if not self._triage:
+        if not self._triage():
             return False
         for row in self._repo.list(project.id):  # a newer round supersedes a triage still waiting
             if row.ticket == ticket and row.trigger == FEEDBACK and row.status == "open":
@@ -706,11 +708,14 @@ class IncidentService:
             self._infra_rerun(project, row, review[1])  # else the next step starts the judge
         return True
 
+    def _triage(self) -> bool:
+        return self._triage_on() if self._triage_on is not None else self._triage_default
+
     def stalled(self, project: Project, ticket: str, history: list[str], person: bool) -> bool:
         """The ticket's MR had nothing new for checks in a row: the resolver reads its history (the merge log,
         the MR on the host now, the reviews and builds) and acts; with `person` (it had its tries on this
         state) the ticket goes to the Inbox at once. False while a stalled incident of it is still open."""
-        if not self._triage:
+        if not self._triage():
             return False
         if any(r.ticket == ticket and r.trigger == STALLED for r in self._repo.open_for(project.id)):
             return False
@@ -746,7 +751,7 @@ class IncidentService:
         before any person: it answers what an agent can (a CI log, a fact in the repo) with a fix pass, closes
         what needs nothing, and escalates only the rest. Its bundle has the MR as the host shows it now (every
         failed job's failures). False when triage is off: the items become Inbox to-dos."""
-        if not self._triage:
+        if not self._triage():
             return False
         workspace = Path(project.workspace)
         latest = self._runs.latest_for_ticket(project.id, ticket)

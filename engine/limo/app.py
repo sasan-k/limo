@@ -101,6 +101,7 @@ from limo.runner.service import RunnerDeps, RunnerService
 from limo.runner.shipping import ShippingService, ShipStores
 from limo.runner.tickets import TicketBoard
 from limo.store.db import migrate
+from limo.store.switches import SwitchRepo
 from limo.summary.diagnose import DiagnosePaths, TroubleshootAgent
 from limo.summary.repo import SummaryRepo
 from limo.summary.service import SummarySources, TicketSummarizer, api_backend, cli_backend
@@ -147,6 +148,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     cloner = Cloner(deps.executor, settings.command_timeout_s)
     projects = ProjectService(ProjectRepo(settings.db_path), cloner, settings.workspaces_dir)
     agent_settings = AgentSettingsRepo(settings.db_path)
+    switches = SwitchRepo(settings.db_path)  # engine switches set in Settings (triage)
     usage = UsageRepo(settings.db_path)
     board = TicketBoard(deps.executor, settings.db_path, settings.command_timeout_s)
     cost = CostService(
@@ -323,6 +325,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             worktrees=worktrees,
             build_models=build_models,
             triage=settings.triage_feedback,
+            triage_on=lambda: switches.get("triage", settings.triage_feedback),
             host_view=shipping.host_snapshot,
         ),
         settings.run_timeout_s,
@@ -394,7 +397,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     )
     app.include_router(projects_router(projects, admin))
     app.include_router(repos_router(admin))
-    app.include_router(engine_router(settings))
+    app.include_router(engine_router(settings, switches=switches))
     app.include_router(
         agents_router(AgentService(AgentRegistry(settings.skills_dir), agent_settings, models))
     )

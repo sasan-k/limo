@@ -37,6 +37,7 @@ export type Approval = components["schemas"]["Approval"];
 export type ApprovalModeBody = components["schemas"]["ApprovalModeBody"];
 export type StepResult = components["schemas"]["StepResult"];
 export type AuditSwitch = components["schemas"]["AuditSwitch"];
+export type TriageSwitch = components["schemas"]["TriageSwitch"];
 export type ContextReport = components["schemas"]["ContextReport"];
 export type SessionContext = components["schemas"]["SessionContext"];
 export type ToolRead = components["schemas"]["ToolRead"];

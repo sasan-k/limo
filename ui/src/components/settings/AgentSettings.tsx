@@ -3,13 +3,14 @@ import { useQuery } from "@tanstack/react-query";
 import { getJson } from "@/api/client";
 import type { AgentCard } from "@/api/types";
 import { ContextAuditSwitch } from "@/components/ContextAuditSwitch";
+import { TriageSwitch } from "@/components/TriageSwitch";
 import { ModelPicker } from "@/components/ModelPicker";
 import { ErrorNote, Loading } from "@/components/Notice";
 import { ModelListBar } from "@/components/settings/ModelListBar";
 import { SettingsSection } from "@/components/settings/SettingsSection";
 import { AgentIcon } from "@/lib/icons";
 
-/** Every agent's model (saved at once, used from its next run) and the context-audit switch. */
+/** Every agent's model (saved at once, used from its next run), the triage and context-audit switches. */
 export function AgentSettings() {
   const cards = useQuery({
     queryKey: ["agent-cards"],
@@ -18,8 +19,13 @@ export function AgentSettings() {
   return (
     <SettingsSection
       title="Agents"
-      description="The model each agent runs on, from its next run. The context audit records every session."
-      actions={<ContextAuditSwitch />}
+      description="The model each agent runs on, from its next run. Triage sends MR feedback, questions and stalled MRs to the resolver before you. The context audit records every session."
+      actions={
+        <div className="flex items-center gap-2">
+          <TriageSwitch />
+          <ContextAuditSwitch />
+        </div>
+      }
     >
       {cards.isPending && <Loading label="Loading agents" />}
       {cards.isError && <ErrorNote message="Could not load agents." onRetry={() => void cards.refetch()} />}

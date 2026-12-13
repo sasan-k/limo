@@ -83,6 +83,7 @@ test("the Settings page switch turns the context audit on", async () => {
       "/api/projects": [],
       "/api/context-audit": { enabled: false },
       "PUT /api/context-audit": { status: 200, body: { enabled: true } },
+      "/api/triage": { enabled: true },
     } as Record<string, unknown>,
   };
   const calls = serveApi(routes);
@@ -94,6 +95,26 @@ test("the Settings page switch turns the context audit on", async () => {
   expect(on).toHaveAttribute("aria-pressed", "true");
   expect(calls.filter((c) => c.method === "PUT")).toEqual([
     { method: "PUT", path: "/api/context-audit", body: { enabled: true } },
+  ]);
+});
+
+test("the Settings page switch turns triage off (on by default)", async () => {
+  const calls = serveApi({
+    current: {
+      "/api/agent-cards": [],
+      "/api/projects": [],
+      "/api/context-audit": { enabled: false },
+      "/api/triage": { enabled: true },
+      "PUT /api/triage": { status: 200, body: { enabled: false } },
+    },
+  });
+  renderApp("Settings");
+  const on = await screen.findByRole("button", { name: "Triage: On" });
+  await vi.waitFor(() => expect(on).toBeEnabled());
+  fireEvent.click(on);
+  expect(await screen.findByRole("button", { name: "Triage: Off" })).toHaveAttribute("aria-pressed", "false");
+  expect(calls.filter((c) => c.method === "PUT")).toEqual([
+    { method: "PUT", path: "/api/triage", body: { enabled: false } },
   ]);
 });
 

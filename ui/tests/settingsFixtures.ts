@@ -65,6 +65,7 @@ export function serve(extra: Record<string, unknown> = {}, projects: Project[] =
       "/api/projects/shop/repos/shop/auto-merge": { auto_merge: false },
       "/api/agent-cards": CARDS,
       "/api/context-audit": { enabled: false },
+      "/api/triage": { enabled: true },
       "/api/budgets/defaults": { ticket: "10.000000", agent: "5.000000" },
       "/api/engine-settings": ENGINE,
       "/api/agent-cli": { cli: "claude", auth: "login", api_key_set: true },
