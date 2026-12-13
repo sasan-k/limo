@@ -76,6 +76,9 @@ class TicketHands:
     send_fix: SendFix | None = None
     reset_code: ResetCode | None = None
     reply: Reply | None = None
+    ask_approval: Callable[[Project, str], bool] | None = (
+        None  # "@reviewer review and approve", back to review
+    )
     rerun_ci: RerunCi | None = None
     set_model: SetModel | None = None
     model_ids: ModelIds | None = None
@@ -163,6 +166,7 @@ class ActionApplier:
             "reply": self._reply,
             "rerun-ci": self._rerun_ci,
             "dismiss": self._dismiss,
+            "ask-approval": self._ask_approval,
         }
         kind = action.get("type")
         handler = handlers.get(kind) if isinstance(kind, str) else None
@@ -307,6 +311,12 @@ class ActionApplier:
         except Conflict:
             return False
         return True
+
+    def _ask_approval(self, ctx: ApplyContext, action: dict[str, Any]) -> bool:
+        """The reviewers judged the MR good but did not approve: ask them plainly to approve."""
+        if self._hands.ask_approval is None:
+            return False
+        return self._hands.ask_approval(ctx.project, ctx.incident.ticket)
 
     def _dismiss(self, ctx: ApplyContext, action: dict[str, Any]) -> bool:
         """A fix pass's question that needs nothing (settled, or not worth a round): closed, with why."""

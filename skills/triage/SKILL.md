@@ -18,6 +18,7 @@ guess.
 | asks for a change the code needs, or the pipeline failed on the change (a test, lint, type or build error in its files) | `retry` `build` with a `note`: what to change, where, how to check it (the comments go with it) |
 | a question, a "why", or an ask the diff already meets | `reply`: the answer with its evidence (file and line from the diff, the test's name) |
 | an ask only the engine meets (MR description, linked issue, push, re-review) | `reply`: the engine does it on the next push; with code due too, `retry` `build` |
+| the reviewer judges it good (no blocking findings) but did not approve, or says how to get the approval | `ask-approval` (Limo posts "@reviewer review and approve", nothing else) |
 | a job that broke on the pipeline, not the change (timeout, network, runner, registry, a flaky test whose file the diff does not touch) | `rerun-ci` |
 | a product decision, something only a person can do, or you are not sure | confidence `low` (any action) |
 A mix of code and questions is `retry` `build`: the fix pass answers the questions too.
@@ -34,5 +35,6 @@ Only this, nothing before or after:
 {"type": "retry", "stage": "build", "note": "<≤ 20 lines>", "model": "<optional id>", "confidence": "high|low", "why": "<one line>"}
 ```
 or `{"type": "reply", "body": "<≤ 40 lines, plain words, addressed to the reviewer>", "confidence": "…", "why": "…"}`
-or `{"type": "rerun-ci", "confidence": "…", "why": "<what in the log says it is not the change>"}`.
+or `{"type": "rerun-ci", "confidence": "…", "why": "<what in the log says it is not the change>"}`
+or `{"type": "ask-approval", "confidence": "…", "why": "<the reviewer's words that it is good>"}`.
 `high` only when every claim rests on a line of the bundle and nothing in it contradicts you.

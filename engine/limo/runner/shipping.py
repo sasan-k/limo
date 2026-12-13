@@ -4,6 +4,7 @@ import logging
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 
@@ -248,6 +249,7 @@ class ShipStores:
     round_limit: int = 0  # review rounds before a person decides (0: no limit)
     after_pipeline: bool = False  # ask reviewers only once the MR's pipeline passed (repos with CI)
     todos: ReviewTodoRepo | None = None  # a fix pass's ❓ items wait in the Inbox as to-dos of the ticket
+    nudge_after_s: int = 0  # green, nothing to fix, not approved this long: ask plainly to approve (0: never)
 
 
 # Hands a fix pass's ❓ items to the resolver before any person (IncidentService.questions): True when it
@@ -269,6 +271,7 @@ class ShippingService:
         self._round_limit = stores.round_limit
         self._after_pipeline = stores.after_pipeline
         self._todos = stores.todos
+        self._nudge_after_s = stores.nudge_after_s
         self._worktrees = worktrees
         self._host = host
         self._mrs = stores.mrs
@@ -378,6 +381,62 @@ class ShippingService:
         self._mrs.log(mr.id, "The resolver answered the review on the MR (no code change) and asked again")
         reason = f"MR !{mr.number}: the resolver answered the review, no code change: back to review"
         self._board.set_status(TicketRef(workspace, project.name, ticket), "review", reason)
+
+    def ask_approval(self, project: Project, ticket: str) -> bool:
+        """The reviewers judged the MR good but did not approve (a bot that approves only on a plain ask):
+        a comment with nothing but "@reviewer review and approve", and the ticket back in review with no fix
+        pass due. False without an open MR or anyone to ask."""
+        mr = self._mrs.open_for_ticket(project.id, ticket)
+        if mr is None:
+            return False
+        host_project, _ = self._host_project(project, ticket)
+        try:
+            status = self._host.merge_request_status(host_project, mr.number)
+            if not self._post_approval_ask(project, host_project, mr, status, "the resolver"):
+                return False
+        except HostError as e:
+            raise ExternalError("host_error", "repo host call failed") from e
+        self._mrs.set_needs_push(mr.id, False)
+        self._mrs.set_ask_pending(mr.id, "")
+        workspace = Path(project.workspace)
+        states, _ = self._board.read(workspace, project.name)
+        if any(t.id == ticket and t.status != "review" for t in states):
+            reason = f"MR !{mr.number}: the reviewers judged it good: asked them to approve, back to review"
+            self._board.set_status(TicketRef(workspace, project.name, ticket), "review", reason)
+        return True
+
+    def _nudge(self, project: Project, host_project: HostProject, mr: MrRecord, status: MrStatus) -> None:
+        """A green MR with nothing left to fix, not approved for a while since Limo's last move: the reviewers
+        are asked plainly to approve, once per head (a reviewer bot may approve only on such a comment)."""
+        if not self._nudge_after_s or status.approved or status.state != "open":
+            return
+        if status.ci not in ("success", "none") or not status.head_sha or status.head_sha == mr.nudged_sha:
+            return
+        since = self._mrs.last_event_at(mr.id)
+        if since is not None and _age_s(since) < self._nudge_after_s:
+            return
+        try:
+            self._post_approval_ask(project, host_project, mr, status, "no approval for a while")
+        except HostError as e:
+            self._mrs.log(mr.id, f"Could not ask to approve: {str(e)[:300]}")
+
+    def _post_approval_ask(
+        self, project: Project, host_project: HostProject, mr: MrRecord, status: MrStatus, why: str
+    ) -> bool:
+        if status.approved:
+            return False
+        users = self._reviewers.get(project.id, self._worktrees.repo(project, mr.ticket).name) or list(
+            dict.fromkeys(c.author for c in reversed(status.change_requests) if c.author)
+        )
+        if not users:
+            return False
+        names = " ".join(f"@{u}" for u in users)
+        self._host.comment_merge_request(host_project, mr.number, f"{LIMO_MARK}\n{names} review and approve")
+        self._mrs.set_nudged(mr.id, status.head_sha)
+        self._mrs.log(
+            mr.id, f"Asked {', '.join('@' + u for u in users)} to approve ({why}): green, nothing to fix"
+        )
+        return True
 
     def rerun_ci(self, project: Project, ticket: str) -> bool:
         """The resolver judged a red pipeline not the change's fault (a flaky or timed-out job): its failed
@@ -783,6 +842,8 @@ class ShippingService:
             outcome = self._check(project, mr, status, statuses.get(mr.ticket))
             _record(result, mr.ticket, outcome)
             self._log_decision(project, mr, status, statuses.get(mr.ticket), outcome)
+            if outcome in ("", "held") and statuses.get(mr.ticket) == "review":
+                self._nudge(project, host_project, mr, status)
         if failed:
             raise PollFailed(result) from failed[0]
         return result
@@ -1114,6 +1175,10 @@ _CI_WAIT = {
     "none": "no pipeline",
     "failed": "pipeline failed (already sent to a fix pass on this commit)",
 }
+
+
+def _age_s(iso: str) -> float:
+    return (datetime.now(UTC) - datetime.fromisoformat(iso)).total_seconds()
 
 
 def _merge_wait(status: MrStatus) -> str:

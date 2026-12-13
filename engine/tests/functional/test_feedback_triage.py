@@ -346,3 +346,20 @@ def test_a_question_that_needs_nothing_is_dismissed(
     assert client.post(STEP).json()["reason"] == "resolved"
     assert get_status(settings, "shop", "TKT-1") == "review"
     assert client.get("/api/inbox").json() == []
+
+
+@TRIAGE
+def test_a_reviewer_who_judges_it_good_but_does_not_approve_is_asked_plainly(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    """Proxima: "Looks good to merge, but this comment won't approve it. Post @proxima review and approve."
+    The judge asks for the approval itself: a comment with only that ask, the ticket stays in review."""
+    minds = _in_review(client, llm, settings, tmp_path)
+    _comment(
+        client, host, "Looks good to merge, but this won't approve it: post `@proxima review and approve`."
+    )
+    minds.judge = {"type": "ask-approval", "confidence": "high", "why": "no blocking findings"}
+    assert _judged(client) == "resolved"
+    assert host.mrs[1].notes[-1].body == f"{LIMO_MARK}\n@proxima review and approve"
+    assert get_status(settings, "shop", "TKT-1") == "review"
+    assert _no_run_of_tkt1(client)  # no fix pass

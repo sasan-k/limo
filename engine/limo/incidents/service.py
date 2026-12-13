@@ -93,7 +93,7 @@ def _review_files(workspace: Path, ticket: str) -> list[tuple[str, Path]]:
     return found
 
 
-ROUNDS_ACTIONS = frozenset({"retry", "fix", "reply", "rerun-ci"})
+ROUNDS_ACTIONS = frozenset({"retry", "fix", "reply", "rerun-ci", "ask-approval"})
 _CONFIDENCE = re.compile(r"^confidence:\s*(\w+)", re.MULTILINE | re.IGNORECASE)
 
 
@@ -135,7 +135,13 @@ INFRA = re.compile(
     r"|job (was )?(canceled|cancelled)|stuck_or_timeout_failure|scheduler_failure|runner_unsupported",
     re.IGNORECASE,
 )
-JUDGE_ACTIONS = ("retry", "fix", "reply", "rerun-ci")  # what the triage judge may do on its own
+JUDGE_ACTIONS = (
+    "retry",
+    "fix",
+    "reply",
+    "rerun-ci",
+    "ask-approval",
+)  # what the triage judge may do on its own
 
 
 def _pipeline_only(review: str) -> bool:

@@ -138,6 +138,8 @@ A run with no valid action escalates with the questions. Not counted by the loop
 - `reply` — `body`: your answer to the newest MR feedback (≤ 40 lines, Markdown, plain words, each item answered
   with its evidence). The runner posts it on the MR, asks the reviewers (or the commenters) to check it and puts
   the ticket back in review with no fix pass. Only when no code change is needed.
+- `ask-approval` — `why`: the reviewers judged the MR good but did not approve (a bot that approves only on a plain
+  ask): Limo posts "@reviewer review and approve", nothing else, and the ticket stays in review.
 - `rerun-ci` — the runner runs the MR's failed pipeline jobs again, holding the ticket meanwhile: green → back to
   review, red again → the fix pass. Only for a failure that is not the change's fault.
 - `dismiss` — `why`: the fix pass's questions need nothing (only for trigger `questions`); the incident closes.
@@ -157,7 +159,7 @@ A run with no valid action escalates with the questions. Not counted by the loop
 - Trigger `review-rounds` (the bundle's `review rounds:` line): the MR reached the review round limit. Read the
   newest review comments and answers. When you are sure (confidence `high`) of what is left and an agent can do
   it, act: code left → `retry` `build` (or `fix`) with a note on what to change (the newest comments go with
-  it); only an answer or a request to approve is left → `reply`; a red pipeline not caused by the change →
+  it); only an answer is left → `reply`; the reviewer judges it good but did not approve → `ask-approval`; a red pipeline not caused by the change →
   `rerun-ci`. Another round limit of rounds follows. When you settled the ticket's previous round limit yourself,
   the engine sends this one to a person whatever you pick. Otherwise `escalate`: say in `summary` what the
   reviewer still wants, and whether it is code an agent can change or something only a person can do (run a
@@ -230,6 +232,7 @@ confidence: <high | low>
      or {"type": "fix", "note": "<what Build fixes on the open MR, ≤ 20 lines>", "why": "<one line>"}
      or {"type": "reply", "body": "<the answer to the MR feedback, ≤ 40 lines>", "why": "<one line>"}
      or {"type": "rerun-ci", "why": "<one line: why the failure is not the change's fault>"}
+     or {"type": "ask-approval", "why": "<one line: the reviewer's words that it is good>"}
      or {"type": "dismiss", "why": "<one line: why the fix pass's questions need nothing>"}
      or {"type": "escalate", "summary": "<≤ 3 lines>", "ask": "<one question for a human>"} -->
 ````

@@ -74,6 +74,7 @@ def describe(action: dict[str, Any]) -> str:
 
 _PLAIN = {
     "rerun-ci": "run the failed pipeline jobs again",
+    "ask-approval": "ask the reviewers plainly to approve (they judged it good)",
     "fallback": "the fix pass for the feedback, as it came (no triage decision)",
 }
 
