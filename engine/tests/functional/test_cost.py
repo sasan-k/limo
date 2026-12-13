@@ -169,3 +169,68 @@ def test_a_batch_plan_runs_cost_is_shared_by_the_tickets_it_planned(
     assert body["per_ticket"] == {"TKT-1": "0.333334", "TKT-2": "0.333333", "TKT-3": "0.333333"}
     assert body["per_agent"] == {"plan": "1.000000"}
     assert body["overall"] == "1.000000"
+
+
+def _ticket_spend(client: TestClient, ticket: str = "TKT-1") -> dict[str, tuple[int, str]]:
+    """The ticket details' cost outside its own runs: agent → (calls, cost)."""
+    detail = client.get(f"/api/projects/shop/board/{ticket}").json()
+    return {s["agent"]: (s["calls"], s["cost"]) for s in detail["other_spend"]}
+
+
+def _budget_spent(client: TestClient, ticket: str = "TKT-1") -> str:
+    return str(client.get(f"/api/projects/shop/tickets/{ticket}/budget").json()["ticket"]["spent"])
+
+
+def test_every_summarize_call_is_charged_to_its_ticket(
+    client: TestClient, llm: FakeLlm, tmp_path: Path
+) -> None:
+    """Summarize is not a run, but each call's cost counts for its ticket: Cost page (agent summary),
+    ticket details and its budget; a second summary adds to the first."""
+    add_cart_project(client, tmp_path)
+    client.put("/api/prices/claude-haiku-5-5", json={"input": 1, "output": 5})
+    for _ in range(2):
+        llm.script = [final_with(LlmUsage(500_000, 0), "- done")]  # $0.50
+        assert client.post("/api/projects/shop/board/TKT-1/summary").status_code == 200
+    costs = client.get("/api/projects/shop/costs").json()
+    assert costs["per_ticket"] == {"TKT-1": "1.000000"}
+    assert costs["per_agent"] == {"summary": "1.000000"}
+    assert {"agent": "summary", "ticket": "TKT-1", "requirement": "RQ-1", "cost": "1.000000"} in costs[
+        "per_agent_ticket"
+    ]
+    assert costs["overall"] == "1.000000"
+    assert client.get("/api/costs/total").json()["overall"] == "1.000000"
+    assert _ticket_spend(client) == {"summary": (2, "1.000000")}
+    assert _budget_spent(client) == "1.000000"
+
+
+def test_a_token_audit_of_a_ticket_is_charged_to_it(client: TestClient, llm: FakeLlm, tmp_path: Path) -> None:
+    """The auditor run of a ticket's token audit has no ticket of its own, yet its cost is the ticket's."""
+    add_cart_project(client, tmp_path)
+    client.put(OPUS_PATH, json=OPUS_PRICE)
+    llm.script = [final_with(LlmUsage(250_000, 0))]  # build: $1.00
+    build = client.post("/api/projects/shop/runs", json={"agent": "build", "ticket": "TKT-1"}).json()
+    wait_run(client, build["id"])
+    llm.script = [final_with(LlmUsage(125_000, 0))]
+    audit = client.post("/api/projects/shop/token-audit/TKT-1/analysis").json()
+    assert audit["ticket"] is None
+    cost = wait_run(client, audit["id"])["cost"]
+    assert cost == "0.500000"
+    costs = client.get("/api/projects/shop/costs").json()
+    assert costs["per_ticket"] == {"TKT-1": "1.500000"}
+    assert _ticket_spend(client) == {"auditor": (1, "0.500000")}
+    assert _budget_spent(client) == "1.500000"
+
+
+def test_a_batch_plan_share_is_in_the_ticket_details_and_budget(
+    client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
+) -> None:
+    """The share of a batch plan run shown on the Cost page is also in the ticket's details and budget."""
+    add_cart_project(client, tmp_path)
+    for ticket in ("TKT-1", "TKT-3"):
+        (settings.workspaces_dir / "shop" / "work" / "plans" / f"{ticket}.md").unlink()
+    client.put(OPUS_PATH, json=OPUS_PRICE)
+    llm.script = [final_with(LlmUsage(250_000, 0))]  # $1.00 over TKT-1, TKT-2, TKT-3
+    wait_run(client, client.post("/api/projects/shop/plan").json()["id"])
+    assert _ticket_spend(client, "TKT-1") == {"plan": (1, "0.333334")}
+    assert _ticket_spend(client, "TKT-2") == {"plan": (1, "0.333333")}
+    assert _budget_spent(client, "TKT-1") == "0.333334"

@@ -45,6 +45,7 @@ export function detail(): TicketDetail {
     plan: "# TKT-1\n\n## Steps\n1. add total()",
     moves: [],
     shared_runs: [],
+    other_spend: [],
     merge_log: [],
     started: false,
     waiting_on: [],

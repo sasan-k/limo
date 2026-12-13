@@ -10,9 +10,10 @@ from uuid import uuid4
 from limo.board.service import BoardService
 from limo.common.errors import ExternalError, NotFound
 from limo.cost.pricing import cost_micros, format_usd
-from limo.cost.repo import PriceRepo
+from limo.cost.repo import PriceRepo, TicketCall
+from limo.cost.service import CostService
 from limo.incidents.audit import ResolverAuditor
-from limo.llm.ports import AgentCli, CliRequest, LlmClient, LlmError, LlmRequest
+from limo.llm.ports import AgentCli, CliRequest, LlmClient, LlmError, LlmRequest, LlmUsage
 from limo.projects.models import Project
 from limo.projects.repo import ProjectRepo
 from limo.summary.bundle import ticket_bundle
@@ -34,19 +35,19 @@ resolver incidents and MR review feedback. Reply with 3 to 6 short markdown bull
 Each bullet is one sentence. No headings, no preamble, no run ids, no guessing beyond the records.
 If the records do not show why something failed, say so."""
 
-# (system, prompt, model) → (text, cost in micro-USD)
-Backend = Callable[[str, str, str], tuple[str, int]]
+# (system, prompt, model) → (text, tokens, cost in micro-USD)
+Backend = Callable[[str, str, str], tuple[str, LlmUsage, int]]
 
 
 def api_backend(llm: LlmClient, prices: PriceRepo) -> Backend:
-    def call(system: str, prompt: str, model: str) -> tuple[str, int]:
+    def call(system: str, prompt: str, model: str) -> tuple[str, LlmUsage, int]:
         messages = [{"role": "user", "content": prompt}]
         try:
             response = llm.create(LlmRequest(model=model, system=system, messages=messages, tools=[]))
         except LlmError as e:
             raise ExternalError("summary_failed", f"summary failed: {e}") from e
         text = "\n".join(str(b.get("text", "")) for b in response.content if b.get("type") == "text")
-        return text, cost_micros(response.usage, prices.get(model))
+        return text, response.usage, cost_micros(response.usage, prices.get(model))
 
     return call
 
@@ -54,7 +55,7 @@ def api_backend(llm: LlmClient, prices: PriceRepo) -> Backend:
 def cli_backend(cli: AgentCli, work_dir: Path, timeout_s: float) -> Backend:
     """A `claude -p` session with no tools and no MCP server: one answer, no agent loop."""
 
-    def call(system: str, prompt: str, model: str) -> tuple[str, int]:
+    def call(system: str, prompt: str, model: str) -> tuple[str, LlmUsage, int]:
         work_dir.mkdir(parents=True, exist_ok=True)
         key = uuid4().hex
         system_file, mcp_file = work_dir / f"{key}-system.md", work_dir / f"{key}-mcp.json"
@@ -77,7 +78,7 @@ def cli_backend(cli: AgentCli, work_dir: Path, timeout_s: float) -> Backend:
             mcp_file.unlink(missing_ok=True)
         if not result.ok:
             raise ExternalError("summary_failed", f"summary failed: {result.error}")
-        return result.text, result.cost_micros
+        return result.text, result.usage, result.cost_micros
 
     return call
 
@@ -88,6 +89,7 @@ class SummarySources:
     board: BoardService
     auditor: ResolverAuditor
     summaries: SummaryRepo
+    costs: CostService  # every call is charged to its ticket
 
 
 class TicketSummarizer:
@@ -106,7 +108,8 @@ class TicketSummarizer:
         detail = self._s.board.ticket(project_name, ticket)
         incidents = self._s.auditor.entries(project_name, ticket)
         bundle = ticket_bundle(detail, incidents, Path(project.workspace))
-        text, cost = self._backend(SYSTEM, bundle, self._model)
+        text, usage, cost = self._backend(SYSTEM, bundle, self._model)
+        self._s.costs.record_ticket_call(project.id, ticket, TicketCall("summary", self._model, usage, cost))
         if not text.strip():
             raise ExternalError("summary_failed", "summary failed: the model returned no text")
         row = SummaryRow(text.strip(), self._model, cost, datetime.now(UTC).isoformat())

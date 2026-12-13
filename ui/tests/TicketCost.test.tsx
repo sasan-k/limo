@@ -78,7 +78,8 @@ test("ticket details show cost and tokens up top, with each agent's spend in a s
   expect(within(panel.getByTestId("turn-detail")).getByText("30 tool calls")).toBeInTheDocument();
 });
 
-test("a batch plan shows as the ticket's Plan step, its cost kept out of the ticket's", async () => {
+/** TKT-1: a build run, and a $3.00 batch plan shared with TKT-2 ($1.50 its share). */
+function serveBatch(): void {
   const run = detail().runs[0]!;
   const build = {
     ...run,
@@ -100,15 +101,59 @@ test("a batch plan shows as the ticket's Plan step, its cost kept out of the tic
     current: {
       "/api/projects": [{ name: "shop" }],
       "/api/projects/shop/board": board("built"),
-      "/api/projects/shop/board/TKT-1": { ...detail(), runs: [build], shared_runs: [batch] },
+      "/api/projects/shop/board/TKT-1": {
+        ...detail(),
+        runs: [build],
+        shared_runs: [batch],
+        other_spend: [
+          {
+            agent: "plan",
+            calls: 1,
+            tokens: { input: 0, output: 0, cache_read: 0, cache_write: 0 },
+            cost: "1.500000",
+          },
+        ],
+      },
+    },
+  });
+}
+
+test("a batch plan shows as the ticket's Plan step; only the ticket's share is in its cost", async () => {
+  serveBatch();
+  await open("Board");
+  fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
+  const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
+  expect(await panel.findByTestId("ticket-cost")).toHaveTextContent("$2.00");
+  expect(within(panel.getByTestId("cost-plan")).getByText("$1.50")).toBeInTheDocument();
+  const flow = within(panel.getByRole("list", { name: "steps in order" }));
+  fireEvent.click(flow.getByRole("button", { name: /^Plan 1/ }));
+  expect(panel.getByText("Planned in one batch with other tickets")).toBeInTheDocument();
+  expect(panel.getByText(/shared by 2 tickets: an even share is in each one's cost/)).toBeInTheDocument();
+});
+
+test("a ticket's cost counts what it cost outside its runs: Summarize calls and a token audit of it", async () => {
+  const run = detail().runs[0]!;
+  const none = { input: 0, output: 0, cache_read: 0, cache_write: 0 };
+  serveApi({
+    current: {
+      "/api/projects": [{ name: "shop" }],
+      "/api/projects/shop/board": board("built"),
+      "/api/projects/shop/board/TKT-1": {
+        ...detail(),
+        runs: [{ ...run, agent: "build", cost: "1.000000" }],
+        other_spend: [
+          { agent: "summary", calls: 2, tokens: { ...none, input: 3000 }, cost: "0.020000" },
+          { agent: "auditor", calls: 1, tokens: none, cost: "0.300000" },
+        ],
+      },
     },
   });
   await open("Board");
   fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
   const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
-  expect(await panel.findByTestId("ticket-cost")).toHaveTextContent("$0.50");
-  const flow = within(panel.getByRole("list", { name: "steps in order" }));
-  fireEvent.click(flow.getByRole("button", { name: /^Plan 1/ }));
-  expect(panel.getByText("Planned in one batch with other tickets")).toBeInTheDocument();
-  expect(panel.getByText(/shared by 2 tickets: not in this ticket's cost/)).toBeInTheDocument();
+  expect(await panel.findByTestId("ticket-cost")).toHaveTextContent("$1.32");
+  const summary = within(panel.getByTestId("cost-summary"));
+  expect(summary.getByText("2 calls")).toBeInTheDocument();
+  expect(summary.getByText("$0.02")).toBeInTheDocument();
+  expect(within(panel.getByTestId("cost-auditor")).getByText("1 run")).toBeInTheDocument();
 });

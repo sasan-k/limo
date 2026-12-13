@@ -33,3 +33,9 @@ def cost_micros(usage: LlmUsage, price: PriceMicros | None) -> int:
         + usage.cache_write_tokens * price.cache_write
     )
     return (total + MICROS // 2) // MICROS
+
+
+def batch_share(micros: int, tickets: list[str], ticket: str) -> int:
+    """`ticket`'s even share of a batch plan run's `micros` (the first tickets take the leftover)."""
+    share, left = divmod(micros, len(tickets))
+    return share + (1 if tickets.index(ticket) < left else 0)

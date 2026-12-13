@@ -48,6 +48,7 @@
 - `merge_requests.ruled` — 1 once the repo's MR rules (title, assignee, labels) were applied — `036_mr_ruled.sql`
 - `merge_requests.seen` — JSON {comment id: body hash} of the MR comments read; an edited one counts as new — `037_mr_seen.sql`
 - `review_todos` — id, project_id, repo, subject, body, link (the MR), created_at, done_at — `028_review_todos.sql`; what a feedback run left for the human (its `## Needs you` items, MR settings the host refused); open while done_at is null
-- `ticket_summaries` — project_id + ticket (PK), text (the model's bullets), model, cost_micros, created_at — `031_ticket_summaries.sql`; the latest Summarize answer per ticket (a new one replaces it); its cost is not in `usage` (no run row)
+- `ticket_costs` — model calls charged to a ticket that are not runs (Summarize): project_id, ticket, agent (`summary`), model, 4 token kinds, cost_micros, created_at — `050_ticket_costs.sql`; part of the ticket's cost, budget and the Cost page totals. `usage.ticket` of a token audit of one ticket (auditor run, `audit=tkt-n`) is that ticket.
+- `ticket_summaries` — project_id + ticket (PK), text (the model's bullets), model, cost_micros, created_at — `031_ticket_summaries.sql`; the latest Summarize answer per ticket (a new one replaces it); each call's cost is also a `ticket_costs` row
 - `model_list` — id (PK, always 1), models (JSON `[{id, label}]`), base_url, fetched_at — `025_model_list.sql`; the last list fetched from the gateway's `/v1/models` (ADR-23)
 - `settings` — caps, polling interval (planned)

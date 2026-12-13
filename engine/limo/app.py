@@ -421,7 +421,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
         else api_backend(deps.llm, PriceRepo(settings.db_path))
     )
     summary_sources = SummarySources(
-        ProjectRepo(settings.db_path), board_service, auditor, SummaryRepo(settings.db_path)
+        ProjectRepo(settings.db_path), board_service, auditor, SummaryRepo(settings.db_path), cost
     )
     troubleshoot = TroubleshootReport(
         TroubleshootSources(

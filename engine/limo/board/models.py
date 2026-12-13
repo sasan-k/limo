@@ -4,6 +4,7 @@ from pydantic import BaseModel
 
 from limo.agents.build_model import BuildModel
 from limo.agents.models import Run
+from limo.cost.models import TicketSpend
 
 
 class TicketMr(BaseModel):
@@ -104,7 +105,10 @@ class TicketDetail(BaseModel):
     runs: list[Run]
     shared_runs: list[
         Run
-    ] = []  # runs it shares with other tickets (a batch plan), newest first; cost not its
+    ] = []  # runs it shares with other tickets (a batch plan), newest first; its share: other_spend
+    other_spend: list[
+        TicketSpend
+    ] = []  # its cost outside its own runs, per agent (audit, batch share, summary)
     moves: list[TicketMove] = []  # its status history, newest first
     merge_log: list[MrLogEntry] = []  # what each MR check did about merging, newest first
     started: bool = False  # a human started its build (Start build): it runs outside the active limit

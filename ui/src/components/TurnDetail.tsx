@@ -77,7 +77,8 @@ function Numbers({ turn }: { turn: Turn }) {
       {run.tool_calls != null && <span>{run.tool_calls} tool calls</span>}
       {run.args === "batch" && (
         <span>
-          shared by {(run.note ?? "").split(" ").filter(Boolean).length} tickets: not in this ticket's cost
+          shared by {(run.note ?? "").split(" ").filter(Boolean).length} tickets: an even share is in each
+          one's cost
         </span>
       )}
       <span className="font-mono">{run.model}</span>

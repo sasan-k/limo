@@ -34,6 +34,7 @@ from limo.agents.tools import AccessScope, ToolBox, ToolContext, ToolOutcome
 from limo.audit.recorder import AuditSession, ContextAudit
 from limo.budget.service import BudgetService
 from limo.common.errors import NotFound, Unprocessable
+from limo.cost.models import TicketSpend
 from limo.cost.service import CallRef, CostService
 from limo.events.bus import EventBus
 from limo.inbox.repo import NewHold
@@ -107,6 +108,15 @@ WRITTEN_CALL_NUDGE = (
     " and go on with the task."
 )
 WRITTEN_CALL_ERROR = "it ended by writing a tool call as text instead of making it, so that call never ran"
+
+
+def _billed_ticket(run: Run) -> str | None:
+    """The ticket a run with no ticket is charged to: a token audit of one ticket (`audit=tkt-n`). Its
+    budget is not checked against the ticket's (the audit is not the ticket's work), but its cost counts."""
+    args = run.args or ""
+    if run.ticket is None and run.agent == "auditor" and args.startswith("audit=tkt-"):
+        return args.removeprefix("audit=").upper()
+    return None
 
 
 def written_call(text: str | None) -> bool:
@@ -258,6 +268,10 @@ class RunService:
         """Every run of one ticket, newest first, with tokens and cost."""
         return [self.get(run.id) for run in self._stores.runs.for_ticket(project_id, ticket)]
 
+    def ticket_extra_spend(self, project_id: str, ticket: str) -> list[TicketSpend]:
+        """What the ticket cost outside its own runs (a token audit of it, batch plan shares, Summarize)."""
+        return self._stores.cost.ticket_extra(project_id, ticket)
+
     def latest_for_ticket(self, project_id: str, ticket: str) -> Run | None:
         return self._stores.runs.latest_for_ticket(project_id, ticket)
 
@@ -366,7 +380,7 @@ class RunService:
         if isinstance(setup, str):
             self._stores.runs.finish(run.id, "failed", None, setup)
             return
-        ref = CallRef(run.id, project.id, run.agent, run.ticket)
+        ref = CallRef(run.id, project.id, run.agent, run.ticket, _billed_ticket(run))
         env = {
             "FX_DB": str(self._config.fx_db),
             "FX_SCOPE": project.name,

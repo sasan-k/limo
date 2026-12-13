@@ -873,6 +873,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{name}/board/{ticket}/troubleshoot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Troubleshooting
+         * @description Everything recorded about the ticket as one Markdown page, to paste into a support chat (read-only:
+         *     no host or agent call).
+         */
+        get: operations["troubleshooting_api_projects__name__board__ticket__troubleshoot_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/budgets/defaults": {
         parameters: {
             query?: never;
@@ -3053,6 +3074,11 @@ export interface components {
              */
             shared_runs: components["schemas"]["Run"][];
             /**
+             * Other Spend
+             * @default []
+             */
+            other_spend: components["schemas"]["TicketSpend"][];
+            /**
              * Moves
              * @default []
              */
@@ -3163,6 +3189,20 @@ export interface components {
              * @default
              */
             auto_merge_error: string;
+        };
+        /**
+         * TicketSpend
+         * @description What a ticket cost outside its own runs, for one agent: runs charged to it (a token audit of it),
+         *     its share of batch plan runs, or calls that are not runs (summary).
+         */
+        TicketSpend: {
+            /** Agent */
+            agent: string;
+            /** Calls */
+            calls: number;
+            tokens: components["schemas"]["TokenCounts"];
+            /** Cost */
+            cost: string;
         };
         /**
          * TicketSummary
@@ -5222,6 +5262,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TicketSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    troubleshooting_api_projects__name__board__ticket__troubleshoot_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                ticket: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
                 };
             };
             /** @description Validation Error */

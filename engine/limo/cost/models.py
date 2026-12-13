@@ -25,6 +25,16 @@ class TokenCounts(BaseModel):
     cache_write: int
 
 
+class TicketSpend(BaseModel):
+    """What a ticket cost outside its own runs, for one agent: runs charged to it (a token audit of it),
+    its share of batch plan runs, or calls that are not runs (summary)."""
+
+    agent: str
+    calls: int
+    tokens: TokenCounts
+    cost: str
+
+
 class AgentTicketCost(BaseModel):
     agent: str
     ticket: str

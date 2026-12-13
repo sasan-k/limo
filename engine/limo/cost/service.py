@@ -8,11 +8,12 @@ from limo.cost.models import (
     Price,
     PriceIn,
     RequirementCost,
+    TicketSpend,
     TokenCounts,
 )
 from limo.cost.ports import RequirementIndex
-from limo.cost.pricing import PriceMicros, cost_micros, format_usd, to_micros
-from limo.cost.repo import PriceRepo, UsageRepo, UsageRow
+from limo.cost.pricing import PriceMicros, batch_share, cost_micros, format_usd, to_micros
+from limo.cost.repo import PriceRepo, TicketCall, UsageRepo, UsageRow
 from limo.llm.ports import LlmUsage
 from limo.projects.models import Project
 from limo.projects.repo import ProjectRepo
@@ -24,6 +25,7 @@ class CallRef:
     project_id: str
     agent: str
     ticket: str | None
+    bill_to: str | None = None  # a run with no ticket whose cost is the ticket's (a token audit of it)
 
 
 class CostService:
@@ -69,7 +71,7 @@ class CostService:
                 run_id=ref.run_id,
                 project_id=ref.project_id,
                 agent=ref.agent,
-                ticket=ref.ticket,
+                ticket=ref.ticket or ref.bill_to,
                 seq=seq,
                 model=model,
                 usage=usage,
@@ -77,6 +79,17 @@ class CostService:
                 priced=priced,
             )
         )
+
+    def record_ticket_call(self, project_id: str, ticket: str, call: TicketCall) -> None:
+        """A model call charged to the ticket that is not an agent run (Summarize)."""
+        self._usage.add_ticket_cost(project_id, ticket, call)
+
+    def ticket_extra(self, project_id: str, ticket: str) -> list[TicketSpend]:
+        """What the ticket cost outside its own runs, per agent (UsageRepo.outside_runs)."""
+        return [
+            TicketSpend(agent=s.agent, calls=s.calls, tokens=s.tokens, cost=format_usd(s.micros))
+            for s in self._usage.outside_runs(project_id, ticket)
+        ]
 
     def run_summary(self, run_id: str) -> tuple[TokenCounts, str]:
         tokens, micros = self._usage.run_sum(run_id)
@@ -164,8 +177,7 @@ def _split_batches(
         if not tickets:
             out.append((agent, ticket, run_rq, micros))
             continue
-        share, left = divmod(micros, len(tickets))
-        out += [(agent, t, run_rq, share + (1 if i < left else 0)) for i, t in enumerate(tickets)]
+        out += [(agent, t, run_rq, batch_share(micros, tickets, t)) for t in tickets]
     return out
 
 

@@ -56,7 +56,7 @@ export function formatTime(iso: string | null): string {
 }
 
 /** A run's tokens across input, output and cache reads and writes; 0 before any usage is recorded. */
-export function totalTokens(run: Run): number {
+export function totalTokens(run: Pick<Run, "tokens">): number {
   const t = run.tokens;
   return t ? t.input + t.output + t.cache_read + t.cache_write : 0;
 }
