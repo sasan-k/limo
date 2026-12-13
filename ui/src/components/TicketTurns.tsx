@@ -16,7 +16,6 @@ import {
   formatUsd,
   statusLabel,
 } from "@/lib/format";
-import { agentHue, HUE_SOFT } from "@/lib/hues";
 import { AgentIcon } from "@/lib/icons";
 import { TONE_SOLID, TONE_TEXT } from "@/lib/status";
 import { formatSpan } from "@/lib/ticketHealth";
@@ -168,31 +167,50 @@ function Report({ run }: { run: Turn["run"] }) {
   );
 }
 
-function Chip({ turn, selected, onClick }: { turn: Turn; selected: boolean; onClick: () => void }) {
+const FEW = 50_000; // tokens: at or under, full green
+const MANY = 3_000_000; // at or over, full yellow
+
+/** A turn's fill by the tokens it spent, on a log scale the same for every ticket: green at 50k or less,
+ * shading to yellow at 3M or more. */
+export function tokenShade(tokens: number): string {
+  const share = Math.min(Math.max(Math.log(tokens / FEW) / Math.log(MANY / FEW), 0), 1) || 0;
+  return `oklch(0.84 0.16 ${Math.round(145 - share * 50)})`;
+}
+
+function Chip(props: { turn: Turn; selected: boolean; onClick: () => void }) {
+  const { turn, selected } = props;
   const { tone, text } = turn.outcome;
   return (
     <button
       type="button"
       aria-pressed={selected}
-      title={`${turn.title} · ${text} · ${formatUsd(String(turn.cost))}`}
-      onClick={onClick}
-      className={cn(
-        "flex items-center gap-1.5 rounded-full px-2.5 text-xs leading-7 font-medium transition hover:brightness-95",
-        HUE_SOFT[agentHue(turn.run.agent)],
-        tone === "danger" && "ring-tone-danger-solid ring-2",
-        selected && "ring-foreground ring-2 ring-offset-1 ring-offset-background",
-      )}
+      aria-label={`${turn.title} ${text}`}
+      title={`${turn.title} · ${text} · ${formatTokens(turn.tokens)} tokens · ${formatUsd(String(turn.cost))}`}
+      onClick={props.onClick}
+      className="group flex w-16 flex-col items-center gap-1 text-center"
     >
-      <AgentIcon agent={turn.run.agent} className="size-3.5" />
-      {turn.title}
       <span
-        aria-label={text}
+        data-testid="turn-circle"
+        style={{ backgroundColor: tokenShade(turn.tokens) }}
         className={cn(
-          "size-2 rounded-full",
-          TONE_SOLID[tone],
-          tone === "progress" && "motion-safe:animate-pulse",
+          "relative flex size-9 items-center justify-center rounded-full text-black/75 transition group-hover:brightness-95",
+          tone === "danger" && "ring-tone-danger-solid ring-2",
+          selected && "ring-foreground ring-offset-background ring-2 ring-offset-2",
         )}
-      />
+      >
+        <AgentIcon agent={turn.run.agent} className="size-4" />
+        <span
+          aria-hidden
+          className={cn(
+            "ring-background absolute -top-0.5 -right-0.5 size-2.5 rounded-full ring-2",
+            TONE_SOLID[tone],
+            tone === "progress" && "motion-safe:animate-pulse",
+          )}
+        />
+      </span>
+      <span className={cn("text-[11px] leading-tight", selected ? "font-semibold" : "text-muted-foreground")}>
+        {turn.title}
+      </span>
     </button>
   );
 }
@@ -212,10 +230,10 @@ export function TicketTurns({ project, detail }: { project: string; detail: Tick
       {list.length === 0 ? (
         <p className="text-muted-foreground text-sm">No runs yet.</p>
       ) : (
-        <ol aria-label="steps in order" className="flex flex-wrap items-center gap-1.5">
+        <ol aria-label="steps in order" className="flex flex-wrap items-start gap-y-3">
           {list.map((t, i) => (
-            <li key={t.run.id} className="flex items-center gap-1.5">
-              {i > 0 && <ArrowRight aria-hidden className="text-muted-foreground size-3" />}
+            <li key={t.run.id} className="flex items-start">
+              {i > 0 && <ArrowRight aria-hidden className="text-muted-foreground mt-3 size-3" />}
               <Chip turn={t} selected={t === shown} onClick={() => setPicked(t.run.id)} />
             </li>
           ))}

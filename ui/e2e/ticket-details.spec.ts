@@ -30,6 +30,9 @@ const run = (id: string, agent: string, at: string, extra: Record<string, unknow
   ...extra,
 });
 
+/** Run tokens adding up to `n` (all input). */
+const few = (n: number) => ({ input: n, output: 0, cache_read: 0, cache_write: 0 });
+
 const BACK = {
   at: "2026-12-11T19:32:00+00:00",
   from_status: "review",
@@ -57,11 +60,11 @@ async function serveRich(page: import("@playwright/test").Page) {
         review_rounds: 1,
         review_round_limit: 5,
         runs: [
-          run("r5", "verify", "2026-12-11T19:45:00+00:00"),
-          run("r4", "build", "2026-12-11T19:35:00+00:00", { attempt: 2 }),
+          run("r5", "verify", "2026-12-11T19:45:00+00:00", { tokens: few(60000) }),
+          run("r4", "build", "2026-12-11T19:35:00+00:00", { attempt: 2, tokens: few(3200000) }),
           run("r3", "verify", "2026-12-11T19:20:00+00:00", { status: "failed", error: "pytest: 2 failed" }),
           run("r2", "build", "2026-12-11T19:05:00+00:00"),
-          run("r1", "plan", "2026-12-11T18:50:00+00:00"),
+          run("r1", "plan", "2026-12-11T18:50:00+00:00", { tokens: few(250000) }),
         ],
         moves: [BACK],
         merge_log: [

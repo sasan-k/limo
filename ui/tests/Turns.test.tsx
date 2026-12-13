@@ -1,3 +1,4 @@
+import { tokenShade } from "@/components/TicketTurns";
 import { expect, test } from "vitest";
 
 import type { ResolverAudit, Run } from "@/api/types";
@@ -112,4 +113,14 @@ test("review fix passes are named by their round, a second pass of one round as 
     "Fix review round 1 · try 2",
     "Fix review round 4",
   ]);
+});
+
+test("a turn's circle shades from green (few tokens) to yellow (many)", () => {
+  expect(tokenShade(0)).toBe("oklch(0.84 0.16 145)");
+  expect(tokenShade(50_000)).toBe("oklch(0.84 0.16 145)");
+  expect(tokenShade(3_000_000)).toBe("oklch(0.84 0.16 95)");
+  expect(tokenShade(9_000_000)).toBe("oklch(0.84 0.16 95)");
+  const mid = Number(/ (\d+)\)$/.exec(tokenShade(400_000))![1]);
+  expect(mid).toBeGreaterThan(95);
+  expect(mid).toBeLessThan(145);
 });
