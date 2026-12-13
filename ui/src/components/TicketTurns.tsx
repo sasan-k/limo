@@ -188,24 +188,24 @@ function Chip(props: { turn: Turn; selected: boolean; onClick: () => void }) {
       aria-label={`${turn.title} ${text}`}
       title={`${turn.title} · ${text} · ${formatTokens(turn.tokens)} tokens · ${formatUsd(String(turn.cost))}`}
       onClick={props.onClick}
-      className="group flex w-16 flex-col items-center gap-1 text-center"
+      className="group flex w-24 flex-col items-center gap-1.5 text-center"
     >
       <span
         data-testid="turn-circle"
         style={{ backgroundColor: tone === "danger" ? FAILED : tokenShade(turn.tokens) }}
-        className="relative flex size-9 items-center justify-center rounded-full text-black/80 transition group-hover:brightness-95"
+        className="relative flex size-18 items-center justify-center rounded-full text-black/80 transition group-hover:brightness-95"
       >
-        <AgentIcon agent={turn.run.agent} className="size-4" />
+        <AgentIcon agent={turn.run.agent} className="size-8" />
         <span
           aria-hidden
           className={cn(
-            "ring-background absolute -top-0.5 -right-0.5 size-2.5 rounded-full ring-2",
+            "ring-background absolute top-0.5 right-0.5 size-4 rounded-full ring-2",
             TONE_SOLID[tone],
             tone === "progress" && "motion-safe:animate-pulse",
           )}
         />
       </span>
-      <span className={cn("text-[11px] leading-tight", selected ? "font-semibold" : "text-muted-foreground")}>
+      <span className={cn("text-xs leading-tight", selected ? "font-semibold" : "text-muted-foreground")}>
         {turn.title}
       </span>
     </button>
@@ -230,7 +230,7 @@ export function TicketTurns({ project, detail }: { project: string; detail: Tick
         <ol aria-label="steps in order" className="flex flex-wrap items-start gap-y-3">
           {list.map((t, i) => (
             <li key={t.run.id} className="flex items-start">
-              {i > 0 && <ArrowRight aria-hidden className="text-muted-foreground mt-3 size-3" />}
+              {i > 0 && <ArrowRight aria-hidden className="text-muted-foreground mt-7 size-4" />}
               <Chip turn={t} selected={t === shown} onClick={() => setPicked(t.run.id)} />
             </li>
           ))}
