@@ -3048,6 +3048,11 @@ export interface components {
             /** Runs */
             runs: components["schemas"]["Run"][];
             /**
+             * Shared Runs
+             * @default []
+             */
+            shared_runs: components["schemas"]["Run"][];
+            /**
              * Moves
              * @default []
              */

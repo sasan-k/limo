@@ -81,3 +81,38 @@ test("ticket details sum cost, tokens and tool calls of its runs per agent, with
   // the newest turn starts open with its numbers
   expect(within(panel.getByTestId("turn-detail")).getByText("30 tool calls")).toBeInTheDocument();
 });
+
+test("a batch plan shows as the ticket's Plan step, its cost kept out of the ticket's", async () => {
+  const run = detail().runs[0]!;
+  const build = {
+    ...run,
+    id: "b1",
+    agent: "build",
+    cost: "0.500000",
+    created_at: "2026-12-12T10:00:00+00:00",
+  };
+  const batch = {
+    ...run,
+    id: "p1",
+    ticket: null,
+    args: "batch",
+    note: "TKT-1 TKT-2",
+    cost: "3.000000",
+    created_at: "2026-12-12T09:00:00+00:00",
+  };
+  serveApi({
+    current: {
+      "/api/projects": [{ name: "shop" }],
+      "/api/projects/shop/board": board("built"),
+      "/api/projects/shop/board/TKT-1": { ...detail(), runs: [build], shared_runs: [batch] },
+    },
+  });
+  await open("Board");
+  fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
+  const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
+  expect(await panel.findByTestId("ticket-cost")).toHaveTextContent("$0.50");
+  const flow = within(panel.getByRole("list", { name: "steps in order" }));
+  fireEvent.click(flow.getByRole("button", { name: /^Plan 1/ }));
+  expect(panel.getByText("Planned in one batch with other tickets")).toBeInTheDocument();
+  expect(panel.getByText(/shared by 2 tickets: not in this ticket's cost/)).toBeInTheDocument();
+});

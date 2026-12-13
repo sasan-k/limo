@@ -121,7 +121,10 @@ function StepPanel({ project, detail, step }: { project: string; detail: TicketD
  * it ended), then what to dig into for its kind. The latest step starts selected. */
 export function TicketTurns({ project, detail }: { project: string; detail: TicketDetail }) {
   const audits = useResolverAudit(project, detail.ticket.id);
-  const list = steps(detail, turns(detail.runs, detail.moves, Array.isArray(audits.data) ? audits.data : []));
+  const all = [...detail.runs, ...(detail.shared_runs ?? [])].sort((a, b) =>
+    b.created_at.localeCompare(a.created_at),
+  );
+  const list = steps(detail, turns(all, detail.moves, Array.isArray(audits.data) ? audits.data : []));
   const [picked, setPicked] = useState<string | null>(null);
   const shown = list.find((s) => s.key === picked) ?? list.at(-1);
   const runs = detail.runs.length;

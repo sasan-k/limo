@@ -48,6 +48,9 @@ def test_plan_plans_every_queued_ticket_without_a_plan_in_one_run(
     again = client.post(PLAN).json()  # TKT-3 got no plan: the next Plan plans only it
     assert again["note"] == "TKT-3"
     wait_run(client, again["id"])
+    ticket = client.get("/api/projects/shop/board/TKT-2").json()  # the batch shows on each ticket it planned
+    assert [r["id"] for r in ticket["shared_runs"]] == [run["id"]]
+    assert all(r["id"] != run["id"] for r in ticket["runs"])  # shared: its cost is not the ticket's
 
 
 def test_nothing_to_plan_without_queued_tickets(client: TestClient, tmp_path: Path) -> None:

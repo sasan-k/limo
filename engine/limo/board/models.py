@@ -102,6 +102,9 @@ class TicketDetail(BaseModel):
     scenarios: list[ScenarioText]
     plan: str | None
     runs: list[Run]
+    shared_runs: list[
+        Run
+    ] = []  # runs it shares with other tickets (a batch plan), newest first; cost not its
     moves: list[TicketMove] = []  # its status history, newest first
     merge_log: list[MrLogEntry] = []  # what each MR check did about merging, newest first
     started: bool = False  # a human started its build (Start build): it runs outside the active limit

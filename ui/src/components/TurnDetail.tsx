@@ -74,6 +74,11 @@ function Numbers({ turn }: { turn: Turn }) {
       </span>
       <span>{turn.seconds === null ? "still running" : `took ${formatSpan(turn.seconds)}`}</span>
       {run.tool_calls != null && <span>{run.tool_calls} tool calls</span>}
+      {run.args === "batch" && (
+        <span>
+          shared by {(run.note ?? "").split(" ").filter(Boolean).length} tickets: not in this ticket's cost
+        </span>
+      )}
       <span className="font-mono">{run.model}</span>
       <span>{formatTime(run.created_at)}</span>
     </p>

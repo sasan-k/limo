@@ -230,6 +230,12 @@ class RunService:
         """The agent's runs with exactly these args, newest first, with tokens and cost."""
         return [self.get(run.id) for run in self._stores.runs.with_args(project_id, agent, args)]
 
+    def batch_plans_of(self, project_id: str, ticket: str) -> list[Run]:
+        """Batch plan runs that planned the ticket among others (their note names the tickets), newest first:
+        shared, so they are not among its own runs and their cost is not the ticket's."""
+        batches = self._stores.runs.with_args(project_id, "plan", "batch")
+        return [self.get(r.id) for r in batches if ticket in (r.note or "").split()]
+
     def runs_for_ticket(self, project_id: str, ticket: str) -> list[Run]:
         """Every run of one ticket, newest first, with tokens and cost."""
         return [self.get(run.id) for run in self._stores.runs.for_ticket(project_id, ticket)]

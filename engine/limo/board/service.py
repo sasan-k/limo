@@ -112,6 +112,7 @@ class BoardService:
             scenarios=texts.scenarios,
             plan=texts.plan,
             runs=self._runs.runs_for_ticket(project.id, ticket.id),
+            shared_runs=self._runs.batch_plans_of(project.id, ticket.id),
             moves=self._moves.for_ticket(project.name, ticket.id),
             merge_log=[MrLogEntry(**vars(line)) for line in self._mrs.log_for_ticket(project.id, ticket.id)],
             started=ticket.id in self._started.list(project.id),
