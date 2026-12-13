@@ -4,7 +4,7 @@ from typing import Any
 
 ALLOWED = {"retry", "answer", "edit-ticket", "replan", "fix", "escalate"}
 RETRY_STATUS = {"plan": "todo", "build": "planned", "verify": "built", "close": "verified"}
-# ```json {...}``` as in the resolve-report template, or an ```action block of `key: value` lines
+# ```json {...}``` as in the resolver skill's Report template, or an ```action block of `key: value` lines
 ACTION_BLOCK = re.compile(r"```(json|action)[ \t]*\n?(.*?)```", re.S)
 KEY_LINE = re.compile(r"^([a-z][a-z_-]*):[ \t]*(.*)$")
 

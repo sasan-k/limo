@@ -71,9 +71,10 @@ action is audited (your report, the ticket's history, the Resolver page), so act
    → first read more (code, reports, CI logs, the MR) until it is; `escalate` only when the evidence cannot settle
    it. Pick the cheapest action that fixes the cause: a note or a fix pass before a rebuild, a rebuild before a
    re-plan, but re-plan whenever the plan itself is wrong.
-4. Answer with the report text from [resolve-report](templates/resolve-report.md) as your final message; the runner
-   saves it as `work/reports/TKT-n-resolve-<k>.md`. The runner reads only its last ```json block:
-   one JSON object with `type` and the action's fields, exactly as in the template's Action section.
+4. Answer with the report text (the **Report** template at the end of this file; it is here, not a file to read)
+   as your final message; the runner saves it as `work/reports/TKT-n-resolve-<k>.md`. The runner reads only its
+   last ```json block: one JSON object with `type` and the action's fields, exactly as in the template's Action
+   section.
 
 ## Actions (exactly one; every action also takes `why`: one line a human reads in the ticket's history)
 - `retry` — `stage`: the stage to rerun (`close` after a verify send-back = accept as is). Never twice for the same
@@ -143,3 +144,37 @@ action is audited (your report, the ticket's history, the Resolver page), so act
   issue, commit/push, waiting for CI, re-requesting review) is `retry` `build`, never an escalation: the retry
   finishes the pass and the push does the rest.
 - Keep the report under 30 lines; quote ≤ 5 lines per evidence item.
+
+## Report
+Your final message, in this shape:
+
+````markdown
+---
+ticket: TKT-<n>
+incident: <k>
+trigger: <blocked | no-transition | crash | timeout | limits | question | send-back | human-reply | human-request>
+diagnosis: <transient | no-transition | answerable | underspecified | plan-detail | plan-shape | build-env | build-fix | send-back | rebuild | human-directed | other>
+confidence: <high | low>
+---
+# Resolve report TKT-<n> #<k>
+
+## Evidence
+<!-- One item per claim: source + ≤ 5 quoted lines. -->
+- `<file:line | CI job URL | issue comment URL>` — <what it shows>
+
+## Reasoning
+<!-- ≤ 3 lines: why this diagnosis and not another. -->
+
+## Action
+<!-- Exactly one JSON object. The runner validates it against the allowlist and applies it. -->
+```json
+{"type": "retry", "stage": "<plan|build|verify|close>", "why": "<one line>"}
+```
+<!-- retry build may carry "note": "<changes Build makes first, ≤ 20 lines>" and "fresh": true (rebuild from the branch's committed code) -->
+<!-- every action takes "why": one line a human reads in the ticket's history
+     or {"type": "answer", "question": "Q-<n>", "answer": "<one line>", "source": "<evidence>"}
+     or {"type": "edit-ticket", "title": "<one line>", "source": "<evidence>"}
+     or {"type": "replan", "fix": "<exact plan correction, ≤ 10 lines>", "source": "<evidence>"}
+     or {"type": "fix", "note": "<what Build fixes on the open MR, ≤ 20 lines>", "why": "<one line>"}
+     or {"type": "escalate", "summary": "<≤ 3 lines>", "ask": "<one question for a human>"} -->
+````
