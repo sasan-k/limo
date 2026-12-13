@@ -99,20 +99,21 @@ export function card(overrides: Partial<AgentCard> = {}): AgentCard {
 }
 
 /** Opens the ticket details folds with these titles (their content may load on first open). */
-/** Open a tab of the ticket details (Spec, Scenarios, Plan, Cost, Merge log, History, Details). */
-export async function openTab(panel: ReturnType<typeof within>, title: RegExp): Promise<void> {
-  fireEvent.click(await panel.findByRole("tab", { name: title }));
+/** Open a step of the ticket details' flow (Ticketed, Plan 1, Build 2, Review 1, MR #n …). */
+export async function openStep(panel: ReturnType<typeof within>, name: RegExp): Promise<void> {
+  const flow = within(await panel.findByRole("list", { name: "steps in order" }));
+  fireEvent.click(flow.getByRole("button", { name }));
 }
 
-/** Open a tab and wait until its panel (region `label`) shows `text`. */
-export async function tabShows(
+/** Open a step, then its fold titled `fold`, and wait until that fold (region `label`) shows `text`. */
+export async function foldShows(
   panel: ReturnType<typeof within>,
-  title: RegExp,
-  label: string,
+  where: { step: RegExp; fold: string; label: string },
   text: string,
 ): Promise<void> {
-  await openTab(panel, title);
-  await waitFor(() => expect(panel.getByRole("region", { name: label })).toHaveTextContent(text));
+  await openStep(panel, where.step);
+  fireEvent.click(await panel.findByRole("heading", { name: where.fold }));
+  await waitFor(() => expect(panel.getByRole("region", { name: where.label })).toHaveTextContent(text));
 }
 
 type Scope = Pick<typeof screen, "findByRole" | "getByRole">;

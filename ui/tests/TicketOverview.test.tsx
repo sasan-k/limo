@@ -86,14 +86,20 @@ test("turns are steps in order; pressing one shows what happened in it below", a
   const panel = await openTicket(inReview());
   const list = within(await panel.findByRole("region", { name: "turns" }));
   const steps = within(list.getByRole("list", { name: "steps in order" })).getAllByRole("button");
-  expect(steps.map((b) => b.textContent)).toEqual(["Plan 1", "Build 1", "Build 2"]);
-  expect(steps[2]).toHaveAttribute("aria-pressed", "true"); // the latest starts shown
+  expect(steps.map((b) => b.textContent)).toEqual(["Ticketed", "Plan 1", "Build 1", "Build 2", "PR #51"]);
+  expect(steps[4]).toHaveAttribute("aria-pressed", "true"); // the latest starts shown
+  expect(within(list.getByTestId("turn-detail")).getByTestId("step-headline")).toHaveTextContent(
+    "PR #51 open · waiting for approval",
+  );
+  fireEvent.click(steps[3]!);
   const shown = within(list.getByTestId("turn-detail"));
   expect(shown.getByText("Why")).toBeInTheDocument();
   expect(shown.getByText("$1.00")).toBeInTheDocument();
-  fireEvent.click(steps[0]!);
+  fireEvent.click(steps[1]!);
   expect(list.getAllByTestId("turn-detail")).toHaveLength(1);
   expect(list.getByText("The ticket was picked up from To do")).toBeInTheDocument();
+  fireEvent.click(steps[0]!);
+  expect(list.getByText("Requirement")).toBeInTheDocument(); // Ticketed: its facts, spec and scenarios
 });
 
 test("health: an agent at work, a person to answer, or quiet for too long", () => {

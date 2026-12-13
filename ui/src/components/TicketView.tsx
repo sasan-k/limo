@@ -4,100 +4,17 @@ import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
 import { getJson } from "@/api/client";
-import type { TicketDetail, TicketDocs } from "@/api/types";
-import { BuildModelPicker } from "@/components/BuildModelPicker";
+import type { TicketDetail } from "@/api/types";
+import { Fold } from "@/components/Fold";
 import { ErrorNote, Loading } from "@/components/Notice";
-import { RichText } from "@/components/RichText";
-import { TicketMergeLog } from "@/components/TicketMergeLog";
 import { TicketHistory } from "@/components/TicketMoves";
 import { TicketApproval } from "@/components/TicketApproval";
 import { TicketHold } from "@/components/TicketHold";
 import { TicketSpend } from "@/components/TicketSpend";
 import { Button } from "@/components/ui/button";
-import { HUE_SOFT, requirementHue } from "@/lib/hues";
-import { cn } from "@/lib/utils";
-import { Tabs } from "@/components/Tabs";
-import type { Tab } from "@/components/Tabs";
 import { useTicketActions } from "@/components/TicketActionBar";
 import { TicketOverview } from "@/components/TicketOverview";
 import { TicketTurns } from "@/components/TicketTurns";
-
-function Chip({ children, className }: { children: string; className: string }) {
-  return <span className={cn("rounded-md px-1.5 font-mono text-xs leading-5", className)}>{children}</span>;
-}
-
-/** Requirement in its hue, scope, dependencies and the build model. */
-function Facts({ project, detail }: { project: string; detail: TicketDetail }) {
-  const { ticket } = detail;
-  return (
-    <dl className="grid grid-cols-[max-content_1fr] items-center gap-x-4 gap-y-1.5 text-sm">
-      <dt className="text-muted-foreground">Requirement</dt>
-      <dd>
-        <Chip className={HUE_SOFT[requirementHue(ticket.requirement)]}>{ticket.requirement}</Chip>
-      </dd>
-      <dt className="text-muted-foreground">Scope</dt>
-      <dd className="flex flex-wrap gap-1">
-        {ticket.scope.length === 0
-          ? "—"
-          : ticket.scope.map((s) => (
-              <Chip key={s} className="bg-muted">
-                {s}
-              </Chip>
-            ))}
-      </dd>
-      <dt className="text-muted-foreground">Depends on</dt>
-      <dd className="font-mono text-xs">{ticket.depends_on.join(", ") || "—"}</dd>
-      {detail.build_model && (
-        <>
-          <dt className="text-muted-foreground">Build model</dt>
-          <dd>
-            <BuildModelPicker project={project} ticket={ticket.id} value={detail.build_model} />
-          </dd>
-        </>
-      )}
-    </dl>
-  );
-}
-
-function useDocs(project: string, id: string) {
-  return useQuery({
-    queryKey: ["board", project, "ticket", id, "docs"],
-    queryFn: () =>
-      getJson<TicketDocs>(
-        `/api/projects/${encodeURIComponent(project)}/board/${encodeURIComponent(id)}/docs`,
-      ),
-  });
-}
-
-/** One of the ticket's long texts, fetched when its fold first opens. */
-type DocPick = "spec" | "scenarios" | "plan";
-
-function DocBody(props: { project: string; id: string; pick: DocPick }) {
-  const docs = useDocs(props.project, props.id);
-  if (docs.isPending) return <Loading label="Loading" />;
-  if (docs.isError) return <ErrorNote message={docs.error.message} />;
-  const d = docs.data;
-  if (props.pick === "spec")
-    return d.spec ? (
-      <RichText text={d.spec} className="bg-muted overflow-auto rounded-md p-3 text-xs" />
-    ) : (
-      <p className="text-muted-foreground text-sm">No spec.</p>
-    );
-  if (props.pick === "plan")
-    return d.plan === null ? (
-      <p className="text-muted-foreground text-sm">Not planned yet.</p>
-    ) : (
-      <RichText text={d.plan} className="bg-muted max-h-[32rem] overflow-auto rounded-md p-3 text-xs" />
-    );
-  if (d.scenarios.length === 0) return <p className="text-muted-foreground text-sm">None found.</p>;
-  return (
-    <>
-      {d.scenarios.map((sc) => (
-        <RichText key={sc.id} text={sc.text} className="bg-muted overflow-auto rounded-md p-3 text-xs" />
-      ))}
-    </>
-  );
-}
 
 /** What the ticket waits on: a hold or escalation, or a stage result awaiting approval. */
 function Waits({ project, detail }: { project: string; detail: TicketDetail }) {
@@ -111,68 +28,26 @@ function Waits({ project, detail }: { project: string; detail: TicketDetail }) {
   );
 }
 
-/** Spec's plain-words brief: what the ticket changes and what one sees after, with examples; the first lines
- * show, Show all opens the rest. */
-/** Spec's plain-words brief of what the ticket changes, in full (it heads the Details tab). */
-function Brief({ brief }: { brief: string | null | undefined }) {
-  if (!brief) return null;
-  return (
-    <section aria-label="what this ticket changes" className="border-t pt-3">
-      <RichText text={brief} className="text-sm leading-relaxed" />
-    </section>
-  );
-}
-
 function Body({ project, detail }: { project: string; detail: TicketDetail }) {
   return (
     <>
       <TicketTurns project={project} detail={detail} />
-      <TicketTabs project={project} detail={detail} />
+      <div className="flex flex-col gap-3">
+        {detail.runs.length > 0 && (
+          <Fold label="cost by agent" title="Cost, tokens and tool calls">
+            <TicketSpend runs={detail.runs} />
+          </Fold>
+        )}
+        <Fold label="history" title="History">
+          <TicketHistory moves={detail.moves} />
+        </Fold>
+      </div>
     </>
   );
 }
 
-/** Details (facts, then what the ticket changes), spec, scenarios, plan, cost, merge log and history, one at a time under a row of tabs; the
- * docs load when their tab opens. Cost and merge log only once there is something in them. */
-function TicketTabs({ project, detail }: { project: string; detail: TicketDetail }) {
-  const id = detail.ticket.id;
-  const doc = (pick: DocPick) => () => <DocBody project={project} id={id} pick={pick} />;
-  const tabs: (Tab | false)[] = [
-    {
-      label: "details",
-      title: "Details",
-      render: () => (
-        <>
-          <Facts project={project} detail={detail} />
-          <Brief brief={detail.brief} />
-        </>
-      ),
-    },
-    { label: "spec", title: "Spec", render: doc("spec") },
-    {
-      label: "scenarios",
-      title: "Scenarios",
-      note: String(detail.ticket.scenarios.length || ""),
-      render: doc("scenarios"),
-    },
-    { label: "plan", title: "Plan", render: doc("plan") },
-    detail.runs.length > 0 && {
-      label: "cost by agent",
-      title: "Cost",
-      render: () => <TicketSpend runs={detail.runs} />,
-    },
-    detail.merge_log.length > 0 && {
-      label: "merge-log",
-      title: "Merge log",
-      render: () => <TicketMergeLog log={detail.merge_log} />,
-    },
-    { label: "history", title: "History", render: () => <TicketHistory moves={detail.moves} /> },
-  ];
-  return <Tabs label="ticket sections" tabs={tabs.filter((t): t is Tab => t !== false)} />;
-}
-
 /** A loaded ticket: its overview with the ⋯ actions menu beside the title, what waits on it, what an action
- * opened or reported, then its turns and folds. */
+ * opened or reported, then its steps (each opens what belongs to it), cost and history. */
 function Loaded(props: { project: string; detail: TicketDetail; queued: boolean; now: number }) {
   const { project, detail } = props;
   const actions = useTicketActions({ project, queued: props.queued, detail });

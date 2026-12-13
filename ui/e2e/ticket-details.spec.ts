@@ -93,7 +93,11 @@ test("a ticket in review shows its overview, actions and turns with AA contrast"
     await expect(panel.getByTestId("ticket-health")).toContainText("Waiting on reviewers");
     await panel.getByRole("button", { name: "Ticket actions" }).click();
     await expect(panel.getByRole("menuitem", { name: "Check MR" })).toBeVisible();
+    await page.keyboard.press("Escape");
     const turns = panel.getByRole("region", { name: "turns" });
+    await expect(turns.getByTestId("step-headline")).toContainText("MR #245 open");
+    await turns.getByRole("button", { name: /^Verify 1/ }).click();
+    await expect(turns.getByTestId("step-headline")).toContainText("pytest: 2 failed");
     await expect(turns.getByTestId("turn-detail")).toContainText("Why");
     await expect(panel.getByTestId("ticket-cost")).toBeVisible();
     if (process.env.SHOT_DIR) await panel.screenshot({ path: `${process.env.SHOT_DIR}/ticket-${mode}.png` });

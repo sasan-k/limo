@@ -1,173 +1,20 @@
-import { useQuery } from "@tanstack/react-query";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, GitMerge, GitPullRequest, MessageSquare, Ticket } from "lucide-react";
+import type { ReactNode } from "react";
 import { useState } from "react";
 
-import { getJson } from "@/api/client";
 import { useResolverAudit } from "@/api/resolver";
-import type { RunActivityView, TicketDetail } from "@/api/types";
-import { RichText } from "@/components/RichText";
-import { RunContext } from "@/components/RunContext";
-import { StepList, StoryList } from "@/components/RunStory";
-import {
-  formatShortTime,
-  formatTime,
-  formatTokens,
-  formatTokensShort,
-  formatUsd,
-  statusLabel,
-} from "@/lib/format";
+import type { TicketDetail } from "@/api/types";
+import { MrBody, ReviewBody, TicketedBody } from "@/components/StepEvents";
+import { TurnDetail } from "@/components/TurnDetail";
+import { formatShortTime, formatTokens, formatUsd } from "@/lib/format";
 import { AgentIcon } from "@/lib/icons";
-import { TONE_SOLID, TONE_TEXT } from "@/lib/status";
-import { formatSpan } from "@/lib/ticketHealth";
-import { turns, type Turn } from "@/lib/turns";
+import { TONE_SOLID } from "@/lib/status";
+import { steps, type Step } from "@/lib/steps";
+import { turns } from "@/lib/turns";
 import { cn } from "@/lib/utils";
 
-function Outcome({ turn }: { turn: Turn }) {
-  const { tone, text } = turn.outcome;
-  return (
-    <span data-field="turn-outcome" className={cn("flex items-center gap-1.5", TONE_TEXT[tone])}>
-      <span
-        aria-hidden
-        className={cn(
-          "size-2 shrink-0 rounded-full",
-          TONE_SOLID[tone],
-          tone === "progress" && "motion-safe:animate-pulse",
-        )}
-      />
-      {text}
-    </span>
-  );
-}
-
-function Change({ turn }: { turn: Turn }) {
-  if (!turn.change) return null;
-  return (
-    <span className="text-muted-foreground">
-      {statusLabel(turn.change.from)} → {statusLabel(turn.change.to)}
-    </span>
-  );
-}
-
-function Label({ children }: { children: string }) {
-  return <dt className="text-muted-foreground pt-px text-xs font-medium">{children}</dt>;
-}
-
-/** A build's plan steps and its story, loaded when the turn opens. */
-function Steps({ runId, live }: { runId: string; live: boolean }) {
-  const view = useQuery({
-    queryKey: ["run-activity", runId],
-    queryFn: () => getJson<RunActivityView>(`/api/runs/${encodeURIComponent(runId)}/activity`),
-    refetchInterval: live ? 5000 : false,
-    retry: false,
-  });
-  if (!view.data) return null;
-  const { steps, story } = view.data;
-  if (steps.length === 0 && story.length === 0) return null;
-  return (
-    <>
-      {steps.length > 0 && (
-        <>
-          <Label>Steps</Label>
-          <dd>
-            <StepList steps={steps} />
-          </dd>
-        </>
-      )}
-      {story.length > 0 && (
-        <details className="col-span-2">
-          <summary className="text-muted-foreground hover:text-foreground cursor-pointer text-xs">
-            Step by step ({story.length})
-          </summary>
-          <div className="mt-2">
-            <StoryList items={story} />
-          </div>
-        </details>
-      )}
-    </>
-  );
-}
-
-function Numbers({ turn }: { turn: Turn }) {
-  const { run } = turn;
-  return (
-    <p className="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-xs">
-      <span>
-        <b className="text-foreground font-mono text-sm">{formatUsd(String(turn.cost))}</b>
-      </span>
-      <span title={formatTokens(turn.tokens)}>
-        <b className="text-foreground font-mono text-sm">{formatTokensShort(turn.tokens)}</b> tokens
-      </span>
-      <span>{turn.seconds === null ? "still running" : `took ${formatSpan(turn.seconds)}`}</span>
-      {run.tool_calls != null && <span>{run.tool_calls} tool calls</span>}
-      <span className="font-mono">{run.model}</span>
-      <span>{formatTime(run.created_at)}</span>
-    </p>
-  );
-}
-
-/** One turn opened: why it ran, what it did, how it ended, its numbers; the full report on demand. */
-function TurnDetail({ turn }: { turn: Turn }) {
-  const { run } = turn;
-  const live = run.status === "running" || run.status === "queued";
-  return (
-    <div data-testid="turn-detail" className="flex flex-col gap-3 rounded-xl border border-border p-4">
-      <h4 className="flex flex-wrap items-center gap-x-3 text-sm font-semibold">
-        <span>
-          {turn.title} <span className="text-muted-foreground font-mono text-xs font-normal">#{turn.n}</span>
-        </span>
-        <span className="text-muted-foreground text-xs font-normal">{formatShortTime(run.created_at)}</span>
-      </h4>
-      <dl className="grid grid-cols-[6.5rem_1fr] gap-x-3 gap-y-2 text-sm">
-        <Label>Why</Label>
-        <dd className="flex flex-col gap-1">
-          <span>{turn.why}</span>
-          {turn.quote && <q className="text-muted-foreground line-clamp-3 text-xs">{turn.quote}</q>}
-        </dd>
-        {turn.summary && (
-          <>
-            <Label>What it did</Label>
-            <dd>
-              <RichText text={turn.summary} className="text-sm" />
-            </dd>
-          </>
-        )}
-        <Label>Outcome</Label>
-        <dd className="flex flex-col gap-1">
-          <span className="flex flex-wrap items-center gap-x-3">
-            <Outcome turn={turn} />
-            <Change turn={turn} />
-          </span>
-          {run.error && <span className="text-tone-danger-fg text-xs break-words">{run.error}</span>}
-        </dd>
-        {run.agent === "build" && <Steps runId={run.id} live={live} />}
-      </dl>
-      <Numbers turn={turn} />
-      <Report run={run} />
-    </div>
-  );
-}
-
-/** The run's whole report and what filled its context, each folded. */
-function Report({ run }: { run: Turn["run"] }) {
-  return (
-    <div className="flex flex-wrap gap-4">
-      {run.output && (
-        <details className="w-full">
-          <summary className="text-muted-foreground hover:text-foreground cursor-pointer text-xs">
-            Full report
-          </summary>
-          <RichText
-            text={run.output}
-            className="bg-muted mt-2 max-h-96 overflow-auto rounded-md p-3 text-xs"
-          />
-        </details>
-      )}
-      <RunContext runId={run.id} />
-    </div>
-  );
-}
-
 const FAILED = "oklch(0.7 0.19 25)"; // a failed turn's fill, whatever it spent
+const EVENT = "oklch(0.9 0 0)"; // a step that is no run (ticketed, a review, the MR): it spends nothing
 const FEW = 50_000; // tokens: at or under, full green
 const MANY = 3_000_000; // at or over, full yellow
 
@@ -178,65 +25,121 @@ export function tokenShade(tokens: number): string {
   return `oklch(0.84 0.16 ${Math.round(145 - share * 50)})`;
 }
 
-function Chip(props: { turn: Turn; selected: boolean; onClick: () => void }) {
-  const { turn, selected } = props;
-  const { tone, text } = turn.outcome;
+function fillOf(step: Step): string {
+  if (step.kind !== "run") return EVENT;
+  return step.tone === "danger" ? FAILED : tokenShade(step.turn.tokens);
+}
+
+function IconOf({ step }: { step: Step }) {
+  const cls = "size-8";
+  if (step.kind === "run") return <AgentIcon agent={step.turn.run.agent} className={cls} />;
+  if (step.kind === "ticketed") return <Ticket aria-hidden className={cls} />;
+  if (step.kind === "review") return <MessageSquare aria-hidden className={cls} />;
+  return step.mr.state === "merged" ? (
+    <GitMerge aria-hidden className={cls} />
+  ) : (
+    <GitPullRequest aria-hidden className={cls} />
+  );
+}
+
+function hover(step: Step): string {
+  if (step.kind !== "run") return `${step.title} · ${step.headline}`;
+  const t = step.turn;
+  return `${t.title} · ${t.outcome.text} · ${formatTokens(t.tokens)} tokens · ${formatUsd(String(t.cost))}`;
+}
+
+function Circle(props: { step: Step; selected: boolean; onClick: () => void }) {
+  const { step, selected } = props;
+  const said = step.kind === "run" ? step.turn.outcome.text : step.headline;
   return (
     <button
       type="button"
       aria-pressed={selected}
-      aria-label={`${turn.title} ${text}`}
-      title={`${turn.title} · ${text} · ${formatTokens(turn.tokens)} tokens · ${formatUsd(String(turn.cost))}`}
+      aria-label={`${step.title} ${said}`}
+      title={hover(step)}
       onClick={props.onClick}
       className="group flex w-24 flex-col items-center gap-1.5 text-center"
     >
       <span
         data-testid="turn-circle"
-        style={{ backgroundColor: tone === "danger" ? FAILED : tokenShade(turn.tokens) }}
+        style={{ backgroundColor: fillOf(step) }}
         className="relative flex size-18 items-center justify-center rounded-full text-black/80 transition group-hover:brightness-95"
       >
-        <AgentIcon agent={turn.run.agent} className="size-8" />
-        <span
-          aria-hidden
-          className={cn(
-            "ring-background absolute top-0.5 right-0.5 size-4 rounded-full ring-2",
-            TONE_SOLID[tone],
-            tone === "progress" && "motion-safe:animate-pulse",
-          )}
-        />
+        <IconOf step={step} />
+        {step.kind === "run" && (
+          <span
+            aria-hidden
+            className={cn(
+              "ring-background absolute top-0.5 right-0.5 size-4 rounded-full ring-2",
+              TONE_SOLID[step.tone],
+              step.tone === "progress" && "motion-safe:animate-pulse",
+            )}
+          />
+        )}
       </span>
       <span className={cn("text-xs leading-tight", selected ? "font-semibold" : "text-muted-foreground")}>
-        {turn.title}
+        {step.title}
       </span>
     </button>
   );
 }
 
-/** Every run on the ticket as a step in a flow, oldest first; pressing a step shows what happened in it below
- * (why it ran, what it did, how it ended). The latest step starts selected. */
+function when(step: Step): string | null {
+  if (step.kind === "run") return step.turn.run.created_at;
+  return step.kind === "review" ? step.at : null;
+}
+
+/** One step opened: its name and time, its headline in one line, then what it holds. */
+function StepPanel({ project, detail, step }: { project: string; detail: TicketDetail; step: Step }) {
+  const at = when(step);
+  let body: ReactNode;
+  if (step.kind === "run") body = <TurnDetail project={project} ticket={detail.ticket.id} turn={step.turn} />;
+  else if (step.kind === "ticketed") body = <TicketedBody project={project} detail={detail} />;
+  else if (step.kind === "review") body = <ReviewBody step={step} detail={detail} />;
+  else body = <MrBody step={step} detail={detail} />;
+  return (
+    <div data-testid="turn-detail" className="flex flex-col gap-3 rounded-xl border border-border p-4">
+      <h4 className="flex flex-wrap items-center gap-x-3 text-sm font-semibold">
+        <span>
+          {step.title}
+          {step.kind === "run" && (
+            <span className="text-muted-foreground ml-1 font-mono text-xs font-normal">#{step.turn.n}</span>
+          )}
+        </span>
+        {at && <span className="text-muted-foreground text-xs font-normal">{formatShortTime(at)}</span>}
+      </h4>
+      <p data-testid="step-headline" className="text-base font-medium">
+        {step.headline}
+      </p>
+      {body}
+    </div>
+  );
+}
+
+/** The ticket's story as steps in a flow, oldest first: Ticketed, every run, each review round, its MR.
+ * Pressing a step opens it below: a one-line headline, then what it holds (why a run ran, what it did, how
+ * it ended), then what to dig into for its kind. The latest step starts selected. */
 export function TicketTurns({ project, detail }: { project: string; detail: TicketDetail }) {
   const audits = useResolverAudit(project, detail.ticket.id);
-  const list = turns(detail.runs, detail.moves, Array.isArray(audits.data) ? audits.data : []);
+  const list = steps(detail, turns(detail.runs, detail.moves, Array.isArray(audits.data) ? audits.data : []));
   const [picked, setPicked] = useState<string | null>(null);
-  const shown = list.find((t) => t.run.id === picked) ?? list.at(-1);
+  const shown = list.find((s) => s.key === picked) ?? list.at(-1);
+  const runs = detail.runs.length;
   return (
     <section aria-label="turns" className="flex flex-col gap-3">
       <h3 className="text-sm font-semibold">
-        Turns <span className="text-muted-foreground font-normal">· {list.length}</span>
+        Steps{" "}
+        <span className="text-muted-foreground font-normal">· {runs ? `${runs} run${runs === 1 ? "" : "s"}` : "No runs yet."}</span>
       </h3>
-      {list.length === 0 ? (
-        <p className="text-muted-foreground text-sm">No runs yet.</p>
-      ) : (
-        <ol aria-label="steps in order" className="flex flex-wrap items-start gap-y-3">
-          {list.map((t, i) => (
-            <li key={t.run.id} className="flex items-start">
-              {i > 0 && <ArrowRight aria-hidden className="text-muted-foreground mt-7 size-4" />}
-              <Chip turn={t} selected={t === shown} onClick={() => setPicked(t.run.id)} />
-            </li>
-          ))}
-        </ol>
-      )}
-      {shown && <TurnDetail key={shown.run.id} turn={shown} />}
+      <ol aria-label="steps in order" className="flex flex-wrap items-start gap-y-3">
+        {list.map((s, i) => (
+          <li key={s.key} className="flex items-start">
+            {i > 0 && <ArrowRight aria-hidden className="text-muted-foreground mt-7 size-4" />}
+            <Circle step={s} selected={s === shown} onClick={() => setPicked(s.key)} />
+          </li>
+        ))}
+      </ol>
+      {shown && <StepPanel key={shown.key} project={project} detail={detail} step={shown} />}
     </section>
   );
 }

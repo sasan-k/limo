@@ -2,7 +2,7 @@ import { fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { board, detail } from "./boardFixtures";
-import { openTab, renderApp, serveApi } from "./harness";
+import { renderApp, serveApi } from "./harness";
 
 beforeEach(() => {
   vi.unstubAllGlobals();
@@ -63,7 +63,6 @@ test("ticket details sum cost, tokens and tool calls of its runs per agent, with
   await open("Board");
   fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
   const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
-  await openTab(panel, /^Cost$/);
   const plan = within(await panel.findByTestId("cost-plan"));
   expect(plan.getByText("1 run")).toBeInTheDocument();
   expect(plan.getByText("$0.40")).toBeInTheDocument();

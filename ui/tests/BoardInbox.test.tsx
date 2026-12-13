@@ -4,7 +4,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import type { InboxItem } from "@/api/types";
 
 import { board, detail, docs } from "./boardFixtures";
-import { card, FakeEventSource, openTab, tabShows, renderApp, serveApi } from "./harness";
+import { card, FakeEventSource, foldShows, renderApp, serveApi } from "./harness";
 
 const ESCALATION: InboxItem = {
   id: "inc-1",
@@ -102,13 +102,12 @@ test("FT-13.12 clicking a ticket opens its scenarios, plan and runs; Close dismi
   fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
   const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
   expect(await panel.findByRole("heading", { name: "Cart shows a total" })).toBeInTheDocument();
-  await tabShows(panel, /^Spec$/, "spec", "REQ-1 [F] total");
-  await openTab(panel, /^Scenarios/);
+  await foldShows(panel, { step: /^Ticketed/, fold: "Spec", label: "spec" }, "REQ-1 [F] total");
+  fireEvent.click(panel.getByRole("heading", { name: "Scenarios" }));
   const scenarios = panel.getByRole("region", { name: "scenarios" });
   expect(await within(scenarios).findByText("Scenario:")).toHaveAttribute("data-kind", "keyword");
   expect(scenarios).toHaveTextContent("Scenario: Cart shows a total");
-  await tabShows(panel, /^Plan$/, "plan", "1. add total()");
-  expect(within(panel.getByRole("list", { name: "steps in order" })).getByText("Plan 1")).toBeTruthy();
+  await foldShows(panel, { step: /^Plan 1/, fold: "The plan", label: "plan" }, "1. add total()");
   fireEvent.click(panel.getByRole("button", { name: "Close" }));
   expect(screen.queryByRole("dialog")).toBeNull();
 });
@@ -129,9 +128,8 @@ test("FT-13.13 a ticket without plan or runs says so; Escape closes it", async (
   await open("Board");
   fireEvent.click(await screen.findByTestId("ticket-TKT-2"));
   const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-2" }));
-  await openTab(panel, /^Plan$/);
-  expect(await panel.findByText("Not planned yet.")).toBeInTheDocument();
-  expect(panel.getByText("No runs yet.")).toBeInTheDocument();
+  expect(await panel.findByText(/No runs yet\./)).toBeInTheDocument();
+  expect(panel.queryByRole("button", { name: /^Plan 1/ })).toBeNull(); // only Ticketed so far
   fireEvent.keyDown(window, { key: "Escape" });
   expect(screen.queryByRole("dialog")).toBeNull();
 });

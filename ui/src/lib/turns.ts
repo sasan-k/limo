@@ -63,7 +63,7 @@ function actionOf(run: Run, audit: ResolverAudit | null): Action | null {
   return parseAction(blocks.at(-1)?.[1]);
 }
 
-const reviewRound = (run: Run) => /^review=(\d+)/.exec(run.args ?? "")?.[1] ?? null;
+export const reviewRound = (run: Run) => /^review=(\d+)/.exec(run.args ?? "")?.[1] ?? null;
 
 /** The first real paragraph of a run's report: no headings, no code, at most ~320 characters. */
 export function lead(output: string | null | undefined): string | null {

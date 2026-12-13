@@ -191,7 +191,7 @@ test("a refused auto-merge shows on the card and its reason in the details", asy
   expect(within(card).getByText("auto-merge refused")).toBeInTheDocument();
   fireEvent.click(card);
   const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
-  expect(await panel.findByText(/405: Method Not Allowed/)).toBeInTheDocument();
+  expect((await panel.findAllByText(/405: Method Not Allowed/)).length).toBeGreaterThan(0);
 });
 
 test("the details say when auto-merge is off for the repo", async () => {

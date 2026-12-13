@@ -4,7 +4,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import type { MrLogEntry } from "@/api/types";
 
 import { board, detail } from "./boardFixtures";
-import { openTab, renderApp, serveApi } from "./harness";
+import { openStep, renderApp, serveApi } from "./harness";
 
 const REFUSED: MrLogEntry = {
   number: 7,
@@ -22,6 +22,16 @@ const OFF: MrLogEntry = {
   text: "Auto-merge is off for this repo (Settings › repo › Auto-merge): a person merges it",
 };
 
+const MR = {
+  number: 7,
+  url: "https://x/7",
+  state: "open",
+  kind: "MR",
+  approved: false,
+  auto_merge: "refused",
+  auto_merge_error: "",
+};
+
 beforeEach(() => {
   window.matchMedia = vi.fn().mockReturnValue({ matches: false });
 });
@@ -32,7 +42,11 @@ function open(log: MrLogEntry[]) {
     current: {
       "/api/projects": [{ name: "shop" }],
       "/api/projects/shop/board": b,
-      "/api/projects/shop/board/TKT-1": { ...detail(), ticket: b.tickets[0]!, merge_log: log },
+      "/api/projects/shop/board/TKT-1": {
+        ...detail(),
+        ticket: { ...b.tickets[0]!, mr: log.length ? MR : null },
+        merge_log: log,
+      },
     },
   });
   renderApp();
@@ -43,7 +57,7 @@ test("ticket details show what each MR check did about merging, a repeated line 
   open([REFUSED, OFF]);
   fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
   const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
-  await openTab(panel, /^Merge log$/);
+  await openStep(panel, /^MR #7/);
   const log = within(await panel.findByRole("region", { name: "merge-log" }));
   const lines = log.getAllByRole("listitem");
   expect(lines[0]).toHaveTextContent(REFUSED.text);
@@ -57,6 +71,6 @@ test("no merge log before the ticket has an MR", async () => {
   open([]);
   fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
   const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
-  await panel.findByRole("tab", { name: /^History$/ });
-  expect(panel.queryByRole("tab", { name: /^Merge log$/ })).toBeNull();
+  await panel.findByRole("region", { name: "history" });
+  expect(panel.queryByRole("region", { name: "merge-log" })).toBeNull();
 });

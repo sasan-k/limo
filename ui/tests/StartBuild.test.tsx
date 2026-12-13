@@ -4,7 +4,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import type { TicketDetail } from "@/api/types";
 
 import { board, detail } from "./boardFixtures";
-import { renderApp, serveApi, menuItem, pickAction } from "./harness";
+import { menuItem, openStep, pickAction, renderApp, serveApi } from "./harness";
 
 beforeEach(() => {
   window.matchMedia = vi.fn().mockReturnValue({ matches: false });
@@ -52,6 +52,7 @@ test("a ticket started by a human says so instead of the button", async () => {
 test("a ticket shows spec's plain-words brief of what it changes", async () => {
   const brief = "## What changes\nThe cart shows tax.\n\n## After it is done\n- 2 apples at $3 → tax $0.60\n";
   const { panel } = await openTicket({ ...detail(), brief });
+  await openStep(panel, /^Ticketed/);
   const section = within(await panel.findByRole("region", { name: "what this ticket changes" }));
   expect(section.getByText(/2 apples at \$3/)).toBeInTheDocument();
 });
