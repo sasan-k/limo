@@ -3,7 +3,16 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 AgentName = Literal[
-    "architecture", "spec", "plan", "build", "verify", "close", "resolver", "guide", "auditor"
+    "architecture",
+    "spec",
+    "plan",
+    "build",
+    "verify",
+    "close",
+    "resolver",
+    "guide",
+    "auditor",
+    "troubleshooter",
 ]
 
 

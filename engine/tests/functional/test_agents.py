@@ -22,6 +22,7 @@ def test_ft_1_9_nine_agents_from_real_skills(client: TestClient) -> None:
         "resolver",
         "guide",
         "auditor",
+        "troubleshooter",
     ]
     plan = next(a for a in agents if a["name"] == "plan")
     assert plan["prompt"] == "skills/plan/SKILL.md"
@@ -37,5 +38,5 @@ def test_ft_1_10_agents_without_templates(tmp_path: Path) -> None:
     settings = Settings(data_dir=tmp_path / "data", skills_dir=tmp_path / "skills", _env_file=None)
     with TestClient(create_app(settings)) as client:
         agents = client.get("/api/agents").json()
-    assert len(agents) == 9
+    assert len(agents) == 10
     assert all(a["references"] == [] for a in agents)

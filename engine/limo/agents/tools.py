@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from limo.agents.allowlists import ALLOWLISTS
+from limo.agents.read_only import read_only_query
 from limo.executor.ports import Executor, ExecutorError
 from limo.vcs.views import VIEW_MARKER
 
@@ -71,6 +72,13 @@ TOOL_SPECS: dict[str, dict[str, Any]] = {
         ["argv"],
     ),
     "host_query": _tool("host_query", "Query the code host.", {"query": _STR}, ["query"]),
+    "db_query": _tool(
+        "db_query",
+        "Run one read-only SQL query (SQLite) on Limo's own database and get the rows as tab-separated"
+        " text (at most 200 rows). `SELECT name, sql FROM sqlite_master` lists the tables.",
+        {"sql": _STR},
+        ["sql"],
+    ),
 }
 
 
@@ -96,6 +104,10 @@ class AccessScope:
     commands: tuple[str, ...] | None  # None: any command
     write_suffixes: tuple[str, ...] = ()  # files anywhere with these endings are writable too (`.md`)
     read_adrs: bool = False  # the ADR records (hidden from every agent but one fixing its own)
+    hide_secrets: bool = False  # never `.env`, keys or credentials files, wherever they are
+    command_rule: Callable[[list[str]], str | None] | None = (
+        None  # why an allowed command is refused, or None
+    )
 
     def can_read(self, rel: str) -> bool:
         return self.read is None or _under(rel, self.read)
@@ -134,7 +146,19 @@ class ToolOutcome:
     target: str
 
 
+SECRET_NAMES = frozenset({".env", ".netrc", ".git-credentials", ".pgpass", "id_rsa", "id_ed25519"})
+SECRET_SUFFIXES = (".pem", ".key", ".p12", ".pfx")
+
+
+def secret_file(rel: str) -> bool:
+    """A file that holds secrets by its name: `.env` (and `.env.*`), keys, credentials."""
+    name = rel.rstrip("/").rsplit("/", 1)[-1]
+    return name in SECRET_NAMES or name.startswith(".env.") or name.endswith(SECRET_SUFFIXES)
+
+
 def _never_read(ctx: ToolContext, rel: str) -> ToolOutcome | None:
+    if ctx.scope is not None and ctx.scope.hide_secrets and secret_file(rel):
+        return ToolOutcome(f"read not allowed: {rel} (it may hold secrets)", "rejected", rel)
     if ctx.agent in FULL_CONTROL or (ctx.scope is not None and ctx.scope.read_adrs):
         return None
     if _under(rel, NEVER_READ):
@@ -249,10 +273,13 @@ def _grep_lines(file: Path, name: str, regex: re.Pattern[str]) -> list[str]:
 
 
 class ToolBox:
-    def __init__(self, executor: Executor, timeout_s: float, exclusive: str = "") -> None:
+    def __init__(
+        self, executor: Executor, timeout_s: float, exclusive: str = "", db_path: Path | None = None
+    ) -> None:
         """`exclusive`: a regex; run_command calls matching it wait for one another across every run (they
         bind fixed ports, e2e servers, and would collide when tickets build side by side)."""
         self._executor = executor
+        self._db_path = db_path
         self._timeout_s = timeout_s
         self._exclusive = re.compile(exclusive) if exclusive else None
         self._exclusive_lock = threading.Lock()
@@ -265,6 +292,7 @@ class ToolBox:
             "edit_file": self._edit_file,
             "run_command": self._run_command,
             "host_query": self._host_query,
+            "db_query": self._db_query,
         }
 
     def specs(self, agent: str) -> list[dict[str, Any]]:
@@ -403,6 +431,9 @@ class ToolBox:
         if ctx.scope is not None and (not argv or not ctx.scope.can_run(argv[0])):
             allowed = ", ".join(ctx.scope.commands or ())
             return ToolOutcome(f"command not allowed: {target} (allowed: {allowed})", "rejected", target)
+        refused = ctx.scope.command_rule(argv) if ctx.scope and ctx.scope.command_rule else None
+        if refused:
+            return ToolOutcome(f"command not allowed: {target} ({refused})", "rejected", target)
         if self._exclusive is None or not self._exclusive.search(target):
             return self._execute(ctx, argv, target, self._timeout_s)
         started = time.monotonic()
@@ -428,6 +459,12 @@ class ToolBox:
     def _host_query(self, ctx: ToolContext, tool_input: dict[str, Any]) -> ToolOutcome:
         query = _str(tool_input, "query")
         return ToolOutcome("host_query is not available yet", "error", query)
+
+    def _db_query(self, ctx: ToolContext, tool_input: dict[str, Any]) -> ToolOutcome:
+        sql = _str(tool_input, "sql")
+        if self._db_path is None:
+            return ToolOutcome("no database here", "error", sql[:80])
+        return ToolOutcome(*read_only_query(self._db_path, sql), sql[:80])
 
 
 def _capped(out: str) -> str:

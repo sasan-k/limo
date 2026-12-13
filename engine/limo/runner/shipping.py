@@ -338,6 +338,32 @@ class ShippingService:
         repo = self._worktrees.repo(project, ticket)
         return HostProject(project.name, repo.git_url, repo.host), repo.default_branch
 
+    def host_snapshot(self, project: Project, ticket: str) -> list[str]:
+        """The ticket's newest MR as the code host shows it now (state, approval, pipeline and its failed
+        jobs, auto-merge, change requests), as Markdown lines; read-only."""
+        records = self._mrs.all_for_ticket(project.id, ticket)
+        if not records:
+            return ["No MR/PR yet."]
+        mr = records[-1]
+        try:
+            host_project, base = self._host_project(project, ticket)
+            st = self._host.merge_request_status(host_project, mr.number)
+        except (HostError, ExternalError, GitError, OSError) as e:
+            return [f"MR !{mr.number}: the host could not be read: {e}"]
+        lines = [
+            f"MR !{mr.number} {mr.url} (base {base})",
+            f"- state: {st.state} · approved: {st.approved} · auto-merge on: {st.auto_merge}",
+            f"- head: {st.head_sha or '-'} · pipeline: {st.ci}",
+            f"- Limo's record: checked_sha {mr.checked_sha or '-'} · asked_sha {mr.asked_sha or '-'}"
+            f" · needs_push {mr.needs_push} · ask_pending {mr.ask_pending or '-'}",
+        ]
+        if st.ci_failed:
+            lines += ["", "## Failed jobs (log tails)", *(f"````\n{job}\n````" for job in st.ci_failed)]
+        if st.change_requests:
+            lines += ["", "## Comments that ask for changes (newest last)"]
+            lines += [f"- {c.id} @{c.author or '?'}: {c.body[:1500]}" for c in st.change_requests[-20:]]
+        return lines
+
     def ship(self, project: Project, ticket: str, waiting: bool = False) -> None:
         """Commit the ticket's branch, merge the latest default branch into it when that is clean (a conflict
         is found by poll and sent to a fix pass), push, and open its MR/PR on the ticket's repo or update it.

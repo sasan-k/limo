@@ -894,6 +894,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{name}/board/{ticket}/troubleshoot/diagnose": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Diagnose
+         * @description Start the troubleshooter: it finds why the ticket loops or is stuck and how to fix it (in the
+         *     project or in Limo), and writes its diagnosis. 409 while one runs.
+         */
+        post: operations["start_diagnose_api_projects__name__board__ticket__troubleshoot_diagnose_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{name}/board/{ticket}/troubleshoot/diagnosis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Diagnosis
+         * @description The latest Diagnose run of the ticket and its diagnosis (null until written).
+         */
+        get: operations["diagnosis_api_projects__name__board__ticket__troubleshoot_diagnosis_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/budgets/defaults": {
         parameters: {
             query?: never;
@@ -1894,7 +1935,7 @@ export interface components {
             /** Amount */
             amount: number;
             /** Agent */
-            agent?: ("architecture" | "spec" | "plan" | "build" | "verify" | "close" | "resolver" | "guide" | "auditor") | null;
+            agent?: ("architecture" | "spec" | "plan" | "build" | "verify" | "close" | "resolver" | "guide" | "auditor" | "troubleshooter") | null;
         };
         /** BuildModel */
         BuildModel: {
@@ -2076,6 +2117,15 @@ export interface components {
             ticket: number;
             /** Agent */
             agent: number;
+        };
+        /**
+         * Diagnosis
+         * @description The latest Diagnose run of the ticket and what it wrote (None until it wrote it).
+         */
+        Diagnosis: {
+            run: components["schemas"]["Run"] | null;
+            /** Text */
+            text: string | null;
         };
         /**
          * EngineSettings
@@ -2927,7 +2977,7 @@ export interface components {
              * Agent
              * @enum {string}
              */
-            agent: "architecture" | "spec" | "plan" | "build" | "verify" | "close" | "resolver" | "guide" | "auditor";
+            agent: "architecture" | "spec" | "plan" | "build" | "verify" | "close" | "resolver" | "guide" | "auditor" | "troubleshooter";
             /** Requirement */
             requirement?: string | null;
             /** Ticket */
@@ -5296,6 +5346,70 @@ export interface operations {
                 };
                 content: {
                     "text/plain": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_diagnose_api_projects__name__board__ticket__troubleshoot_diagnose_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                ticket: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Run"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    diagnosis_api_projects__name__board__ticket__troubleshoot_diagnosis_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                ticket: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Diagnosis"];
                 };
             };
             /** @description Validation Error */

@@ -8,6 +8,7 @@ AGENT_NAMES: tuple[str, ...] = (
     "resolver",
     "guide",
     "auditor",
+    "troubleshooter",
 )
 EVENT_TYPES: tuple[str, ...] = (
     "run.started",

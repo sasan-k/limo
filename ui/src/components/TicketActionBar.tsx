@@ -80,7 +80,7 @@ function panelActions(detail: TicketDetail, toggle: (p: Panel) => () => void): M
       icon: Activity,
       onSelect: toggle("activity"),
     });
-  actions.push({ label: "Troubleshooting report", icon: Bug, onSelect: toggle("troubleshoot") });
+  actions.push({ label: "Troubleshoot", icon: Bug, onSelect: toggle("troubleshoot") });
   return actions;
 }
 

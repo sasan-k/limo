@@ -10,4 +10,14 @@ ALLOWLISTS: dict[str, tuple[str, ...]] = {
     "resolver": ("read_file", "list_files", "grep", "host_query"),
     "guide": ("read_file", "list_files", "grep", "write_file", "edit_file"),
     "auditor": ("read_file", "list_files", "grep", "write_file", "edit_file"),
+    # why a ticket keeps looping: reads everything, git and the database read-only, writes only its diagnosis
+    "troubleshooter": (
+        "read_file",
+        "list_files",
+        "grep",
+        "write_file",
+        "edit_file",
+        "run_command",
+        "db_query",
+    ),
 }

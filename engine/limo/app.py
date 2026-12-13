@@ -57,7 +57,7 @@ from limo.budget.service import BudgetService
 from limo.cards.repo import CardRepo
 from limo.cards.service import AgentCardService
 from limo.common.constants import AGENT_NAMES
-from limo.config import Settings
+from limo.config import REPO_ROOT, Settings
 from limo.cost.pricing import to_micros
 from limo.cost.repo import PriceRepo, UsageRepo
 from limo.cost.service import CostService
@@ -101,6 +101,7 @@ from limo.runner.service import RunnerDeps, RunnerService
 from limo.runner.shipping import ShippingService, ShipStores
 from limo.runner.tickets import TicketBoard
 from limo.store.db import migrate
+from limo.summary.diagnose import DiagnosePaths, TroubleshootAgent
 from limo.summary.repo import SummaryRepo
 from limo.summary.service import SummarySources, TicketSummarizer, api_backend, cli_backend
 from limo.summary.troubleshoot import TroubleshootReport, TroubleshootSources
@@ -162,7 +163,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     )
     inbox = InboxService(HoldRepo(settings.db_path))
     models = {agent: settings.model_for(agent) for agent in AGENT_NAMES}
-    tools = ToolBox(deps.executor, settings.command_timeout_s, settings.exclusive_commands)
+    tools = ToolBox(deps.executor, settings.command_timeout_s, settings.exclusive_commands, settings.db_path)
     activity = RunActivity()
     gateway = McpGateway(tools, RunRepo(settings.db_path), activity)
     agent_cli = AgentCliSettings(
@@ -433,7 +434,16 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             worktrees,
         )
     )
-    app.include_router(summary_router(TicketSummarizer(summary_sources, summary_backend), troubleshoot))
+    diagnose = TroubleshootAgent(
+        ProjectRepo(settings.db_path),
+        runs,
+        troubleshoot,
+        shipping.host_snapshot,
+        DiagnosePaths(settings.views_dir, settings.tickets_dir, REPO_ROOT, settings.transcripts_dir),
+    )
+    app.include_router(
+        summary_router(TicketSummarizer(summary_sources, summary_backend), troubleshoot, diagnose)
+    )
     app.include_router(budget_router(budget))
     app.include_router(inbox_router(runner))
     app.include_router(requirements_router(requirements))

@@ -5,6 +5,7 @@ import {
   Coins,
   Gauge,
   ScanSearch,
+  Stethoscope,
   FileSearch,
   FileText,
   Hammer,
@@ -46,6 +47,7 @@ const AGENT_ICON: Record<string, LucideIcon> = {
   resolver: LifeBuoy,
   guide: ClipboardCheck,
   auditor: ScanSearch,
+  troubleshooter: Stethoscope,
 };
 
 /** One icon per agent, used on its card, in run lists and wherever its name appears. */

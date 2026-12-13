@@ -39,6 +39,8 @@ flowchart LR
     R -.->|every incident: why, sent by,<br/>diagnosis, action, result, moves| AUD[(Resolver audit<br/>page + ticket details)]
     AUD -.->|with moves, runs, review feedback:<br/>Summarize button| SUM[[Ticket summary<br/>Haiku · no tools · a few bullets]]
     R -.->|gitlab-query| GL[(GitLab<br/>issue with full spec + MR per ticket)]
+    TS([Troubleshoot: Diagnose<br/>ticket details ⋯]) -->|records + host's MR view| TR[Troubleshooter<br/>Opus · read-only: view of work, project,<br/>ticket, Limo source, transcripts · git · db_query]
+    TR -.->|cause, evidence, fix now, fix in Limo| DG[(work/troubleshoot/TKT-n/diagnosis.md)]
     R -->|not confident:<br/>Inbox escalation| H2([Human])
     H2 -.->|escalation card: full stop report,<br/>failed commands, resolver attempts| AUD
     H2 -.->|Continue / Retry stage<br/>in the Inbox| R

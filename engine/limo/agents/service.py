@@ -31,6 +31,13 @@ from limo.agents.review_context import review_preloads
 from limo.agents.settings_repo import AgentSettingsRepo
 from limo.agents.spec_context import spec_preloads, spec_scope, spec_task
 from limo.agents.tools import AccessScope, ToolBox, ToolContext, ToolOutcome
+from limo.agents.troubleshoot_context import (
+    args_ticket,
+    troubleshoot_preloads,
+    troubleshoot_scope,
+    troubleshoot_task,
+    view_path,
+)
 from limo.audit.recorder import AuditSession, ContextAudit
 from limo.budget.service import BudgetService
 from limo.common.errors import NotFound, Unprocessable
@@ -116,6 +123,8 @@ def _billed_ticket(run: Run) -> str | None:
     args = run.args or ""
     if run.ticket is None and run.agent == "auditor" and args.startswith("audit=tkt-"):
         return args.removeprefix("audit=").upper()
+    if run.ticket is None and run.agent == "troubleshooter":
+        return args_ticket(args)
     return None
 
 
@@ -441,6 +450,8 @@ class RunService:
                 return f"audit files not found: {scope}"
             self._record_preloads(run, preloads)
             return replace(setup, scope=auditor_scope(scope), task=auditor_task(scope, preloads))
+        if run.agent == "troubleshooter":
+            return self._troubleshoot_setup(run, project)
         if run.agent == "architecture":
             workspace = self._architecture_workspace(project, run, workspace)
             preloads = architecture_preloads(workspace)
@@ -448,6 +459,20 @@ class RunService:
             task = architecture_task(run_mode(run.args), run.note, preloads)
             return _Setup(workspace, task, scope=architecture_scope(run_mode(run.args)))
         return setup
+
+    def _troubleshoot_setup(self, run: Run, project: Project) -> "_Setup | str":
+        """Its view of links (made just before the run) and the records written for it."""
+        ticket = args_ticket(run.args)
+        views = self._config.views_root
+        if ticket is None or views is None:
+            return f"not a troubleshoot run: {run.args}"
+        view = view_path(views, project.name, ticket)
+        preloads = troubleshoot_preloads(view, ticket)
+        if not preloads:
+            return f"troubleshoot records not found: {ticket}"
+        self._record_preloads(run, preloads)
+        task = troubleshoot_task(ticket, view, preloads)
+        return _Setup(view, task, scope=troubleshoot_scope(ticket))
 
     def _build_setup(self, ticket: str, setup: "_Setup") -> "_Setup | str":
         """Build reads anything: a context-pack file read with no range asked returns the pack's range (a
