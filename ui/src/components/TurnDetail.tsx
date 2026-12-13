@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 
-import { getJson } from "@/api/client";
+import { getJson, getText } from "@/api/client";
 import type { RunActivityView } from "@/api/types";
 import { Fold } from "@/components/Fold";
 import { RichText } from "@/components/RichText";
@@ -11,6 +11,7 @@ import { DocBody } from "@/components/TicketDocs";
 import { formatTime, formatTokens, formatTokensShort, formatUsd, statusLabel } from "@/lib/format";
 import { TONE_SOLID, TONE_TEXT } from "@/lib/status";
 import { formatSpan } from "@/lib/ticketHealth";
+import { reportParts } from "@/lib/report";
 import { reviewRound, type Turn } from "@/lib/turns";
 import { cn } from "@/lib/utils";
 
@@ -117,6 +118,67 @@ function MoreDetails({ turn }: { turn: Turn }) {
   );
 }
 
+/** Inline `code` in a report line as code, the rest as text. */
+function Inline({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/(`[^`]+`)/).map((part, i) =>
+        part.startsWith("`") && part.endsWith("`") && part.length > 1 ? (
+          <code key={i} className="bg-muted rounded px-1 font-mono text-xs">
+            {part.slice(1, -1)}
+          </code>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  );
+}
+
+/** A report section's lines as a plain list: `- ` bullets, indented by their nesting; `### ` lines bold. */
+function ReportList({ text }: { text: string }) {
+  const lines = text.split("\n").filter((l) => l.trim());
+  return (
+    <ul className="flex flex-col gap-0.5 text-sm">
+      {lines.map((line, i) => {
+        const depth = Math.floor((line.length - line.trimStart().length) / 2);
+        const body = line.trim().replace(/^[-*] /, "");
+        const heading = body.startsWith("### ");
+        return (
+          <li
+            key={i}
+            style={{ paddingLeft: `${depth * 1.25}rem` }}
+            className={heading ? "mt-1 font-semibold" : undefined}
+          >
+            <Inline text={heading ? body.slice(4) : body} />
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** A build's or verify's report, as the parts a person reads first: why it stopped, the quality gate, what
+ * changed (build); the results and failures (verify). Nothing when the run wrote no report. */
+function ReportParts({ run }: { run: Turn["run"] }) {
+  const report = useQuery({
+    queryKey: ["run-report", run.id],
+    queryFn: () => getText(`/api/runs/${encodeURIComponent(run.id)}/report`),
+    retry: false,
+  });
+  if (!report.data) return null;
+  return (
+    <>
+      {reportParts(run.agent, report.data).map((p) => (
+        <section key={p.title} aria-label={p.title.toLowerCase()} className="flex flex-col gap-1">
+          <h4 className="text-xs font-semibold">{p.title}</h4>
+          <ReportList text={p.text} />
+        </section>
+      ))}
+    </>
+  );
+}
+
 /** A finished plan opened: when it was done and how long it took, then the plan itself. */
 function PlanDone({ project, ticket, turn }: { project: string; ticket: string; turn: Turn }) {
   const { run } = turn;
@@ -145,6 +207,7 @@ export function TurnDetail({ project, ticket, turn }: { project: string; ticket:
       {!live && run.agent !== "plan" && (
         <>
           <Result turn={turn} />
+          {(run.agent === "build" || run.agent === "verify") && <ReportParts run={run} />}
           <WhatHappened runId={run.id} />
         </>
       )}

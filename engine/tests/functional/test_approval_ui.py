@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from typing import Any
 
@@ -107,6 +108,11 @@ def test_ft_204_4_report_route_returns_the_run_report(
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("text/plain")
     assert r.text == REPORT
+    run_id = r.url.path.split("/")[3]
+    written = next(tmp_path.rglob("TKT-1-build-r0-1.md"))
+    later = written.stat().st_mtime + 3600  # a later run rewrote it: not this run's report any more
+    os.utime(written, (later, later))
+    assert client.get(f"/api/runs/{run_id}/report").status_code == 404
 
 
 def test_ft_204_5_report_not_found(client: TestClient, llm: FakeLlm, tmp_path: Path) -> None:

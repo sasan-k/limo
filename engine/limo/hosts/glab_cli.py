@@ -33,6 +33,17 @@ class GlabGitLabHost(GitLabHost):
         self._glab = glab
 
     def _request(self, method: str, path: str, json_body: Any = None) -> Any:
+        endpoint, body = self._call(method, path, json_body)
+        try:
+            return json.loads(body) if body.strip() else None
+        except json.JSONDecodeError as e:
+            raise HostError(f"gitlab {method} {endpoint} failed: unreadable answer: {e}") from None
+
+    def _text(self, path: str) -> str:
+        return self._call("GET", path, None)[1]
+
+    def _call(self, method: str, path: str, json_body: Any) -> tuple[str, str]:
+        """Run `glab api`: the endpoint (for errors) and the answer's body."""
         url = httpx.URL(path)
         endpoint = url.raw_path.decode().removeprefix(API_PREFIX)
         argv = [self._glab, "api", "--hostname", url.host, "--method", method, "--include", endpoint]
@@ -47,10 +58,7 @@ class GlabGitLabHost(GitLabHost):
             raise HostError(f"gitlab {method} {endpoint} failed: glab: {reason}")
         if status >= 400:
             raise HostError(f"gitlab {method} {endpoint} failed: {status}{host_reason(body)}")
-        try:
-            return json.loads(body) if body.strip() else None
-        except json.JSONDecodeError as e:
-            raise HostError(f"gitlab {method} {endpoint} failed: unreadable answer: {e}") from None
+        return endpoint, body
 
 
 def fields(body: Any) -> list[str]:

@@ -29,6 +29,16 @@ class HttpHost:
         raise NotImplementedError
 
     def _request(self, method: str, path: str, json_body: Any = None) -> Any:
+        response = self._send(method, path, json_body)
+        if response.status_code == 204:
+            return None
+        return response.json()
+
+    def _text(self, path: str) -> str:
+        """A GET whose answer is plain text (a CI job's log)."""
+        return self._send("GET", path, None).text
+
+    def _send(self, method: str, path: str, json_body: Any) -> httpx.Response:
         if self._token is None:
             server = httpx.URL(path).host or self._client.base_url.host  # a path may be a full URL (GitLab)
             raise HostError(
@@ -43,9 +53,7 @@ class HttpHost:
             raise HostError(
                 f"{self.label} {method} {path} failed: {response.status_code}{host_reason(response.text)}"
             )
-        if response.status_code == 204:
-            return None
-        return response.json()
+        return response
 
     def _me(self, api: str = "") -> str:
         """The signed-in user's login on the API at `api` (the configured one when empty)."""

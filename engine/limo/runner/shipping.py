@@ -817,10 +817,12 @@ class ShippingService:
             problems.append(conflict)
             reasons.append(f"conflicts with {self._worktrees.repo(project, mr.ticket).default_branch}")
         if status.ci == "failed" and status.head_sha != mr.checked_sha:
-            jobs = "; ".join(status.ci_failed) or "see the MR's pipeline"
+            jobs = "\n\n".join(status.ci_failed) or "see the MR's pipeline"
             problems.append(
-                f"The pipeline failed on {status.head_sha[:8]}: {jobs}. Reproduce it locally (lint, build,"
-                " tests), fix the cause, then run the tests."
+                f"The pipeline failed on {status.head_sha[:8]}. Each failed job, with the last lines of its"
+                f" log:\n\n{jobs}\n\nFind the cause in those lines, reproduce it locally when the job can run"
+                " here (lint, build, tests), fix it, then run the tests. A job that cannot run here: fix what"
+                " its log shows."
             )
             reasons.append("pipeline failed")
         return problems, " and ".join(reasons)

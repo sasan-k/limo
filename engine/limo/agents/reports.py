@@ -9,6 +9,7 @@ from limo.requirements.paths import WORK
 from limo.vcs.worktrees import stage_workspace
 
 MAX_REPORT_BYTES = 256 * 1024
+LATE_S = 120  # a report written this long after its run ended is still its own (clocks, slow disks)
 REPORT_GLOBS: dict[str, str] = {
     "plan": "plans/{ticket}.md",
     "build": "reports/{ticket}-build-*.md",
@@ -18,7 +19,8 @@ REPORT_GLOBS: dict[str, str] = {
 
 
 class RunReports:
-    """Reads the report a plan/build/verify/close run wrote: newest match written since the run started."""
+    """Reads the report a plan/build/verify/close run wrote: the newest match written while it ran (a later
+    run's report is never an older run's)."""
 
     def __init__(self, runs: RunRepo, projects: ProjectRepo, tickets_root: Path | None) -> None:
         self._runs = runs
@@ -43,9 +45,13 @@ class RunReports:
         workspace = stage_workspace(self._tickets_root, project, run.agent, run.ticket)
         root = (workspace / WORK).resolve()
         since = datetime.fromisoformat(run.created_at).timestamp()
+        until = datetime.fromisoformat(run.finished_at).timestamp() + LATE_S if run.finished_at else None
         found = [
             p
             for p in root.glob(pattern.format(ticket=run.ticket))
-            if p.is_file() and p.resolve().is_relative_to(root) and p.stat().st_mtime >= since
+            if p.is_file()
+            and p.resolve().is_relative_to(root)
+            and since <= p.stat().st_mtime
+            and (until is None or p.stat().st_mtime <= until)
         ]
         return max(found, key=lambda p: p.stat().st_mtime, default=None)

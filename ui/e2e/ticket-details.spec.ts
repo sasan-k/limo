@@ -53,8 +53,20 @@ const pushed = (at: string) => ({
 /** Into review twice (two pushes to the MR), back to Build once in between; newest first. */
 const MOVES = [pushed("2026-12-11T19:50:00+00:00"), BACK, pushed("2026-12-11T19:25:00+00:00")];
 
+const BUILD_REPORT = [
+  "# Build report TKT-2",
+  "## Files changed",
+  "- `src/cart.py` (edited)",
+  "## Pre-review gate",
+  "- scenarios tested: ✅",
+  "- CI jobs:",
+  "  - ✅ unit: pytest — passed",
+  "  - ⚠️ acceptance: not run — needs the staging database",
+].join("\n");
+
 /** A ticket in review that went back once: overview, health, action bar and its turns. */
 async function serveRich(page: import("@playwright/test").Page) {
+  await page.route("**/api/runs/r4/report", (route) => route.fulfill({ body: BUILD_REPORT }));
   await page.route("**/api/projects/shop/board/TKT-2?docs=false", async (route) => {
     const d = await (await route.fetch()).json();
     await route.fulfill({
@@ -112,6 +124,13 @@ test("a ticket in review shows its overview, actions and turns with AA contrast"
     await expect(turns.getByTestId("turn-detail")).toContainText("Why");
     await turns.getByRole("button", { name: /^Plan 1/ }).click();
     await expect(turns.getByTestId("turn-detail")).toContainText("Done");
+    await turns.getByRole("button", { name: /^Build 2/ }).click();
+    await expect(turns.getByRole("region", { name: "quality gate" })).toContainText("acceptance: not run");
+    await expect(turns.getByRole("region", { name: "what changed" })).toContainText("src/cart.py");
+    if (process.env.SHOT_DIR)
+      await turns
+        .getByTestId("turn-detail")
+        .screenshot({ path: `${process.env.SHOT_DIR}/build-${mode}.png` });
     await expect(panel.getByTestId("ticket-cost")).toBeVisible();
     if (process.env.SHOT_DIR) await panel.screenshot({ path: `${process.env.SHOT_DIR}/ticket-${mode}.png` });
     expect((await new AxeBuilder({ page }).withRules(["color-contrast"]).analyze()).violations).toEqual([]);
