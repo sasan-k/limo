@@ -1,4 +1,5 @@
 import json
+import re
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
@@ -94,6 +95,23 @@ def _assistant_event(turn: int, content: list[dict[str, Any]], usage: LlmUsage) 
     }
     message = {"id": f"turn-{turn}", "content": content, "usage": raw}
     return {"type": "assistant", "message": message, "timestamp": datetime.now(UTC).isoformat()}
+
+
+# a tool call the model wrote out as text (markup or JSON) instead of making it: nothing ran
+_WRITTEN_CALL = re.compile(
+    r"<\s*(?:\w+:)?(?:function_calls|invoke|tool_call|tool_use)\b|\"type\"\s*:\s*\"tool_use\""
+)
+WRITTEN_CALL_NUDGES = 2
+WRITTEN_CALL_NUDGE = (
+    "Your last message wrote a tool call out as text, so nothing ran. Make the call as a real tool use"
+    " and go on with the task."
+)
+WRITTEN_CALL_ERROR = "it ended by writing a tool call as text instead of making it, so that call never ran"
+
+
+def written_call(text: str | None) -> bool:
+    """The text holds a tool call written out instead of made (seen with small models)."""
+    return bool(text) and _WRITTEN_CALL.search(text or "") is not None
 
 
 @dataclass(frozen=True)
@@ -461,10 +479,14 @@ class RunService:
         self._activity.session_started(run.id, ctx.workspace)
         try:
             if self._config.backend == "claude-cli" and self._cli is not None:
-                return self._cli_session(run, ctx, ref, task, n)
-            return self._loop(run, ctx, ref, task, n)
+                outcome = self._cli_session(run, ctx, ref, task, n)
+            else:
+                outcome = self._loop(run, ctx, ref, task, n)
         finally:
             self._activity.session_ended(run.id)
+        if outcome.ok and written_call(outcome.text):  # not a success: the call it meant never ran
+            return _Outcome(False, outcome.text, WRITTEN_CALL_ERROR)
+        return outcome
 
     def _windowed(self, run: Run, ctx: ToolContext, ref: CallRef, task: str, wins: list[Window]) -> _Outcome:
         """A fresh session per window of plan steps; the next starts only if this one passed its last step."""
@@ -522,7 +544,7 @@ class RunService:
         messages: list[dict[str, Any]] = [{"role": "user", "content": task}]
         seq = self._stores.runs.last_tool_seq(run.id)
         audit = self._audit(run, task, n)
-        call_no = 0
+        call_no = nudges = 0
         for _ in range(self._config.max_turns):
             request = LlmRequest(run.model, system, list(messages), self._tools.specs(run.agent))
             resp = self._llm.create(request)
@@ -541,6 +563,10 @@ class RunService:
             if resp.stop_reason != "tool_use" or not uses:
                 text = "\n".join(b["text"] for b in resp.content if b.get("type") == "text")
                 ok = resp.stop_reason == "end_turn"
+                if ok and written_call(text) and nudges < WRITTEN_CALL_NUDGES:
+                    nudges += 1  # tell it so, once or twice, rather than end on a call that never ran
+                    messages.append({"role": "user", "content": WRITTEN_CALL_NUDGE})
+                    continue
                 return _Outcome(ok, text, None if ok else f"stop: {resp.stop_reason}")
             results: list[dict[str, Any]] = []
             for use in uses:

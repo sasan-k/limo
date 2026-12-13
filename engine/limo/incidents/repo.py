@@ -230,6 +230,18 @@ class IncidentRepo:
         finally:
             conn.close()
 
+    def clear_notes(self, project_id: str, ticket: str) -> None:
+        """No note of the ticket waits any more (the newest was just taken; older ones are out of date)."""
+        conn = connect(self._db_path)
+        try:
+            conn.execute(
+                "UPDATE incidents SET note_pending = 0 WHERE project_id = ? AND ticket = ?",
+                (project_id, ticket),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
     def pending_note(self, project_id: str, ticket: str) -> tuple[str, dict[str, Any]] | None:
         """The newest incident of the ticket whose note waits for the next stage run: (id, its action)."""
         conn = connect(self._db_path)

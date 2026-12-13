@@ -351,7 +351,7 @@ class IncidentService:
             key = "fix" if agent == "plan" else None
         if key is None or not action.get(key):
             return None
-        self._repo.set_note_pending(incident_id, False)
+        self._repo.clear_notes(project.id, ticket)  # older notes are out of date: never sent later
         row = self._repo.get(incident_id)
         return (
             str(action[key])

@@ -645,10 +645,27 @@ class ShippingService:
                 continue
             if status.state == "open":
                 self._note_open(project, host_project, mr, status)
+                self._push_stranded(project, mr, statuses.get(mr.ticket))
             _record(result, mr.ticket, self._check(project, mr, status, statuses.get(mr.ticket)))
         if failed:
             raise PollFailed(result) from failed[0]
         return result
+
+    def _push_stranded(self, project: Project, mr: MrRecord, ticket_status: str | None) -> None:
+        """Commits a fix pass left on the branch without getting the ticket back to review (it stopped, or
+        the resolver has it) go out as they are, so the pipeline runs on them and the next pass, the resolver
+        or a person sees its result. No commit is made and nobody is asked: that waits for review."""
+        if not mr.needs_push or ticket_status == "review":
+            return
+        workspace = self._worktrees.path(project, mr.ticket)
+        try:
+            if not workspace.is_dir() or self._git.ahead(workspace, mr.branch) == 0:
+                return
+            self._git.push(workspace, mr.branch)
+        except GitError as e:
+            self._mrs.log(mr.id, f"Commits a fix pass left unpushed were not pushed: {str(e)[:300]}")
+            return
+        self._mrs.log(mr.id, "Pushed the commits a fix pass left unpushed, so the pipeline runs on them")
 
     def _note_open(self, project: Project, host_project: HostProject, mr: MrRecord, status: MrStatus) -> None:
         """An open MR: the repo's rules once, then what the host says (approved, auto-merge)."""
@@ -682,6 +699,9 @@ class ShippingService:
         elif not self._auto_merge_on(project, mr.ticket):
             state = ("off", "")
             self._mrs.log(mr.id, OFF)
+        elif mr.auto_merge == "refused" and status.ci == "failed":
+            self._mrs.log(mr.id, "Auto-merge is asked for again once the pipeline is green")
+            return  # the host refuses it on a red pipeline: asking each check only fills the log
         else:
             self._auto_merge(host_project, mr)
             return
