@@ -129,7 +129,9 @@ export function TicketTurns({ project, detail }: { project: string; detail: Tick
     <section aria-label="turns" className="flex flex-col gap-3">
       <h3 className="text-sm font-semibold">
         Steps{" "}
-        <span className="text-muted-foreground font-normal">· {runs ? `${runs} run${runs === 1 ? "" : "s"}` : "No runs yet."}</span>
+        <span className="text-muted-foreground font-normal">
+          · {runs ? `${runs} run${runs === 1 ? "" : "s"}` : "No runs yet."}
+        </span>
       </h3>
       <ol aria-label="steps in order" className="flex flex-wrap items-start gap-y-3">
         {list.map((s, i) => (
