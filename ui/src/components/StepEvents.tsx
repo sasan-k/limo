@@ -49,21 +49,23 @@ export function ReviewBody({
   );
 }
 
-/** The MR/PR opened: its state, why auto-merge was refused, and what each check did about merging. */
-export function MrBody({ step, detail }: { step: Extract<Step, { kind: "mr" }>; detail: TicketDetail }) {
+/** One push to the MR/PR opened: the MR, what its checks did about merging until the next push, and for the
+ * latest push why auto-merge was refused. */
+export function MrBody({ step }: { step: Extract<Step, { kind: "mr" }>; detail: TicketDetail }) {
   const { mr } = step;
   return (
     <>
       <p className="flex flex-wrap items-center gap-2 text-sm">
         <MrChip mr={mr} />
       </p>
-      {mr.auto_merge_error && (
+      {step.latest && mr.auto_merge_error && (
         <p className="text-tone-danger-fg text-xs break-words">{mr.auto_merge_error}</p>
       )}
-      {detail.merge_log.length > 0 && (
-        <Fold label="merge-log" title="Merge log" note={String(detail.merge_log.length)}>
-          <TicketMergeLog log={detail.merge_log} />
-        </Fold>
+      {step.log.length > 0 && (
+        <section aria-label="merge-log" className="flex flex-col gap-1.5">
+          <h4 className="text-xs font-semibold">On the {mr.kind.toUpperCase()}, newest first</h4>
+          <TicketMergeLog log={[...step.log].reverse()} />
+        </section>
       )}
     </>
   );

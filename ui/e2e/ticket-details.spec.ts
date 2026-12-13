@@ -42,6 +42,17 @@ const BACK = {
   reason: "New review comments on MR #245: use casefold, not lower",
 };
 
+const pushed = (at: string) => ({
+  ...BACK,
+  at,
+  from_status: "verified",
+  to_status: "review",
+  reason: "Build finished; its MR opens for review",
+});
+
+/** Into review twice (two pushes to the MR), back to Build once in between; newest first. */
+const MOVES = [pushed("2026-12-11T19:50:00+00:00"), BACK, pushed("2026-12-11T19:25:00+00:00")];
+
 /** A ticket in review that went back once: overview, health, action bar and its turns. */
 async function serveRich(page: import("@playwright/test").Page) {
   await page.route("**/api/projects/shop/board/TKT-2?docs=false", async (route) => {
@@ -66,7 +77,7 @@ async function serveRich(page: import("@playwright/test").Page) {
           run("r2", "build", "2026-12-11T19:05:00+00:00"),
           run("r1", "plan", "2026-12-11T18:50:00+00:00", { tokens: few(250000) }),
         ],
-        moves: [BACK],
+        moves: MOVES,
         merge_log: [
           {
             number: 245,
@@ -95,7 +106,7 @@ test("a ticket in review shows its overview, actions and turns with AA contrast"
     await expect(panel.getByRole("menuitem", { name: "Check MR" })).toBeVisible();
     await page.keyboard.press("Escape");
     const turns = panel.getByRole("region", { name: "turns" });
-    await expect(turns.getByTestId("step-headline")).toContainText("MR #245 open");
+    await expect(turns.getByTestId("step-headline")).toContainText("Updated MR #245");
     await turns.getByRole("button", { name: /^Verify 1/ }).click();
     await expect(turns.getByTestId("step-headline")).toContainText("pytest: 2 failed");
     await expect(turns.getByTestId("turn-detail")).toContainText("Why");

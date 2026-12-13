@@ -84,14 +84,9 @@ function Circle(props: { step: Step; selected: boolean; onClick: () => void }) {
   );
 }
 
-function when(step: Step): string | null {
-  if (step.kind === "run") return step.turn.run.created_at;
-  return step.kind === "review" ? step.at : null;
-}
-
 /** One step opened: its name and time, its headline in one line, then what it holds. */
 function StepPanel({ project, detail, step }: { project: string; detail: TicketDetail; step: Step }) {
-  const at = when(step);
+  const { at } = step;
   let body: ReactNode;
   if (step.kind === "run") body = <TurnDetail project={project} ticket={detail.ticket.id} turn={step.turn} />;
   else if (step.kind === "ticketed") body = <TicketedBody project={project} detail={detail} />;

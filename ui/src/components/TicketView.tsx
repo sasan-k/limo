@@ -120,7 +120,7 @@ export function TicketView(props: { project: string; id: string; queued: boolean
       ref={panel}
       role="dialog"
       aria-label={`ticket ${id}`}
-      className="bg-background fixed inset-y-0 right-0 z-10 flex w-full md:w-[60vw] flex-col gap-4 overflow-y-auto border-l border-border p-6 shadow-xl"
+      className="bg-card fixed inset-y-0 right-0 z-10 flex w-full md:w-[60vw] flex-col gap-4 overflow-y-auto border-l border-border p-6 shadow-xl"
     >
       <Button
         size="icon"
