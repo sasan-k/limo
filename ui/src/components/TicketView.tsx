@@ -25,8 +25,8 @@ function Waits({ project, detail }: { project: string; detail: TicketDetail }) {
   );
 }
 
-function Body({ project, detail }: { project: string; detail: TicketDetail }) {
-  return <TicketTurns project={project} detail={detail} />;
+function Body({ project, detail, now }: { project: string; detail: TicketDetail; now: number }) {
+  return <TicketTurns project={project} detail={detail} now={now} />;
 }
 
 /** A loaded ticket: its overview with the ⋯ actions menu beside the title, what waits on it, what an action
@@ -45,7 +45,7 @@ function Loaded(props: { project: string; detail: TicketDetail; queued: boolean;
       />
       <Waits project={project} detail={detail} />
       {actions.below}
-      <Body project={project} detail={detail} />
+      <Body project={project} detail={detail} now={props.now} />
     </>
   );
 }

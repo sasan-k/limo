@@ -15,7 +15,7 @@ import { useResolverAudit } from "@/api/resolver";
 import type { TicketDetail } from "@/api/types";
 import { EndBody, FeedbackBody, MrBody, TicketedBody } from "@/components/StepEvents";
 import { TurnDetail } from "@/components/TurnDetail";
-import { formatShortTime, formatTokens, formatUsd } from "@/lib/format";
+import { formatAgo, formatTime, formatTokens, formatUsd } from "@/lib/format";
 import { AgentIcon } from "@/lib/icons";
 import { TONE_SOLID } from "@/lib/status";
 import { steps, type Step } from "@/lib/steps";
@@ -51,15 +51,16 @@ function hover(step: Step): string {
   return `${t.title} · ${t.outcome.text} · ${formatTokens(t.tokens)} tokens · ${formatUsd(String(t.cost))}`;
 }
 
-/** When the step happened, under its name. */
-function StepTime({ at }: { at: string | null }) {
+/** How long ago the step happened, under its name (the exact time on hover). */
+function StepTime({ at, now }: { at: string | null; now: number }) {
   return (
     <time
       data-testid="step-time"
       dateTime={at ?? undefined}
+      title={at ? formatTime(at) : undefined}
       className="text-muted-foreground font-mono text-[11px] leading-none"
     >
-      {formatShortTime(at)}
+      {formatAgo(at, now)}
     </time>
   );
 }
@@ -73,7 +74,7 @@ function StepCost({ cost }: { cost: number }) {
   );
 }
 
-function Circle(props: { step: Step; selected: boolean; onClick: () => void }) {
+function Circle(props: { step: Step; selected: boolean; now: number; onClick: () => void }) {
   const { step, selected } = props;
   const said = step.kind === "run" ? step.turn.outcome.text : step.headline;
   return (
@@ -105,14 +106,15 @@ function Circle(props: { step: Step; selected: boolean; onClick: () => void }) {
       <span className={cn("text-xs leading-tight", selected ? "font-semibold" : "text-muted-foreground")}>
         {step.title}
       </span>
-      <StepTime at={step.at} />
+      <StepTime at={step.at} now={props.now} />
       {step.kind === "run" && <StepCost cost={step.turn.cost} />}
     </button>
   );
 }
 
 /** One step opened: its name and time, its headline in one line, then what it holds. */
-function StepPanel({ project, detail, step }: { project: string; detail: TicketDetail; step: Step }) {
+function StepPanel(props: { project: string; detail: TicketDetail; step: Step; now: number }) {
+  const { project, detail, step } = props;
   const { at } = step;
   let body: ReactNode;
   if (step.kind === "run") body = <TurnDetail project={project} ticket={detail.ticket.id} turn={step.turn} />;
@@ -129,7 +131,11 @@ function StepPanel({ project, detail, step }: { project: string; detail: TicketD
             <span className="text-muted-foreground ml-1 font-mono text-xs font-normal">#{step.turn.n}</span>
           )}
         </span>
-        {at && <span className="text-muted-foreground text-xs font-normal">{formatShortTime(at)}</span>}
+        {at && (
+          <span title={formatTime(at)} className="text-muted-foreground text-xs font-normal">
+            {formatAgo(at, props.now)}
+          </span>
+        )}
       </h4>
       <p data-testid="step-headline" className="text-base font-medium">
         {step.headline}
@@ -143,7 +149,8 @@ function StepPanel({ project, detail, step }: { project: string; detail: TicketD
  * its MR, each piece of feedback, the merge and the close.
  * Pressing a step opens it below: a one-line headline, then what it holds (why a run ran, what it did, how
  * it ended), then what to dig into for its kind. The latest step starts selected. */
-export function TicketTurns({ project, detail }: { project: string; detail: TicketDetail }) {
+export function TicketTurns(props: { project: string; detail: TicketDetail; now: number }) {
+  const { project, detail, now } = props;
   const audits = useResolverAudit(project, detail.ticket.id);
   const all = [...detail.runs, ...(detail.shared_runs ?? [])].sort((a, b) =>
     b.created_at.localeCompare(a.created_at),
@@ -164,11 +171,11 @@ export function TicketTurns({ project, detail }: { project: string; detail: Tick
         {list.map((s, i) => (
           <li key={s.key} className="flex items-start">
             {i > 0 && <ArrowRight aria-hidden className="text-muted-foreground mt-7 size-4" />}
-            <Circle step={s} selected={s === shown} onClick={() => setPicked(s.key)} />
+            <Circle step={s} selected={s === shown} now={now} onClick={() => setPicked(s.key)} />
           </li>
         ))}
       </ol>
-      {shown && <StepPanel key={shown.key} project={project} detail={detail} step={shown} />}
+      {shown && <StepPanel key={shown.key} project={project} detail={detail} step={shown} now={now} />}
     </section>
   );
 }

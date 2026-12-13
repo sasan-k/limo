@@ -2,6 +2,7 @@ import hashlib
 import json
 import logging
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -236,6 +237,11 @@ class ShipStores:
     todos: ReviewTodoRepo | None = None  # a fix pass's ❓ items wait in the Inbox as to-dos of the ticket
 
 
+# Hands a fix pass's ❓ items to the resolver before any person (IncidentService.questions): True when it
+# took them; False leaves them as Inbox to-dos.
+RouteQuestions = Callable[[Project, str, list[str]], bool]
+
+
 class ShippingService:
     def __init__(
         self,
@@ -258,6 +264,11 @@ class ShippingService:
         self._labels = stores.labels
         self._auto_merge_repos = stores.auto_merge
         self._board = board
+        self._route_questions: RouteQuestions | None = None
+
+    def route_questions(self, route: RouteQuestions) -> None:
+        """A fix pass's ❓ items go to the resolver first (set once the incident service exists)."""
+        self._route_questions = route
 
     def needs_ship(self, project_id: str, ticket: str) -> bool:
         mr = self._mrs.open_for_ticket(project_id, ticket)
@@ -644,9 +655,18 @@ class ShippingService:
         self._leave_questions(project, mr, text)
 
     def _leave_questions(self, project: Project, mr: MrRecord, answers: str) -> None:
-        """Each ❓ item of a fix pass becomes an Inbox to-do of the ticket, linked to the MR (once)."""
+        """A fix pass's ❓ items go to the resolver first, which answers what an agent can (a log, a fact in
+        the repo) and escalates only the rest; without it (or when it does not take them) each becomes an
+        Inbox to-do of the ticket, linked to the MR (once)."""
         found = questions(answers)
-        if self._todos is None or not found:
+        if not found:
+            return
+        if self._route_questions is not None and self._route_questions(project, mr.ticket, found):
+            self._mrs.log(
+                mr.id, f"The fix pass asked {len(found)} question(s): the resolver takes them first"
+            )
+            return
+        if self._todos is None:
             return
         repo = self._worktrees.repo(project, mr.ticket)
         subject = TodoSubject(project.id, repo.name, mr.ticket)

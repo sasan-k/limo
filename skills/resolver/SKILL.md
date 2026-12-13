@@ -71,6 +71,17 @@ A mix of code and questions is `review-code`: the fix pass answers the questions
 the fix pass as above. When you are not confident, the cheapest safe choice is `retry` `build` (the fix pass as
 it came); escalate only what no agent can decide. A triage is not counted by the loop guard.
 
+## Questions (trigger `questions`)
+A fix pass was pushed and left ❓ items it could not settle; they would otherwise wait for a person. The bundle
+lists them and has `## The MR on the code host now` (every failed job with its failed tests, its failure lines
+and log tail). Settle each one yourself from the bundle, the reports, the plan and the code:
+- the answer is findable (a failure in the job output, a fact in the repo or `context/`, the plan's intent) →
+  `fix` with a note that gives the answer and what Build changes with it (several questions: one note);
+- it needs nothing now (the pipeline passed since, the item is moot or settled on the MR) → `dismiss`;
+- only a person can answer (scope, product, access, a decision with no evidence) → `escalate`, saying which
+  question and why.
+A run with no valid action escalates with the questions. Not counted by the loop guard.
+
 ## Input
 - `work/incidents/TKT-n-<k>.md` — trigger, ticket state, last reports' failure excerpts, stage output tail
 - Read-only, as needed: `work/requirements/RQ-n/` (map, scenarios, questions), `work/plans/`, `work/reports/`, `context/`, code
@@ -129,6 +140,7 @@ it came); escalate only what no agent can decide. A triage is not counted by the
   the ticket back in review with no fix pass. Only when no code change is needed.
 - `rerun-ci` — the runner runs the MR's failed pipeline jobs again, holding the ticket meanwhile: green → back to
   review, red again → the fix pass. Only for a failure that is not the change's fault.
+- `dismiss` — `why`: the fix pass's questions need nothing (only for trigger `questions`); the incident closes.
 - `model` — not an action: an optional field of `retry` `build` and `fix` (see Build model).
 - `escalate` — `summary`: what is wrong, `ask`: what the person does. Both are read by a busy person in the
   Inbox, not by an engineer reading logs. Write them as you would tell a colleague in one breath:
@@ -189,7 +201,7 @@ Your final message, in this shape:
 ---
 ticket: TKT-<n>
 incident: <k>
-trigger: <blocked | no-transition | crash | timeout | limits | question | send-back | human-reply | human-request | feedback>
+trigger: <blocked | no-transition | crash | timeout | limits | question | send-back | human-reply | human-request | feedback | questions>
 diagnosis: <transient | no-transition | answerable | underspecified | plan-detail | plan-shape | build-env | build-fix | send-back | rebuild | human-directed | review-code | review-answer | engine-job | ci-flake | ci-setup | other>
 confidence: <high | low>
 ---
@@ -215,5 +227,6 @@ confidence: <high | low>
      or {"type": "fix", "note": "<what Build fixes on the open MR, ≤ 20 lines>", "why": "<one line>"}
      or {"type": "reply", "body": "<the answer to the MR feedback, ≤ 40 lines>", "why": "<one line>"}
      or {"type": "rerun-ci", "why": "<one line: why the failure is not the change's fault>"}
+     or {"type": "dismiss", "why": "<one line: why the fix pass's questions need nothing>"}
      or {"type": "escalate", "summary": "<≤ 3 lines>", "ask": "<one question for a human>"} -->
 ````

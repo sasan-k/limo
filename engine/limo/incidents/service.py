@@ -1,5 +1,6 @@
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -14,7 +15,7 @@ from limo.events.bus import EventBus
 from limo.hosts.issue_repo import IssueRepo
 from limo.hosts.ports import HostError, HostProject, RepoHost
 from limo.incidents.actions import RETRY_STATUS, parse_action
-from limo.incidents.apply import FEEDBACK, ActionApplier, ApplyContext, to_plan
+from limo.incidents.apply import FEEDBACK, QUESTIONS, ActionApplier, ApplyContext, to_plan
 from limo.incidents.detect import SEND_BACK, trigger_for, write_bundle
 from limo.incidents.digest import forced_escalation, latest_report, review_rounds
 from limo.incidents.models import Incident, IncidentRow, IncidentStatus
@@ -119,7 +120,7 @@ def _new_row(ticket: str, k: int, trigger: str, status: IncidentStatus, run_id: 
 
 ERROR_SHOWN = 500  # chars of a run's error in an escalation
 BUILDS_SHOWN = 12  # the newest build runs listed in an incident bundle
-FEEDBACK_SHOWN = 6000  # chars of the newest review report quoted in a triage bundle
+FEEDBACK_SHOWN = 9000  # chars of the newest review report quoted in a triage bundle
 DIFF_SHOWN = 8000  # chars of the MR's diff in a triage bundle
 DESIGN_SHOWN = 2500  # chars of the plan's Design section in a triage bundle
 # A failed job's log that says the pipeline, not the change, broke: run it again once, no model asked
@@ -150,6 +151,14 @@ def _design(workspace: Path, ticket: str) -> str | None:
     return text if len(text) <= DESIGN_SHOWN else text[:DESIGN_SHOWN].rstrip() + "\n…"
 
 
+def _asked(workspace: Path, incident: IncidentRow) -> str:
+    """The fix pass's questions, from the incident's bundle."""
+    bundle = incidents_dir(workspace) / f"{incident.ticket}-{incident.k}.md"
+    text = bundle.read_text() if bundle.is_file() else ""
+    found = re.search(r"^## What the fix pass asked\n(.*?)(?=^## |^- |\Z)", text, re.M | re.S)
+    return found.group(1).strip() if found else "(see the incident bundle)"
+
+
 def _judged(action: dict[str, Any] | None) -> bool:
     """The triage judge decided on its own: a high-confidence action it may take (a build retry, a fix, a
     reply, the failed jobs again). Anything else (low confidence, escalate, none) goes to the resolver."""
@@ -175,6 +184,7 @@ class IncidentDeps:
     worktrees: TicketWorkspaces | None = None  # resolver checkouts catch up with the default branch first
     build_models: BuildModels | None = None  # the ticket's build model and the plan's picks, for the bundle
     triage: bool = False  # new MR feedback goes to the resolver before any fix pass
+    host_view: Callable[[Project, str], list[str]] | None = None  # the ticket's MR as the host shows it now
 
 
 class IncidentService:
@@ -190,6 +200,7 @@ class IncidentService:
         self._worktrees = deps.worktrees
         self._build_models = deps.build_models
         self._triage = deps.triage
+        self._host_view = deps.host_view
         self._timeout_s = timeout_s
 
     def _build_lines(self, project: Project, ticket: str) -> list[str]:
@@ -299,6 +310,13 @@ class IncidentService:
         if incident.trigger == FEEDBACK and action is None:  # no decision: the fix pass runs as it came
             self._repo.close(incident.id, "resolved", json.dumps({"type": "fallback"}))
             return StepResult(run=None, reason="resolved")
+        if incident.trigger == QUESTIONS and action is None:  # nothing lost: a person gets the questions
+            asked = _asked(Path(project.workspace), incident)
+            action = {
+                "type": "escalate",
+                "summary": "The fix pass left questions the resolver could not answer:\n" + asked,
+                "ask": "Answer them on the MR, or press Retry build with the answer.",
+            }
         if incident.trigger == FEEDBACK and action is not None:
             action = self._with_model_rule(project, incident.ticket, action)
         failure = self._failure(incident, run) if failed else None
@@ -554,7 +572,7 @@ class IncidentService:
         for row in self._repo.open_for(project.id):
             if row.trigger == FEEDBACK and row.resolver_run_id is None:
                 return self._start_judge(project, row)
-            if row.trigger == REVIEW_ROUNDS and row.resolver_run_id is None:
+            if row.trigger in (REVIEW_ROUNDS, QUESTIONS) and row.resolver_run_id is None:
                 return self._start_resolver(project, row)
         return None
 
@@ -647,6 +665,32 @@ class IncidentService:
         if self._record(project, row) and review is not None:
             self._infra_rerun(project, row, review[1])  # else the next step starts the judge
         return True
+
+    def questions(self, project: Project, ticket: str, items: list[str]) -> bool:
+        """A fix pass ended with ❓ items (what it could not find out or decide). The resolver takes them
+        before any person: it answers what an agent can (a CI log, a fact in the repo) with a fix pass, closes
+        what needs nothing, and escalates only the rest. Its bundle has the MR as the host shows it now (every
+        failed job's failures). False when triage is off: the items become Inbox to-dos."""
+        if not self._triage:
+            return False
+        workspace = Path(project.workspace)
+        latest = self._runs.latest_for_ticket(project.id, ticket)
+        k = self._repo.count_for(project.id, ticket) + 1
+        lines = [
+            f"# Incident {ticket} #{k}",
+            f"- trigger: {QUESTIONS}",
+            "- ticket status: review (the fix pass was pushed; these were left open)",
+            "",
+            "## What the fix pass asked",
+            *[f"{n}. {q}" for n, q in enumerate(items, 1)],
+            "",
+        ]
+        lines += _report_lines(workspace, ticket) + self._branch_lines(project, ticket)
+        lines += self._build_lines(project, ticket)
+        if self._host_view is not None:
+            lines += ["", "## The MR on the code host now", *self._host_view(project, ticket)]
+        write_bundle(workspace, ticket, k, lines)
+        return self._record(project, _new_row(ticket, k, QUESTIONS, "open", latest.id if latest else None))
 
     def _change_lines(self, project: Project, ticket: str) -> list[str]:
         """The plan's Design and what the MR changes (commits, files, diff, cut short): so a judge decides

@@ -308,6 +308,24 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     approvals = ApprovalService(
         approval_repo, ProjectRepo(settings.db_path), board, settings.approval_attempt_limit
     )
+    incidents = IncidentService(
+        IncidentDeps(
+            incident_repo,
+            runs,
+            board,
+            applier,
+            host,
+            IssueRepo(settings.db_path),
+            ProjectRepo(settings.db_path),
+            events=events,
+            worktrees=worktrees,
+            build_models=build_models,
+            triage=settings.triage_feedback,
+            host_view=shipping.host_snapshot,
+        ),
+        settings.run_timeout_s,
+    )
+    shipping.route_questions(incidents.questions)  # a fix pass's ❓ items: the resolver first
     runner = RunnerService(
         RunnerDeps(
             runs,
@@ -316,22 +334,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             inbox,
             shipping,
             IssueService(host, IssueRepo(settings.db_path), board),
-            IncidentService(
-                IncidentDeps(
-                    incident_repo,
-                    runs,
-                    board,
-                    applier,
-                    host,
-                    IssueRepo(settings.db_path),
-                    ProjectRepo(settings.db_path),
-                    events=events,
-                    worktrees=worktrees,
-                    build_models=build_models,
-                    triage=settings.triage_feedback,
-                ),
-                settings.run_timeout_s,
-            ),
+            incidents,
             issue_repo=IssueRepo(settings.db_path),
             requirements=requirements,
             queue=QueueRepo(settings.db_path),

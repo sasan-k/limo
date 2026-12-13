@@ -275,3 +275,74 @@ def test_with_triage_off_feedback_goes_straight_to_build(
     host.mrs[1].comments.append(ReviewComment("c1", "Rename total to grand_total", "proxima"))
     assert client.post(POLL).json()["commented"] == ["TKT-1"]
     _run(client, "build", "review=1")
+
+
+QUESTION = "❓ 2. second failure → the log tail shows one of 2: could the full job log be shared?"
+
+
+def _fix_pass_asks(client: TestClient, llm: FakeLlm, host: FakeHost, minds: Minds) -> None:
+    """A comment, triaged to a fix pass, which answers with a ❓ item and is shipped (reviewers asked)."""
+    _comment(client, host, "Fix the failing acceptance scenarios")
+    minds.judge = _retry("Fix them.")
+    assert _judged(client) == "resolved"
+    answers = f"✅ 1. reserved slug → fixed · proof: tests pass\n{QUESTION}\n"
+    built = tool_use("run_command", {"argv": ["fx", "set", "work", "TKT-1", "status=built"]})
+    write = tool_use("write_file", {"path": "work/reports/TKT-1-build-review-1.md", "content": answers})
+    llm.responder, llm.script = None, [write, built, final()]
+    wait_run(client, client.post(STEP).json()["run"]["id"])
+    client.post(STEP)  # shipped: the reviewers are asked with the answers; the ❓ goes to the resolver
+
+
+def _todos(client: TestClient) -> list[dict[str, Any]]:
+    return [i for i in client.get("/api/inbox").json() if i["kind"] == "todo"]
+
+
+@TRIAGE
+def test_a_fix_pass_question_goes_to_the_resolver_which_answers_it_with_a_fix_pass(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    minds = _in_review(client, llm, settings, tmp_path)
+    _fix_pass_asks(client, llm, host, minds)
+    assert _todos(client) == []  # not you, not yet
+    minds = Minds(settings, llm)
+    note = (
+        "The second failure: features/roles.feature:30 lookup role → KeyError 'lookup'. Add the lookup role."
+    )
+    minds.resolver = {"type": "fix", "note": note, "why": "the job's failures name it"}
+    run = _run(client, "resolver", "incident=2")
+    assert run["agent"] == "resolver"
+    assert client.post(STEP).json()["reason"] == "resolved"
+    bundle = (settings.workspaces_dir / "shop" / "work/incidents/TKT-1-2.md").read_text()
+    assert "could the full job log be shared?" in bundle and "## The MR on the code host now" in bundle
+    assert get_status(settings, "shop", "TKT-1") == "planned"
+    fix = _run(client, "build")
+    assert fix["args"].startswith("review=") and note in fix["note"]
+    assert _todos(client) == []
+
+
+@TRIAGE
+def test_a_question_the_resolver_cannot_answer_reaches_you_as_an_escalation(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    minds = _in_review(client, llm, settings, tmp_path)
+    _fix_pass_asks(client, llm, host, minds)
+    Minds(settings, llm)  # the resolver gives no decision
+    _run(client, "resolver", "incident=2")
+    assert client.post(STEP).json()["reason"] == "needs_human"
+    escalations = [i for i in client.get("/api/inbox").json() if i["kind"] == "escalation"]
+    assert [e["ticket"] for e in escalations] == ["TKT-1"]
+    assert "could the full job log be shared?" in (escalations[0]["detail"] or escalations[0]["reason"])
+
+
+@TRIAGE
+def test_a_question_that_needs_nothing_is_dismissed(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    minds = _in_review(client, llm, settings, tmp_path)
+    _fix_pass_asks(client, llm, host, minds)
+    minds = Minds(settings, llm)
+    minds.resolver = {"type": "dismiss", "why": "the pipeline passed since: both failures are gone"}
+    _run(client, "resolver", "incident=2")
+    assert client.post(STEP).json()["reason"] == "resolved"
+    assert get_status(settings, "shop", "TKT-1") == "review"
+    assert client.get("/api/inbox").json() == []

@@ -19,6 +19,7 @@ flowchart LR
     TRI -->|code needed: retry build + note<br/>(+ model up/down) · no decision:<br/>the fix pass as it came| S3
     TRI -->|no code needed: reply on the MR,<br/>reviewers asked again ·<br/>not the change's fault: failed jobs again| MRV
     TRI -->|resolver not confident| H2
+    S3 -.->|fix pass left ❓ items:<br/>trigger questions → resolver<br/>(bundle: host's MR view, every failure)<br/>fix with the answer · dismiss · or you| R
     TRI -.->|decided by rule · triage · resolver ·<br/>held or came back| AUD
     MRV -->|merged| DONE([done])
     S3 -.->|red pipeline, fix pass changed nothing:<br/>failed jobs run again once;<br/>green → back to review| MRV

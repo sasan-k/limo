@@ -2,7 +2,7 @@ import json
 import re
 from typing import Any
 
-ALLOWED = {"retry", "answer", "edit-ticket", "replan", "fix", "reply", "rerun-ci", "escalate"}
+ALLOWED = {"retry", "answer", "edit-ticket", "replan", "fix", "reply", "rerun-ci", "dismiss", "escalate"}
 RETRY_STATUS = {"plan": "todo", "build": "planned", "verify": "built", "close": "verified"}
 # ```json {...}``` as in the resolver skill's Report template, or an ```action block of `key: value` lines
 ACTION_BLOCK = re.compile(r"```(json|action)[ \t]*\n?(.*?)```", re.S)

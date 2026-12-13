@@ -82,6 +82,7 @@ class TicketHands:
 
 
 FEEDBACK = "feedback"  # the trigger of a triage: new MR feedback the resolver reads before any fix pass
+QUESTIONS = "questions"  # a fix pass's ❓ items: the resolver answers what an agent can before any person
 
 
 REPLAN_LIMIT = (
@@ -161,6 +162,7 @@ class ActionApplier:
             "fix": self._fix,
             "reply": self._reply,
             "rerun-ci": self._rerun_ci,
+            "dismiss": self._dismiss,
         }
         kind = action.get("type")
         handler = handlers.get(kind) if isinstance(kind, str) else None
@@ -305,6 +307,10 @@ class ActionApplier:
         except Conflict:
             return False
         return True
+
+    def _dismiss(self, ctx: ApplyContext, action: dict[str, Any]) -> bool:
+        """A fix pass's question that needs nothing (settled, or not worth a round): closed, with why."""
+        return ctx.incident.trigger == QUESTIONS and _line(_why(action), 200)
 
     def _rerun_ci(self, ctx: ApplyContext, action: dict[str, Any]) -> bool:
         """A red pipeline that is not the change's fault: its failed jobs run again (green → review, red

@@ -48,6 +48,21 @@ export function formatShortTime(iso: string | null): string {
   return `${p.month}-${p.day} ${p.hour}:${p.minute}`;
 }
 
+/** How long ago, in one unit: "40 seconds ago", "1 minute ago", "3 hours ago", "2 days ago"; null → "—". */
+export function formatAgo(iso: string | null, now: number): string {
+  if (iso === null) return "—";
+  const s = Math.max(0, Math.round((now - Date.parse(iso)) / 1000));
+  const [n, unit] =
+    s < 60
+      ? [s, "second"]
+      : s < 3600
+        ? [Math.floor(s / 60), "minute"]
+        : s < 86400
+          ? [Math.floor(s / 3600), "hour"]
+          : [Math.floor(s / 86400), "day"];
+  return `${n} ${unit}${n === 1 ? "" : "s"} ago`;
+}
+
 /** ISO-8601 → "2026-11-26 09:05 EST" (EDT in summer); null → "—". */
 export function formatTime(iso: string | null): string {
   if (iso === null) return "—";

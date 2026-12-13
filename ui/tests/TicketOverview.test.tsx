@@ -89,7 +89,9 @@ test("turns are steps in order; pressing one shows what happened in it below", a
   const names = steps.map((b) => b.getAttribute("aria-label")?.split(" ")[0]);
   expect(names).toEqual(["Ticketed", "Plan", "Build", "Review", "Build", "PR"]);
   const times = steps.map((b) => within(b).getByTestId("step-time").textContent);
-  expect(times).toEqual(["11-26 09:05", "11-26 09:05", "11-26 09:20", "11-26 09:50", "11-26 10:00", "—"]);
+  expect(times.slice(0, 5).every((t) => /^\d+ (second|minute|hour|day)s? ago$/.test(t ?? ""))).toBe(true);
+  expect(times[5]).toBe("—");
+  expect(within(steps[0]!).getByTestId("step-time")).toHaveAttribute("title", "2026-11-26 09:05 EST");
   const costs = steps.map((b) => within(b).queryByTestId("step-cost")?.textContent ?? null);
   expect(costs.filter((c) => c !== null)).toHaveLength(3); // only runs spend: each shows its dollars
   expect(costs[0]).toBeNull();

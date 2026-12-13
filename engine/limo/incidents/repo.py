@@ -136,7 +136,8 @@ class IncidentRepo:
         try:
             row = conn.execute(
                 "SELECT COUNT(*) FROM incidents WHERE project_id = ? AND ticket = ?"
-                " AND resolver_run_id IS NOT NULL AND human_input = 0 AND trigger != 'feedback'"
+                " AND resolver_run_id IS NOT NULL AND human_input = 0"
+                " AND trigger NOT IN ('feedback', 'questions')"
                 " AND created_at > ?"
                 " AND rowid > COALESCE((SELECT MAX(rowid) FROM incidents WHERE project_id = ?"
                 " AND ticket = ? AND human_input = 1), 0)",

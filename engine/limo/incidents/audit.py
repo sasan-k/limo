@@ -29,6 +29,7 @@ _WHY = {
     "send-back": "Verify sent the ticket back to Plan",
     "review-rounds": "its MR had as many review rounds as allowed",
     "feedback": "new feedback on its MR (review comments or a failed pipeline): triage before any fix pass",
+    "questions": "the fix pass asked questions: the resolver answers what an agent can before you",
 }
 _CHOICE = {"plan": "Re-plan", "build": "Retry build", "verify": "Retry verify", "close": "Accept as is"}
 _FRONT = re.compile(r"^(diagnosis|confidence):\s*(.+)$", re.MULTILINE)
@@ -71,8 +72,16 @@ def describe(action: dict[str, Any]) -> str:
     return text + by
 
 
+_PLAIN = {
+    "rerun-ci": "run the failed pipeline jobs again",
+    "fallback": "the fix pass for the feedback, as it came (no triage decision)",
+}
+
+
 def _describe(action: dict[str, Any]) -> str:
     kind = action.get("type")
+    if isinstance(kind, str) and kind in _PLAIN:
+        return _PLAIN[kind]
     if kind == "retry":
         return f"retry {action.get('stage')}"
     if kind == "answer":
@@ -87,10 +96,8 @@ def _describe(action: dict[str, Any]) -> str:
         return f"fix pass on the MR: {str(action.get('note', '')).strip()}"
     if kind == "reply":
         return f"answer on the MR, no code change: {str(action.get('body', '')).strip()}"
-    if kind == "rerun-ci":
-        return "run the failed pipeline jobs again"
-    if kind == "fallback":
-        return "the fix pass for the feedback, as it came (no triage decision)"
+    if kind == "dismiss":
+        return f"nothing to do: {action.get('why', '')}"
     return f"unknown action {kind!r}"
 
 

@@ -130,6 +130,22 @@ class GitHubHost(HttpHost):
             )  # 201, no body
         return bool(runs)
 
+    def _annotations(self, project: HostProject, run: dict[str, Any]) -> str:
+        """A failed check run's failure annotations (file, line, message: what the test runner reported), as
+        lines a fix pass reads; '' when it has none or GitHub will not give them."""
+        if not run.get("output", {}).get("annotations_count"):
+            return ""
+        try:
+            found = self._request("GET", f"/repos/{self._repo(project)}/check-runs/{run['id']}/annotations")
+        except HostError:
+            return ""
+        notes = [a for a in found or [] if a.get("annotation_level") in ("failure", "warning")][:20]
+        lines = [
+            f"- {a.get('path')}:{a.get('start_line')}: {' '.join(str(a.get('message') or '').split())[:600]}"
+            for a in notes
+        ]
+        return "\nFailures it reported:\n" + "\n".join(lines) if lines else ""
+
     def _checks(self, project: HostProject, sha: str) -> tuple[CiState, tuple[str, ...]]:
         """The head commit's check runs: failed when one failed, running while one is not complete."""
         runs = self._request("GET", f"/repos/{self._repo(project)}/commits/{sha}/check-runs").get(
@@ -138,7 +154,7 @@ class GitHubHost(HttpHost):
         if not runs:
             return "none", ()
         failed = tuple(
-            f"{r['name']} — {r.get('html_url') or r.get('details_url') or ''}"
+            f"{r['name']} — {r.get('html_url') or r.get('details_url') or ''}{self._annotations(project, r)}"
             for r in runs
             if r.get("conclusion") in _CHECK_FAILED
         )

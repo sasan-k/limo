@@ -107,7 +107,9 @@ fix to the same MR and asks them to review again. Every round costs a full revie
 7. Report `work/reports/TKT-n-build-review-<k>.md`: one line per item, nothing else:
    `✅ <n>. <ask> → <what changed> · proof: <check and result>` or `❓ <n>. <ask> → <question>`.
    It is posted on the MR as is: write to the reviewer, never name the tool that runs you (say "the agent").
-8. Finish as Done (also with ❓ items: the reviewer answers them on the MR).
+8. Finish as Done (also with ❓ items: the resolver answers what an agent can, such as a full CI log, and only
+   the rest reaches a person). A ❓ must say exactly what is missing (which failure, which file, which fact),
+   so it can be found without you.
 
 ## Pre-review gate (build and review fix, before Finish as Done)
 Review your own MR as the reviewer will: `git diff origin/<base>...HEAD` plus uncommitted changes (`<base>`:

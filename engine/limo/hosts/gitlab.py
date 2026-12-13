@@ -1,7 +1,7 @@
 from typing import Any, Literal
 from urllib.parse import quote
 
-from limo.hosts.ci_log import log_tail
+from limo.hosts.ci_log import failed_cases, job_report
 from limo.hosts.http import HttpHost
 from limo.hosts.ports import (
     OWN_MARKS,
@@ -127,7 +127,10 @@ class GitLabHost(HttpHost):
             jobs = self._request(
                 "GET", f"{self._project(project)}/pipelines/{pipeline['id']}/jobs?scope[]=failed"
             )
-            failed = tuple(self._failed_job(project, j) for j in jobs) or (str(pipeline.get("web_url", "")),)
+            report = self._test_report(project, pipeline["id"])
+            failed = tuple(self._failed_job(project, j, report) for j in jobs) or (
+                str(pipeline.get("web_url", "")),
+            )
         return MrStatus(
             state=state,
             approved=bool(approvals["approved"]),
@@ -146,15 +149,25 @@ class GitLabHost(HttpHost):
         self._request("POST", f"{self._project(project)}/pipelines/{pipeline['id']}/retry")
         return True
 
-    def _failed_job(self, project: HostProject, job: dict[str, Any]) -> str:
-        """A failed job as "name — url", then the tail of its log: what a fix pass needs and cannot fetch
-        itself (the agent has no GitLab login). The log is left out if GitLab will not give it."""
+    def _test_report(self, project: HostProject, pipeline: int) -> dict[str, Any]:
+        """The pipeline's test report (its jobs' JUnit XML, parsed by GitLab); empty when it has none."""
+        try:
+            report = self._request("GET", f"{self._project(project)}/pipelines/{pipeline}/test_report")
+        except HostError:
+            return {}
+        return report if isinstance(report, dict) else {}
+
+    def _failed_job(self, project: HostProject, job: dict[str, Any], report: dict[str, Any]) -> str:
+        """A failed job as "name — url", its failed tests from the test report, then every failure block of
+        its log and its last lines: what a fix pass needs and cannot fetch itself (the agent has no GitLab
+        login). Several failures are all kept. The log is left out if GitLab will not give it."""
         head = f"{job['name']} — {job['web_url']}"
+        cases = failed_cases(report, str(job["name"]))
         try:
             log = self._text(f"{self._project(project)}/jobs/{job['id']}/trace")
         except HostError as e:
-            return f"{head} (log not read: {e})"
-        return f"{head}\nLast lines of its log:\n```\n{log_tail(log)}\n```"
+            return f"{head}\n{cases}(log not read: {e})"
+        return f"{head}\n{cases}{job_report(log)}"
 
     def merge_request_comments(self, project: HostProject, number: int) -> list[ReviewComment]:
         notes = self._notes(f"{self._project(project)}/merge_requests/{number}/{NOTES}")
