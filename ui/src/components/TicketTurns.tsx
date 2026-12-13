@@ -193,8 +193,8 @@ function Chip(props: { turn: Turn; selected: boolean; onClick: () => void }) {
         data-testid="turn-circle"
         style={{ backgroundColor: tokenShade(turn.tokens) }}
         className={cn(
-          "relative flex size-9 items-center justify-center rounded-full text-black/75 transition group-hover:brightness-95",
-          tone === "danger" && "ring-tone-danger-solid ring-2",
+          "relative flex size-9 items-center justify-center rounded-full border-2 border-black text-black/80 transition group-hover:brightness-95",
+          tone === "danger" && "ring-tone-danger-solid ring-offset-background ring-2 ring-offset-2",
           selected && "ring-foreground ring-offset-background ring-2 ring-offset-2",
         )}
       >
