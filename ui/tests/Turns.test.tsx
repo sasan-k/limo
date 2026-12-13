@@ -1,4 +1,3 @@
-import { tokenShade } from "@/components/TicketTurns";
 import { expect, test } from "vitest";
 
 import type { ResolverAudit, Run } from "@/api/types";
@@ -93,7 +92,7 @@ test("a failed run, a review fix pass and a retry after a failure", () => {
   expect(t[0]!.outcome).toEqual({ tone: "danger", text: "Failed" });
   expect(t[1]!.why).toBe("Another try: Build 1 ended “failed”");
   expect(t[2]).toMatchObject({
-    title: "Fix review round 2",
+    title: "Build 3",
     why: "Fix the comments from review round 2",
     quote: "rename total()",
   });
@@ -104,23 +103,9 @@ test("lead skips headings, bold labels and lists", () => {
   expect(lead(null)).toBeNull();
 });
 
-test("review fix passes are named by their round, a second pass of one round as another try", () => {
+test("review fix passes are builds, counted with them", () => {
   const fix = (id: string, minute: number, round: number): Run =>
     run(id, minute, { agent: "build", args: `review=${round}`, ticket_status: "planned" });
   const runs = [fix("f3", 50, 4), fix("f2", 40, 1), fix("f1", 30, 1)];
-  expect(turns(runs, [], []).map((t) => t.title)).toEqual([
-    "Fix review round 1",
-    "Fix review round 1 · try 2",
-    "Fix review round 4",
-  ]);
-});
-
-test("a turn's circle shades from green (few tokens) to yellow (many)", () => {
-  expect(tokenShade(0)).toBe("oklch(0.84 0.16 145)");
-  expect(tokenShade(50_000)).toBe("oklch(0.84 0.16 145)");
-  expect(tokenShade(3_000_000)).toBe("oklch(0.84 0.16 95)");
-  expect(tokenShade(9_000_000)).toBe("oklch(0.84 0.16 95)");
-  const mid = Number(/ (\d+)\)$/.exec(tokenShade(400_000))![1]);
-  expect(mid).toBeGreaterThan(95);
-  expect(mid).toBeLessThan(145);
+  expect(turns(runs, [], []).map((t) => t.title)).toEqual(["Build 1", "Build 2", "Build 3"]);
 });

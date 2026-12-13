@@ -90,6 +90,10 @@ test("turns are steps in order; pressing one shows what happened in it below", a
   expect(names).toEqual(["Ticketed", "Plan", "Build", "Review", "Build", "PR"]);
   const times = steps.map((b) => within(b).getByTestId("step-time").textContent);
   expect(times).toEqual(["11-26 09:05", "11-26 09:05", "11-26 09:20", "11-26 09:50", "11-26 10:00", "—"]);
+  const costs = steps.map((b) => within(b).queryByTestId("step-cost")?.textContent ?? null);
+  expect(costs.filter((c) => c !== null)).toHaveLength(3); // only runs spend: each shows its dollars
+  expect(costs[0]).toBeNull();
+  expect(costs[4]).toBe("$1.00");
   expect(steps[5]).toHaveAttribute("aria-pressed", "true"); // the latest starts shown
   expect(within(list.getByTestId("turn-detail")).getByTestId("step-headline")).toHaveTextContent(
     "Opened PR #51 · waiting for approval",
@@ -97,7 +101,7 @@ test("turns are steps in order; pressing one shows what happened in it below", a
   fireEvent.click(steps[4]!);
   const shown = within(list.getByTestId("turn-detail"));
   expect(shown.getByText("Why")).toBeInTheDocument();
-  expect(shown.getByText("$1.00")).toBeInTheDocument();
+  expect(shown.getAllByText("$1.00").length).toBeGreaterThan(0);
   fireEvent.click(steps[1]!);
   expect(list.getAllByTestId("turn-detail")).toHaveLength(1);
   expect(list.getByText("The ticket was picked up from To do")).toBeInTheDocument();

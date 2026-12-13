@@ -22,21 +22,11 @@ import { steps, type Step } from "@/lib/steps";
 import { turns } from "@/lib/turns";
 import { cn } from "@/lib/utils";
 
-const FAILED = "oklch(0.7 0.19 25)"; // a failed turn's fill, whatever it spent
+const RUN = "oklch(0.88 0.1 145)"; // every run the same fill: its outcome is the dot on its corner
 const EVENT = "oklch(0.9 0 0)"; // a step that is no run (ticketed, a review, the MR): it spends nothing
-const FEW = 50_000; // tokens: at or under, full green
-const MANY = 3_000_000; // at or over, full yellow
-
-/** A turn's fill by the tokens it spent, on a log scale the same for every ticket: green at 50k or less,
- * shading to yellow at 3M or more. */
-export function tokenShade(tokens: number): string {
-  const share = Math.min(Math.max(Math.log(tokens / FEW) / Math.log(MANY / FEW), 0), 1) || 0;
-  return `oklch(0.84 0.16 ${Math.round(145 - share * 50)})`;
-}
 
 function fillOf(step: Step): string {
-  if (step.kind !== "run") return EVENT;
-  return step.tone === "danger" ? FAILED : tokenShade(step.turn.tokens);
+  return step.kind === "run" ? RUN : EVENT;
 }
 
 function IconOf({ step }: { step: Step }) {
@@ -69,6 +59,15 @@ function StepTime({ at }: { at: string | null }) {
     >
       {formatShortTime(at)}
     </time>
+  );
+}
+
+/** What a run spent, under its time. */
+function StepCost({ cost }: { cost: number }) {
+  return (
+    <span data-testid="step-cost" className="font-mono text-[11px] leading-none font-semibold">
+      {formatUsd(String(cost))}
+    </span>
   );
 }
 
@@ -105,6 +104,7 @@ function Circle(props: { step: Step; selected: boolean; onClick: () => void }) {
         {step.title}
       </span>
       <StepTime at={step.at} />
+      {step.kind === "run" && <StepCost cost={step.turn.cost} />}
     </button>
   );
 }
