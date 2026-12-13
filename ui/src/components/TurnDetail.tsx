@@ -4,6 +4,7 @@ import { getJson } from "@/api/client";
 import type { RunActivityView } from "@/api/types";
 import { Fold } from "@/components/Fold";
 import { RichText } from "@/components/RichText";
+import { RunLive } from "@/components/RunActivity";
 import { RunContext } from "@/components/RunContext";
 import { StepList, StoryList } from "@/components/RunStory";
 import { DocBody } from "@/components/TicketDocs";
@@ -43,37 +44,20 @@ function Label({ children }: { children: string }) {
   return <dt className="text-muted-foreground pt-px text-xs font-medium">{children}</dt>;
 }
 
-/** A build's plan steps and its story, loaded when the turn opens. */
-function Steps({ runId, live }: { runId: string; live: boolean }) {
+/** What a finished run did, from its activity (kept in memory by the engine): its plan steps and how far it
+ * got, and its story in plain words. Nothing when the engine no longer has it. */
+function WhatHappened({ runId }: { runId: string }) {
   const view = useQuery({
     queryKey: ["run-activity", runId],
     queryFn: () => getJson<RunActivityView>(`/api/runs/${encodeURIComponent(runId)}/activity`),
-    refetchInterval: live ? 5000 : false,
     retry: false,
   });
   if (!view.data) return null;
   const { steps, story } = view.data;
-  if (steps.length === 0 && story.length === 0) return null;
   return (
     <>
-      {steps.length > 0 && (
-        <>
-          <Label>Steps</Label>
-          <dd>
-            <StepList steps={steps} />
-          </dd>
-        </>
-      )}
-      {story.length > 0 && (
-        <details className="col-span-2">
-          <summary className="text-muted-foreground hover:text-foreground cursor-pointer text-xs">
-            Step by step ({story.length})
-          </summary>
-          <div className="mt-2">
-            <StoryList items={story} />
-          </div>
-        </details>
-      )}
+      {steps.length > 0 && <StepList steps={steps} />}
+      {story.length > 0 && <StoryList items={story} />}
     </>
   );
 }
@@ -96,41 +80,48 @@ function Numbers({ turn }: { turn: Turn }) {
   );
 }
 
-/** A run step opened under its headline: why it ran, what it did, how it ended, its numbers; then what to
- * dig into for its kind (a plan's plan, a build's steps, a fix pass's comments, the resolver's reasoning), its
- * full report and context. */
-export function TurnDetail({ project, ticket, turn }: { project: string; ticket: string; turn: Turn }) {
+function Result({ turn }: { turn: Turn }) {
   const { run } = turn;
-  const live = run.status === "running" || run.status === "queued";
   return (
-    <>
+    <div className="flex flex-col gap-1 text-sm">
+      <span className="flex flex-wrap items-center gap-x-3">
+        <Outcome turn={turn} />
+        <Change turn={turn} />
+      </span>
+      {run.error && <span className="text-tone-danger-fg text-xs break-words">{run.error}</span>}
+      {turn.summary && <RichText text={turn.summary} className="text-sm" />}
+    </div>
+  );
+}
+
+/** Why it ran, its numbers, what to open for its kind, its full report and context: all under More details. */
+function MoreDetails({ project, ticket, turn }: { project: string; ticket: string; turn: Turn }) {
+  return (
+    <Fold label="more details" title="More details">
       <dl className="grid grid-cols-[6.5rem_1fr] gap-x-3 gap-y-2 text-sm">
         <Label>Why</Label>
         <dd className="flex flex-col gap-1">
           <span>{turn.why}</span>
           {turn.quote && <q className="text-muted-foreground line-clamp-3 text-xs">{turn.quote}</q>}
         </dd>
-        {turn.summary && (
-          <>
-            <Label>What it did</Label>
-            <dd>
-              <RichText text={turn.summary} className="text-sm" />
-            </dd>
-          </>
-        )}
-        <Label>Outcome</Label>
-        <dd className="flex flex-col gap-1">
-          <span className="flex flex-wrap items-center gap-x-3">
-            <Outcome turn={turn} />
-            <Change turn={turn} />
-          </span>
-          {run.error && <span className="text-tone-danger-fg text-xs break-words">{run.error}</span>}
-        </dd>
-        {run.agent === "build" && <Steps runId={run.id} live={live} />}
       </dl>
       <Numbers turn={turn} />
       <Deeper project={project} ticket={ticket} turn={turn} />
-      <Report run={run} />
+      <Report run={turn.run} />
+    </Fold>
+  );
+}
+
+/** A run step opened under its headline. Under way: what it is doing right now (live, every 5 s). Done:
+ * how it ended and what it did, its plan steps and story; More details opens the rest. */
+export function TurnDetail({ project, ticket, turn }: { project: string; ticket: string; turn: Turn }) {
+  const { run } = turn;
+  const live = run.status === "running" || run.status === "queued";
+  return (
+    <>
+      {live ? <RunLive runId={run.id} live /> : <Result turn={turn} />}
+      {!live && <WhatHappened runId={run.id} />}
+      <MoreDetails project={project} ticket={ticket} turn={turn} />
     </>
   );
 }

@@ -95,6 +95,23 @@ test("What is it doing? shows a running run's live activity in ticket details", 
   await expect(activity).toBeHidden();
 });
 
+test("a running step in the flow shows what it is doing right now", async ({ page }) => {
+  await page.route("**/api/projects/shop/board/TKT-2?docs=false", async (route) => {
+    const detail = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...detail, runs: [RUN, ...detail.runs] } });
+  });
+  await page.route("**/api/runs/run-live/activity", (route) => route.fulfill({ json: ACTIVITY }));
+  await page.goto("/");
+  await page.getByRole("navigation", { name: "pages" }).getByRole("button", { name: "Board" }).click();
+  await page.getByTestId("ticket-TKT-2").click();
+  const turns = page.getByRole("dialog", { name: "ticket TKT-2" }).getByRole("region", { name: "turns" });
+  await expect(turns.getByText("last agent event 10m 00s ago")).toBeVisible(); // the running step is the latest
+  await expect(
+    turns.getByRole("region", { name: "in flight" }).getByText("run_command npm test"),
+  ).toBeVisible();
+  if (process.env.SHOT_DIR) await turns.screenshot({ path: `${process.env.SHOT_DIR}/live-step.png` });
+});
+
 test("a ticket with no run under way has no What is it doing? action", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("navigation", { name: "pages" }).getByRole("button", { name: "Board" }).click();

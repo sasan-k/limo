@@ -172,7 +172,9 @@ function SessionNote({ view: v }: { view: RunActivityView }) {
   );
 }
 
-function Panel({ runId, live }: { runId: string; live: boolean }) {
+/** A run's live view: how long it runs, its plan steps and how far it got, the command running now, its
+ * story; raw events fold under Technical details. Refreshed every 5 s while `live`. */
+export function RunLive({ runId, live }: { runId: string; live: boolean }) {
   const view = useQuery({
     queryKey: ["run-activity", runId],
     queryFn: () => getJson<RunActivityView>(`/api/runs/${encodeURIComponent(runId)}/activity`),
@@ -221,7 +223,7 @@ export function activityRun(runs: Run[]): { run: Run | undefined; live: boolean 
 export function RunActivityPanel({ run, live }: { run: Run; live: boolean }) {
   return (
     <section aria-label={`activity of the ${run.agent} run`} className="rounded-xl border border-border p-3">
-      <Panel runId={run.id} live={live} />
+      <RunLive runId={run.id} live={live} />
     </section>
   );
 }
