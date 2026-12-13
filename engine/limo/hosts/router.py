@@ -46,6 +46,9 @@ class RoutedHost:
     def merge_request_status(self, project: HostProject, number: int) -> MrStatus:
         return self._pick(project).merge_request_status(project, number)
 
+    def retry_pipeline(self, project: HostProject, number: int) -> bool:
+        return self._pick(project).retry_pipeline(project, number)
+
     def merge_request_comments(self, project: HostProject, number: int) -> list[ReviewComment]:
         return self._pick(project).merge_request_comments(project, number)
 

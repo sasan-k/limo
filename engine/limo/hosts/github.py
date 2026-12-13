@@ -118,6 +118,18 @@ class GitHubHost(HttpHost):
             auto_merge=pull.get("auto_merge") is not None,
         )
 
+    def retry_pipeline(self, project: HostProject, number: int) -> bool:
+        repo = self._repo(project)
+        sha = str((self._request("GET", f"/repos/{repo}/pulls/{number}").get("head") or {}).get("sha") or "")
+        runs = self._request("GET", f"/repos/{repo}/actions/runs?head_sha={sha}&status=failure").get(
+            "workflow_runs"
+        )
+        for run in runs or []:
+            self._send(
+                "POST", f"/repos/{repo}/actions/runs/{run['id']}/rerun-failed-jobs", None
+            )  # 201, no body
+        return bool(runs)
+
     def _checks(self, project: HostProject, sha: str) -> tuple[CiState, tuple[str, ...]]:
         """The head commit's check runs: failed when one failed, running while one is not complete."""
         runs = self._request("GET", f"/repos/{self._repo(project)}/commits/{sha}/check-runs").get(

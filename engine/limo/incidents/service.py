@@ -290,14 +290,17 @@ class IncidentService:
         self._repo.close(row.id, "resolved", json.dumps(done))
         return name
 
-    def _record(self, project: Project, row: IncidentRow) -> None:
-        self._repo.add(project.id, row)
+    def _record(self, project: Project, row: IncidentRow) -> bool:
+        """Add the incident; False when another engine opened it first (nothing more to do for it)."""
+        if not self._repo.add(project.id, row):
+            return False
         payload: dict[str, object] = {
             "incident_id": row.id,
             "ticket": row.ticket,
             "trigger": row.trigger,
         }
         self._events.publish("incident.opened", project.id, payload)
+        return True
 
     def _follow_up(self, project: Project, states: list[TicketState], incident: IncidentRow) -> StepResult:
         self._repo.close(incident.id, "resolved", incident.action)
@@ -421,7 +424,8 @@ class IncidentService:
         attempts = self._repo.resolver_count(project.id, state.id, since)
         stuck = attempts >= _RESOLVER_LIMIT
         row = _new_row(state.id, k, trigger, "needs_human" if stuck else "open", run_id)
-        self._record(project, row)
+        if not self._record(project, row):
+            return StepResult(run=None, reason="resolving")  # another engine opened it
         if stuck:
             summary, ask = forced_escalation(workspace, state.id, trigger, state.status, attempts)
             return self._escalate(project, row, summary, ask)
@@ -447,7 +451,8 @@ class IncidentService:
         ]
         write_bundle(Path(project.workspace), ticket, k, lines)
         row = _new_row(ticket, k, "limits", "needs_human", run_id)
-        self._record(project, row)
+        if not self._record(project, row):
+            return StepResult(run=None, reason="resolving")  # another engine opened it
         ask = f"{ticket} was rejected at its attempt limit. Retry the stage with a fix, replan, or abandon?"
         return self._escalate(project, row, summary, ask)
 

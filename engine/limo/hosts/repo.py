@@ -36,6 +36,7 @@ class MrRecord:
     asked_sha: str = ""  # the MR's head commit when its reviewers were last asked
     answered: int = 0  # the newest review round whose fix-pass answers were posted on the MR
     quiet_asked: int = 0  # the round whose answers re-asked the reviewers with no new commit
+    retried_sha: str = ""  # the head whose failed pipeline was run again; 'failed:<sha>' once that failed too
 
 
 @dataclass(frozen=True)
@@ -88,7 +89,7 @@ class MergeRequestRepo:
             rows = conn.execute(
                 "SELECT id, project_id, ticket, number, url, branch, state,"
                 " last_review_id, needs_push, auto_merge_pending, ask_pending, checked_sha, ruled, seen,"
-                " approved, auto_merge, auto_merge_error, asked_sha, answered, quiet_asked"
+                " approved, auto_merge, auto_merge_error, asked_sha, answered, quiet_asked, retried_sha"
                 " FROM merge_requests"
                 " WHERE project_id = ? AND state = 'open' ORDER BY id",
                 (project_id,),
@@ -104,7 +105,7 @@ class MergeRequestRepo:
             rows = conn.execute(
                 "SELECT id, project_id, ticket, number, url, branch, state,"
                 " last_review_id, needs_push, auto_merge_pending, ask_pending, checked_sha, ruled, seen,"
-                " approved, auto_merge, auto_merge_error, asked_sha, answered, quiet_asked"
+                " approved, auto_merge, auto_merge_error, asked_sha, answered, quiet_asked, retried_sha"
                 " FROM merge_requests"
                 " WHERE project_id = ? ORDER BY id",
                 (project_id,),
@@ -120,7 +121,7 @@ class MergeRequestRepo:
             rows = conn.execute(
                 "SELECT id, project_id, ticket, number, url, branch, state,"
                 " last_review_id, needs_push, auto_merge_pending, ask_pending, checked_sha, ruled, seen,"
-                " approved, auto_merge, auto_merge_error, asked_sha, answered, quiet_asked"
+                " approved, auto_merge, auto_merge_error, asked_sha, answered, quiet_asked, retried_sha"
                 " FROM merge_requests"
                 " WHERE project_id = ? AND ticket = ? ORDER BY id",
                 (project_id, ticket),
@@ -217,6 +218,14 @@ class MergeRequestRepo:
         conn = connect(self._db_path)
         try:
             conn.execute("UPDATE merge_requests SET quiet_asked = ? WHERE id = ?", (k, mr_id))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def set_retried(self, mr_id: int, value: str) -> None:
+        conn = connect(self._db_path)
+        try:
+            conn.execute("UPDATE merge_requests SET retried_sha = ? WHERE id = ?", (value, mr_id))
             conn.commit()
         finally:
             conn.close()

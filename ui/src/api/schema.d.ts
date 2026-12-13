@@ -2431,6 +2431,16 @@ export interface components {
              * @default []
              */
             capped: string[];
+            /**
+             * Unparked
+             * @default []
+             */
+            unparked: string[];
+            /**
+             * Retried
+             * @default []
+             */
+            retried: string[];
         };
         /** Price */
         Price: {

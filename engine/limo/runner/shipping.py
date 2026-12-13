@@ -652,12 +652,25 @@ class ShippingService:
                     self._mrs.log(mr.id, OFF)
                 self._mrs.set_auto_merge_pending(mr.id, False)
 
-    def poll(self, project: Project, busy: frozenset[str] = frozenset()) -> PollResult:
+    def retrying(self, project_id: str) -> frozenset[str]:
+        """Tickets whose failed pipeline runs again after a fix pass found nothing to change: not stuck
+        while that retry runs (a green one sends the ticket back to review)."""
+        return frozenset(
+            m.ticket
+            for m in self._mrs.open_for(project_id)
+            if m.needs_push and m.retried_sha and m.retried_sha == m.checked_sha
+        )
+
+    def poll(
+        self, project: Project, busy: frozenset[str] = frozenset(), tried: frozenset[str] = frozenset()
+    ) -> PollResult:
         """Merged MRs → done; new review comments, a conflict with the default branch or a failed pipeline →
         a Build fix pass (status planned) with them; else reviewers still due are asked.
         Comments are read in any status but while a run of the ticket is under way (`busy`): one left in
         Build or Verify by a stopped run or an escalation still gets them, merged with the fix still due.
-        Conflicts and CI are checked only in review. An archived requirement's MRs are left alone."""
+        Conflicts and CI are checked only in review, but for a ticket a red pipeline sent to Build whose
+        MR is green again (back to review) or whose fix pass (`tried`) found nothing to change (the failed
+        jobs run again, once per head). An archived requirement's MRs are left alone."""
         states, _ = self._board.read(Path(project.workspace), project.name)
         statuses = {s.id: s.status for s in states}
         archived = self._board.archived(Path(project.workspace), project.name)
@@ -677,6 +690,13 @@ class ShippingService:
             if status.state == "open":
                 self._note_open(project, host_project, mr, status)
                 self._push_stranded(project, mr, statuses.get(mr.ticket))
+                moved = self._unpark(project, mr, status, statuses.get(mr.ticket), mr.ticket in tried)
+                if moved == "retried":
+                    result.retried.append(mr.ticket)
+                elif moved == "unparked":
+                    result.unparked.append(mr.ticket)
+                    statuses[mr.ticket] = "review"
+                    mr = self._mrs.open_for_ticket(project.id, mr.ticket) or mr
             _record(result, mr.ticket, self._check(project, mr, status, statuses.get(mr.ticket)))
         if failed:
             raise PollFailed(result) from failed[0]
@@ -697,6 +717,73 @@ class ShippingService:
             self._mrs.log(mr.id, f"Commits a fix pass left unpushed were not pushed: {str(e)[:300]}")
             return
         self._mrs.log(mr.id, "Pushed the commits a fix pass left unpushed, so the pipeline runs on them")
+
+    def _unpark(
+        self,
+        project: Project,
+        mr: MrRecord,
+        status: MrStatus,
+        ticket_status: str | None,
+        tried: bool,
+    ) -> str:
+        """A ticket a red pipeline (or a conflict) sent to Build, with no reviewer comment waiting and
+        nothing left unpushed: when its MR is green and mergeable now (the pipeline passed on a retry, or
+        the fix pass found nothing to change), the fix is not needed: back to review ('unparked'), where the
+        reviewers are asked and auto-merge goes on. When the fix pass ran (`tried`) and left the same red
+        head, the failed jobs run again once ('retried': a job that timed out or flaked); if they fail
+        again the incident and resolver take it from there."""
+        if ticket_status != "planned" or not mr.needs_push or not self._engine_findings_only(project, mr):
+            return ""
+        workspace = self._worktrees.path(project, mr.ticket)
+        try:
+            if workspace.is_dir() and self._git.ahead(workspace, mr.branch) > 0:
+                return ""  # a fix waits to be pushed: its own pipeline decides
+        except GitError:
+            return ""
+        if self._conflict_note(project, mr.ticket):
+            return ""
+        if status.ci == "success":
+            ref = TicketRef(Path(project.workspace), project.name, mr.ticket)
+            why = f"MR !{mr.number}: the pipeline passed on {status.head_sha[:8]}, nothing left to fix"
+            self._board.set_status(ref, "review", f"{why}: back to review")
+            self._mrs.set_needs_push(mr.id, False)
+            self._mrs.log(
+                mr.id,
+                f"The pipeline passed on {status.head_sha[:8]} with nothing left to fix: back to review",
+            )
+            return "unparked"
+        if status.ci == "failed" and status.head_sha == mr.checked_sha:
+            return "retried" if self._retry_failed(project, mr, status, tried) else ""
+        return ""
+
+    def _retry_failed(self, project: Project, mr: MrRecord, status: MrStatus, tried: bool) -> bool:
+        """The pipeline is red on the head the fix pass left as it was: run its failed jobs again, once."""
+        head = status.head_sha
+        if mr.retried_sha == head:  # the retry failed too
+            self._mrs.set_retried(mr.id, f"failed:{head}")
+            self._mrs.log(
+                mr.id, f"The pipeline failed again on {head[:8]} after the retry: the resolver decides"
+            )
+            return False
+        if not tried or mr.retried_sha == f"failed:{head}":
+            return False
+        host_project, _ = self._host_project(project, mr.ticket)
+        try:
+            retried = self._host.retry_pipeline(host_project, mr.number)
+        except HostError as e:
+            self._mrs.log(mr.id, f"The failed pipeline was not run again: {str(e)[:300]}")
+            return False
+        if not retried:
+            return False
+        self._mrs.set_retried(mr.id, head)
+        self._mrs.log(mr.id, f"The fix pass found nothing to change on {head[:8]}: ran the failed jobs again")
+        return True
+
+    def _engine_findings_only(self, project: Project, mr: MrRecord) -> bool:
+        """The fix due answers only what the engine found (a red pipeline, a conflict), no reviewer's
+        comment: '- @author: …' lines are a person's."""
+        review = latest_review(Path(project.workspace), mr.ticket)
+        return review is not None and not any(line.startswith("- @") for line in review[1].splitlines())
 
     def _note_open(self, project: Project, host_project: HostProject, mr: MrRecord, status: MrStatus) -> None:
         """An open MR: the repo's rules once, then what the host says (approved, auto-merge)."""
@@ -731,9 +818,9 @@ class ShippingService:
         elif not self._auto_merge_on(project, mr.ticket):
             state = ("off", "")
             self._mrs.log(mr.id, OFF)
-        elif mr.auto_merge == "refused" and status.ci == "failed":
+        elif mr.auto_merge == "refused" and status.ci in ("failed", "running"):
             self._mrs.log(mr.id, "Auto-merge is asked for again once the pipeline is green")
-            return  # the host refuses it on a red pipeline: asking each check only fills the log
+            return  # the host refuses it on a red or unfinished pipeline: asking each check fills the log
         else:
             self._auto_merge(host_project, mr)
             return

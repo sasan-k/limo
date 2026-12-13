@@ -6,6 +6,7 @@ Limo's own source, and writes the cause and the fix (in the project or in Limo) 
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Final
 
 from pydantic import BaseModel
 
@@ -26,7 +27,7 @@ from limo.projects.repo import ProjectRepo
 from limo.summary.troubleshoot import TroubleshootReport
 from limo.vcs.worktrees import ticket_workspace
 
-AGENT = "troubleshooter"
+AGENT: Final = "troubleshooter"
 ACTIVE = ("queued", "running")
 
 

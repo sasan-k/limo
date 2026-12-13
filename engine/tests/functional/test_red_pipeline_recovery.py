@@ -1,0 +1,139 @@
+"""A red pipeline that is not the change's fault (a job that timed out or flaked) must not keep a ticket in
+Build: a fix pass that finds nothing to change gets the failed jobs run once more, and a green MR whose
+ticket waits in Build for a fix goes back to review (reviewers asked, auto-merge on) without a person."""
+
+import uuid
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from limo.config import Settings
+from limo.hosts.ports import ReviewComment
+from limo.hosts.repo import MergeRequestRepo
+from limo.incidents.audit import describe
+from limo.incidents.models import IncidentRow
+from limo.incidents.repo import IncidentRepo
+from limo.projects.repo import ProjectRepo
+from tests.builders import add_cart_project, get_status, set_status, wait_run
+from tests.fakes.host import FakeHost
+from tests.fakes.llm import FakeLlm, final, tool_use
+
+STEP = "/api/projects/shop/step"
+POLL = "/api/projects/shop/poll"
+NO_VERIFY = pytest.mark.parametrize("settings", [{"verify_stage": False}], indirect=True)
+
+
+def _red(client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path) -> None:
+    """TKT-1's MR is open and its pipeline failed: the ticket is back in Build for a fix pass."""
+    add_cart_project(client, tmp_path)
+    set_status(settings, "shop", "TKT-1", "planned")
+    llm.script = [
+        tool_use("write_file", {"path": "src/cart.py", "content": "def total() -> int:\n    return 1\n"}),
+        tool_use("run_command", {"argv": ["fx", "set", "work", "TKT-1", "status=built"]}),
+        final(),
+    ]
+    wait_run(client, client.post(STEP).json()["run"]["id"])
+    assert client.post(STEP).json()["reason"] == "shipped"
+    host.mrs[1].ci, host.mrs[1].ci_failed = "failed", ("acceptance — test timed out after 20m0s",)
+    assert client.post(POLL).json()["changes_requested"] == ["TKT-1"]
+    assert get_status(settings, "shop", "TKT-1") == "planned"
+
+
+def _noop_fix_pass(client: TestClient, llm: FakeLlm) -> None:
+    """The fix pass finds nothing to change and ends without moving the ticket."""
+    llm.script = [final("Nothing to fix: the job timed out.")]
+    run = client.post(STEP).json()["run"]
+    assert (run["agent"], run["args"]) == ("build", "review=1")
+    wait_run(client, run["id"])
+
+
+def _no_run_of_tkt1(client: TestClient) -> bool:
+    """A step starts nothing for TKT-1 (the other tickets of the project may plan)."""
+    run = client.post(STEP).json()["run"]
+    return run is None or run["ticket"] != "TKT-1"
+
+
+def _incidents(client: TestClient) -> list[dict[str, object]]:
+    return client.get("/api/projects/shop/incidents").json()
+
+
+@NO_VERIFY
+def test_a_fix_pass_with_nothing_to_change_runs_the_failed_jobs_again_and_a_green_retry_goes_to_review(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    _red(client, llm, settings, host, tmp_path)
+    _noop_fix_pass(client, llm)
+    assert client.post(POLL).json()["retried"] == ["TKT-1"]
+    assert [c for c in host.calls if c[0] == "retry_pipeline"] == [("retry_pipeline", 1)]
+    assert _no_run_of_tkt1(client)  # no incident, no other build while the jobs run again
+    assert _incidents(client) == []
+    host.mrs[1].ci = "success"
+    assert client.post(POLL).json()["unparked"] == ["TKT-1"]
+    assert get_status(settings, "shop", "TKT-1") == "review"
+    assert _no_run_of_tkt1(client)  # nothing to build or ship: it waits on its reviewers
+    project = ProjectRepo(settings.db_path).get_by_name("shop")
+    assert project is not None
+    log = [line.text for line in MergeRequestRepo(settings.db_path).log_for_ticket(project.id, "TKT-1")]
+    assert any("ran the failed jobs again" in t for t in log)
+    assert any("nothing left to fix: back to review" in t for t in log)
+
+
+@NO_VERIFY
+def test_a_retry_that_fails_again_goes_to_the_resolver_and_is_not_retried_twice(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    _red(client, llm, settings, host, tmp_path)
+    _noop_fix_pass(client, llm)
+    client.post(POLL)
+    host.mrs[1].ci = "failed"
+    assert client.post(POLL).json()["retried"] == []
+    assert client.post(POLL).json()["retried"] == []
+    assert len([c for c in host.calls if c[0] == "retry_pipeline"]) == 1
+    llm.script = [final()]
+    run = client.post(STEP).json()["run"]
+    assert run["agent"] == "resolver"  # the incident for the fix pass that left it in Build
+
+
+@NO_VERIFY
+def test_a_green_mr_whose_ticket_waits_for_a_fix_goes_back_to_review_without_a_fix_pass(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    """Someone ran the pipeline again and it passed: the fix pass is not needed."""
+    _red(client, llm, settings, host, tmp_path)
+    host.mrs[1].ci = "success"
+    assert client.post(POLL).json()["unparked"] == ["TKT-1"]
+    assert get_status(settings, "shop", "TKT-1") == "review"
+    assert _no_run_of_tkt1(client)
+
+
+@NO_VERIFY
+def test_a_reviewer_comment_waiting_for_its_fix_keeps_the_ticket_in_build_however_green(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    _red(client, llm, settings, host, tmp_path)
+    host.mrs[1].comments.append(ReviewComment("c1", "Rename total to grand_total", "proxima"))
+    assert client.post(POLL).json()["commented"] == ["TKT-1"]
+    host.mrs[1].ci = "success"
+    assert client.post(POLL).json()["unparked"] == []
+    assert get_status(settings, "shop", "TKT-1") == "planned"
+
+
+def test_an_incident_two_engines_open_at_once_is_added_once(
+    client: TestClient, settings: Settings, tmp_path: Path
+) -> None:
+    add_cart_project(client, tmp_path)
+    project = ProjectRepo(settings.db_path).get_by_name("shop")
+    assert project is not None
+    repo = IncidentRepo(settings.db_path)
+
+    def row() -> IncidentRow:
+        return IncidentRow(uuid.uuid4().hex, "TKT-1", 1, "no-transition", "open", "run-1", None, None)
+
+    assert repo.add(project.id, row()) is True
+    assert repo.add(project.id, row()) is False
+    assert len([r for r in repo.list(project.id) if r.ticket == "TKT-1"]) == 1
+
+
+def test_the_resolver_audit_names_a_fix_pass() -> None:
+    assert describe({"type": "fix", "note": "Raise the timeout"}) == "fix pass on the MR: Raise the timeout"

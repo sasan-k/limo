@@ -114,6 +114,15 @@ class FakeHost:
             auto_merge=mr.auto_merge,
         )
 
+    def retry_pipeline(self, project: HostProject, number: int) -> bool:
+        self._check("retry_pipeline")
+        self.calls.append(("retry_pipeline", number))
+        mr = self.mrs[number]
+        if mr.ci != "failed":
+            return False
+        mr.ci = "running"
+        return True
+
     def merge_request_comments(self, project: HostProject, number: int) -> list[ReviewComment]:
         self._check("merge_request_comments")
         self.calls.append(("merge_request_comments", number))

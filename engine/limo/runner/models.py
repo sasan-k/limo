@@ -34,6 +34,8 @@ class PollResult(BaseModel):
     commented: list[str] = []  # of those, the ones with new MR comments (a human spoke: escalations close)
     waiting: list[str] = []  # not read now: a run of the ticket is under way
     capped: list[str] = []  # new comments after as many review rounds as allowed: a person decides
+    unparked: list[str] = []  # back in review: its MR went green with nothing left for the fix pass
+    retried: list[str] = []  # the fix pass found nothing to change: the failed pipeline runs again
 
 
 class RunnerSwitch(BaseModel):

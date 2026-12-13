@@ -70,6 +70,9 @@ Always filter by project and ticket; join `runs` and `ticket_moves` by time to r
   `poll` → `_check` per open MR: merged → done; new comments (`_take_comments`) → review report in
   `work/reports/TKT-n-review-<k>.md` and back to `planned` for a Build **fix pass** (`args=review=N`); conflicts or a red pipeline
   on a head not yet acted on (`checked_sha`) → `planned` + fix pass; reviewers asked once the pipeline passes.
+  `_unpark`: a `planned` ticket whose fix due is only the engine's findings (no `- @author` line), with nothing
+  unpushed or conflicting, goes back to `review` once its MR is green; after a fix pass that left the same red
+  head, the failed jobs run again once (`retried_sha`; `failed:<sha>` when that failed too → resolver).
   Past the review round limit a person decides in the Inbox.
 - **Verify** (`skills/verify/SKILL.md`) runs tests and gates and routes: pass → verified; build error →
   planned (build_tries+1); plan error → todo (re-plan); limits / spec issue → blocked.

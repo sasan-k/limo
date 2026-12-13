@@ -877,3 +877,30 @@ def test_gitlab_diff_notes_say_which_file_and_line_they_point_at(respx_mock):
     )
     comments = make_host("gitlab").merge_request_comments(project_for("gitlab"), 7)
     assert [c.body for c in comments] == ["`app/cart.py:12` Validate the quantity", "Looks fine otherwise"]
+
+
+def test_gitlab_retries_the_failed_head_pipeline_only(respx_mock):
+    host, project = make_host("gitlab"), project_for("gitlab")
+    mr = respx_mock.get(f"{GL_PROJECT}/merge_requests/7")
+    retry = respx_mock.post(f"{GL_PROJECT}/pipelines/55/retry").mock(
+        return_value=httpx.Response(201, json={"id": 55})
+    )
+    mr.mock(return_value=httpx.Response(200, json={"head_pipeline": {"id": 55, "status": "failed"}}))
+    assert host.retry_pipeline(project, 7) is True
+    assert retry.call_count == 1
+    mr.mock(return_value=httpx.Response(200, json={"head_pipeline": {"id": 55, "status": "success"}}))
+    assert host.retry_pipeline(project, 7) is False
+    assert retry.call_count == 1
+
+
+def test_github_reruns_the_failed_jobs_of_the_head_commit(respx_mock):
+    host, project = make_host("github"), project_for("github")
+    respx_mock.get(f"{GH_REPO}/pulls/7").mock(return_value=httpx.Response(200, json={"head": {"sha": "abc"}}))
+    respx_mock.get(f"{GH_REPO}/actions/runs?head_sha=abc&status=failure").mock(
+        return_value=httpx.Response(200, json={"workflow_runs": [{"id": 9}]})
+    )
+    rerun = respx_mock.post(f"{GH_REPO}/actions/runs/9/rerun-failed-jobs").mock(
+        return_value=httpx.Response(201)
+    )
+    assert host.retry_pipeline(project, 7) is True
+    assert rerun.call_count == 1

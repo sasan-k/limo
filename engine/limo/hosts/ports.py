@@ -113,6 +113,11 @@ class RepoHost(Protocol):
 
     def merge_request_status(self, project: HostProject, number: int) -> MrStatus: ...
 
+    def retry_pipeline(self, project: HostProject, number: int) -> bool:
+        """Run the failed jobs of the MR/PR's head pipeline again (a job that timed out or flaked); False
+        when there is no failed pipeline to retry."""
+        ...
+
     def merge_request_comments(self, project: HostProject, number: int) -> list[ReviewComment]:
         """Every human comment on the MR/PR, oldest first: its discussion and review bodies, by anyone
         (the user included), but none Limo wrote (`LIMO_MARK`)."""

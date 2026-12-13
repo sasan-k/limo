@@ -138,6 +138,14 @@ class GitLabHost(HttpHost):
             auto_merge=bool(mr.get("merge_when_pipeline_succeeds") or mr.get("auto_merge_enabled")),
         )
 
+    def retry_pipeline(self, project: HostProject, number: int) -> bool:
+        mr = self._request("GET", f"{self._project(project)}/merge_requests/{number}")
+        pipeline = mr.get("head_pipeline") or {}
+        if pipeline.get("status") != "failed":
+            return False
+        self._request("POST", f"{self._project(project)}/pipelines/{pipeline['id']}/retry")
+        return True
+
     def _failed_job(self, project: HostProject, job: dict[str, Any]) -> str:
         """A failed job as "name — url", then the tail of its log: what a fix pass needs and cannot fetch
         itself (the agent has no GitLab login). The log is left out if GitLab will not give it."""

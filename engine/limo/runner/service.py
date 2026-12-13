@@ -135,7 +135,8 @@ class RunnerService:
             return StepResult(run=None, reason="run_active")
         states, ready = self._board.read(Path(project.workspace), project.name)
         self._issues.sync(project, states, self._planning(project))
-        outcome = self._incidents.handle(project, states, self._fix_not_tried(project))
+        exempt = self._fix_not_tried(project) | self._shipping.retrying(project.id)
+        outcome = self._incidents.handle(project, states, exempt)
         if outcome is not None:
             return outcome
         queued = self._current_queue(project, states)
@@ -143,6 +144,7 @@ class RunnerService:
         active = {s.group for s in states if _active(s) or s.id in busy}
         held = set(self._inbox.held_tickets(project.id))
         held |= self._incidents.open_tickets(project.id)
+        held |= self._shipping.retrying(project.id)  # its failed jobs run again: no other build meanwhile
         states = [s for s in states if s.id not in held and s.id not in busy]
         ready = [t for t in ready if t not in held and t not in busy and t in queued]
         waiting = self._waiting_on_review(project)
@@ -410,11 +412,17 @@ class RunnerService:
             raise NotFound("project_not_found", f"project {project_name} not found")
         failed: PollFailed | None = None
         try:
-            result = self._shipping.poll(project, frozenset(self._runs.active_tickets(project.id)))
+            tried = self._shipping.fix_due(project.id) - self._fix_not_tried(project)
+            busy = frozenset(self._runs.active_tickets(project.id))
+            result = self._shipping.poll(project, busy, tried)
         except PollFailed as e:  # the rest still runs: one MR's host error must not hold the others
             failed, result = e, e.result
         for ticket in result.commented:  # a reviewer spoke: the fix pass runs instead of the escalation
             self._incidents.close_for_ticket(project.id, ticket, "new MR comments sent to Build")
+        for ticket in result.unparked:  # green with nothing to fix: back in review, nothing is stuck
+            self._incidents.close_for_ticket(project.id, ticket, "its MR's pipeline passed: back to review")
+        for ticket in result.retried:  # the failed jobs run again: no resolver while they do
+            self._incidents.close_for_ticket(project.id, ticket, "the failed pipeline runs again")
         for ticket in result.capped:  # too many review rounds: a person decides
             review = latest_review(Path(project.workspace), ticket)
             self._incidents.escalate_reviews(project, ticket, review[0] - 1 if review else 0)

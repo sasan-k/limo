@@ -31,11 +31,13 @@ class IncidentRepo:
     def __init__(self, db_path: Path) -> None:
         self._db_path = db_path
 
-    def add(self, project_id: str, row: IncidentRow) -> None:
+    def add(self, project_id: str, row: IncidentRow) -> bool:
+        """False when the ticket has an incident with that number already (another engine opened it at
+        the same moment, around a restart): nothing is added."""
         conn = connect(self._db_path)
         try:
-            conn.execute(
-                "INSERT INTO incidents"
+            cursor = conn.execute(
+                "INSERT OR IGNORE INTO incidents"
                 " (id, project_id, ticket, k, trigger, status, run_id, resolver_run_id, action,"
                 " human_input, created_at)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -56,6 +58,7 @@ class IncidentRepo:
             conn.commit()
         finally:
             conn.close()
+        return cursor.rowcount == 1
 
     def list(self, project_id: str) -> list[IncidentRow]:
         conn = connect(self._db_path)

@@ -74,6 +74,8 @@ def describe(action: dict[str, Any]) -> str:
         return f"re-plan: {str(action.get('fix', '')).strip()}"
     if kind == "escalate":
         return f"escalate: {action.get('ask', '')}"
+    if kind == "fix":
+        return f"fix pass on the MR: {str(action.get('note', '')).strip()}"
     return f"unknown action {kind!r}"
 
 

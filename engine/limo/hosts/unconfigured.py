@@ -26,6 +26,9 @@ class UnconfiguredHost:
     def merge_request_status(self, project: HostProject, number: int) -> MrStatus:
         raise HostError("repo host adapter not configured")
 
+    def retry_pipeline(self, project: HostProject, number: int) -> bool:
+        raise HostError("repo host adapter not configured")
+
     def merge_request_comments(self, project: HostProject, number: int) -> list[ReviewComment]:
         raise HostError("repo host adapter not configured")
 
