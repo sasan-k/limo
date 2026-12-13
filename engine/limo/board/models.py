@@ -28,6 +28,7 @@ class MrLogEntry(BaseModel):
     last_at: str
     tries: int
     text: str
+    kind: Literal["event", "check"] = "event"  # check: what one MR check decided (one per check, folded)
 
 
 class TicketIssue(BaseModel):

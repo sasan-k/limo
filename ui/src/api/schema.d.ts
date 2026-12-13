@@ -2396,6 +2396,12 @@ export interface components {
             tries: number;
             /** Text */
             text: string;
+            /**
+             * Kind
+             * @default event
+             * @enum {string}
+             */
+            kind: "event" | "check";
         };
         /**
          * PlanStep

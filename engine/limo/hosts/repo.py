@@ -48,6 +48,7 @@ class MrLogLine:
     last_at: str
     tries: int
     text: str
+    kind: str = "event"
 
 
 def _record(row: sqlite3.Row) -> MrRecord:
@@ -254,22 +255,31 @@ class MergeRequestRepo:
         finally:
             conn.close()
 
-    def log(self, mr_id: int, text: str) -> None:
-        """Add a merge-log line; the same line as the MR's latest only bumps its last_at and tries."""
+    def log(self, mr_id: int, text: str, kind: str = "event") -> None:
+        """Add a merge-log line; the same line as the MR's latest of its kind only bumps its last_at and
+        tries. A repeated check decision moves to the top (newest first): it never hides behind an event."""
         now = datetime.now(UTC).isoformat()
         conn = connect(self._db_path)
         try:
             row = conn.execute(
-                "SELECT id, text FROM mr_log WHERE mr_id = ? ORDER BY id DESC LIMIT 1", (mr_id,)
+                "SELECT id, at, tries, text FROM mr_log WHERE mr_id = ? AND kind = ?"
+                " ORDER BY id DESC LIMIT 1",
+                (mr_id, kind),
             ).fetchone()
-            if row is not None and row["text"] == text:
+            if row is not None and row["text"] == text and kind == "event":
                 conn.execute(
                     "UPDATE mr_log SET last_at = ?, tries = tries + 1 WHERE id = ?", (now, row["id"])
                 )
+            elif row is not None and row["text"] == text:
+                conn.execute("DELETE FROM mr_log WHERE id = ?", (row["id"],))
+                conn.execute(
+                    "INSERT INTO mr_log (mr_id, at, last_at, tries, text, kind) VALUES (?, ?, ?, ?, ?, ?)",
+                    (mr_id, row["at"], now, row["tries"] + 1, text, kind),
+                )
             else:
                 conn.execute(
-                    "INSERT INTO mr_log (mr_id, at, last_at, text) VALUES (?, ?, ?, ?)",
-                    (mr_id, now, now, text),
+                    "INSERT INTO mr_log (mr_id, at, last_at, text, kind) VALUES (?, ?, ?, ?, ?)",
+                    (mr_id, now, now, text, kind),
                 )
             conn.commit()
         finally:
@@ -280,7 +290,7 @@ class MergeRequestRepo:
         conn = connect(self._db_path)
         try:
             rows = conn.execute(
-                "SELECT m.number, l.at, l.last_at, l.tries, l.text FROM mr_log l"
+                "SELECT m.number, l.at, l.last_at, l.tries, l.text, l.kind FROM mr_log l"
                 " JOIN merge_requests m ON m.id = l.mr_id"
                 " WHERE m.project_id = ? AND m.ticket = ? ORDER BY l.id DESC LIMIT ?",
                 (project_id, ticket, limit),

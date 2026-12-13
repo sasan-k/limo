@@ -88,7 +88,8 @@ function attachLog(list: Step[], log: MrLogEntry[], mr: Mr): Step[] {
     Extract<Step, { kind: "mr" }> | undefined;
   for (const e of log) {
     if (e.text === "Approved" || e.text === "Approval withdrawn" || e.text === "Merged") continue;
-    const owner = [...holders].reverse().find((s) => s.at! <= e.at) ?? loose ?? holders[0];
+    const at = e.kind === "check" ? e.last_at : e.at; // a folded check belongs with its latest check
+    const owner = [...holders].reverse().find((s) => s.at! <= at) ?? loose ?? holders[0];
     owner?.log.push(e);
   }
   return list.map((s) => {

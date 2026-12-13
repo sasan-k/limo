@@ -375,12 +375,14 @@ def test_the_ticket_logs_each_auto_merge_attempt(client, llm, settings, host, tm
     client.post(P)
     host.fail_next.add("enable_auto_merge")
     client.post(P)
-    refused = _merge_log(client)[0]
+    check, refused = _merge_log(client)[:2]
     assert refused["text"].startswith("The host refused auto-merge") and "fake failure" in refused["text"]
     assert (refused["tries"], refused["number"]) == (2, 1)
+    # each check also says what it decided: one line, folded, always on top
+    assert (check["kind"], check["tries"]) == ("check", 2) and check["text"].startswith("Nothing to do: ")
     client.post(P)
     client.post(P)
-    texts = [e["text"] for e in _merge_log(client)]
+    texts = [e["text"] for e in _merge_log(client) if e["kind"] == "event"]
     assert texts[1] == "Auto-merge turned on"
     assert texts[0].startswith("Auto-merge is on; the host merges once its rules pass (")
     host.merge(1)
@@ -395,3 +397,19 @@ def test_one_mrs_failed_check_is_logged_and_the_rest_still_run(client, llm, sett
     host.fail_next.add("merge_request_status")
     assert client.post(P).status_code == 502
     assert _merge_log(client)[0]["text"] == "Check failed, tried again on the next one: fake failure"
+
+
+def test_each_check_says_what_it_decided_and_what_the_mr_waits_for(client, llm, settings, host, tmp_path):
+    """An MR check that changes nothing still leaves one line on the ticket: what the MR waits for. The same
+    decision on later checks folds into that line (with its count), kept on top of the log."""
+    add_cart_project(client, tmp_path)
+    _ship(client, llm, settings)
+    for _ in range(3):
+        client.post(P)
+    top = _merge_log(client)[0]
+    assert top["kind"] == "check" and top["tries"] == 3
+    assert top["text"].startswith("Nothing to do: ") and "waiting for approval" in top["text"]
+    host.approve(1)
+    client.post(P)
+    top = _merge_log(client)
+    assert [e["kind"] for e in top[:2]] == ["check", "event"] and "a person merges it" in top[0]["text"]

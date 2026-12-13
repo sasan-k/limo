@@ -765,7 +765,7 @@ class ShippingService:
             if status is None:
                 continue
             if status.state != "merged" and mr.ticket in busy:
-                self._mrs.log(mr.id, "Not checked: a run of this ticket is under way")
+                self._mrs.log(mr.id, "Not checked: a run of this ticket is under way", "check")
                 result.waiting.append(mr.ticket)  # its comments wait for the next check
                 continue
             if status.state != "merged" and statuses.get(mr.ticket) in FINISHED:
@@ -780,10 +780,40 @@ class ShippingService:
                     result.unparked.append(mr.ticket)
                     statuses[mr.ticket] = "review"
                     mr = self._mrs.open_for_ticket(project.id, mr.ticket) or mr
-            _record(result, mr.ticket, self._check(project, mr, status, statuses.get(mr.ticket)))
+            outcome = self._check(project, mr, status, statuses.get(mr.ticket))
+            _record(result, mr.ticket, outcome)
+            self._log_decision(project, mr, status, statuses.get(mr.ticket), outcome)
         if failed:
             raise PollFailed(result) from failed[0]
         return result
+
+    def _log_decision(
+        self, project: Project, mr: MrRecord, status: MrStatus, ticket_status: str | None, outcome: str
+    ) -> None:
+        """One line per check on the ticket: what it decided, and when nothing, what the MR waits for."""
+        if outcome == "merged":
+            return
+        said = _DECIDED.get(outcome)
+        if said is None:
+            said = self._waiting_for(project, mr, status, ticket_status)
+        self._mrs.log(mr.id, said, "check")
+
+    def _waiting_for(
+        self, project: Project, mr: MrRecord, status: MrStatus, ticket_status: str | None
+    ) -> str:
+        """A check that changed nothing: why, in the words of what the MR waits for."""
+        if ticket_status != "review":
+            return f"Nothing to do: the ticket is in {ticket_status or 'no status'} (its fix is pushed first)"
+        waits = [_CI_WAIT.get(status.ci, f"pipeline {status.ci}")]
+        if not status.approved:
+            waits.append(
+                "waiting for approval" + (" (reviewers asked once it passes)" if mr.ask_pending else "")
+            )
+        elif status.ci in ("success", "none"):
+            waits.append("approved: " + ("the host merges it" if status.auto_merge else "a person merges it"))
+        if self._rounds is not None and self._rounds.review_rounds(project.id, mr.ticket)[1]:
+            waits.append("the review-round escalation in the Inbox is open: you decide")
+        return "Nothing to do: " + "; ".join(waits)
 
     def _push_stranded(self, project: Project, mr: MrRecord, ticket_status: str | None) -> None:
         """Commits a fix pass left on the branch without getting the ticket back to review (it stopped, or
@@ -1068,6 +1098,22 @@ class ShippingService:
 
 WAITING = "Auto-merge waits until the tickets this one depends on are done"
 OFF = "Auto-merge is off for this repo (Settings › repo › Auto-merge): a person merges it"
+
+
+# What a check decided, by its outcome ('' and 'merged' are said elsewhere).
+_DECIDED = {
+    "commented": "New review comments: sent on (triage, then a fix pass)",
+    "pipeline": "The pipeline failed: sent on (triage, then a fix pass)",
+    "problems": "Conflicts with the default branch: Build fixes them",
+    "capped": "New review comments past the round limit: a person decides in the Inbox",
+    "held": "New review comments wait: the review-round escalation in the Inbox is open, you decide",
+}
+_CI_WAIT = {
+    "success": "pipeline passed",
+    "running": "pipeline running",
+    "none": "no pipeline",
+    "failed": "pipeline failed (already sent to a fix pass on this commit)",
+}
 
 
 def _merge_wait(status: MrStatus) -> str:
