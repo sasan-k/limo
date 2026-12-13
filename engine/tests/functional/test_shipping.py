@@ -104,6 +104,7 @@ def test_ft_7_4_unapproved_mr_changes_nothing(client, llm, settings, host, tmp_p
         "capped": [],
         "unparked": [],
         "retried": [],
+        "triage": [],
     }
     assert get_status(settings, "shop", "TKT-1") == "review"
 
@@ -224,6 +225,7 @@ def test_ft_7_13_poll_with_nothing_shipped(client, llm, settings, host, tmp_path
         "capped": [],
         "unparked": [],
         "retried": [],
+        "triage": [],
     }
 
 

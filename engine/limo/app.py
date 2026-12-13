@@ -296,7 +296,14 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
         host,
         IssueRepo(settings.db_path),
         incident_repo,
-        TicketHands(shipping.add_review, worktrees.reset),
+        TicketHands(
+            shipping.add_review,
+            worktrees.reset,
+            reply=shipping.reply,
+            rerun_ci=shipping.rerun_ci,
+            set_model=lambda p, t, m, why: build_models.set(p, t, m, "resolver", why),
+            model_ids=lambda: [m.id for m in catalog.get().models] + list(settings.build_models.values()),
+        ),
     )
     approvals = ApprovalService(
         approval_repo, ProjectRepo(settings.db_path), board, settings.approval_attempt_limit
@@ -320,6 +327,8 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
                     ProjectRepo(settings.db_path),
                     events=events,
                     worktrees=worktrees,
+                    build_models=build_models,
+                    triage=settings.triage_feedback,
                 ),
                 settings.run_timeout_s,
             ),

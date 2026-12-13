@@ -130,12 +130,14 @@ class IncidentRepo:
 
     def resolver_count(self, project_id: str, ticket: str, since: str | None) -> int:
         """Resolver attempts on the ticket's own incidents since it last made progress: after `since`
-        (its latest plan revision) and after the latest human reply. Earlier attempts do not count."""
+        (its latest plan revision) and after the latest human reply. Earlier attempts do not count, nor
+        triages of new MR feedback (nothing was stuck)."""
         conn = connect(self._db_path)
         try:
             row = conn.execute(
                 "SELECT COUNT(*) FROM incidents WHERE project_id = ? AND ticket = ?"
-                " AND resolver_run_id IS NOT NULL AND human_input = 0 AND created_at > ?"
+                " AND resolver_run_id IS NOT NULL AND human_input = 0 AND trigger != 'feedback'"
+                " AND created_at > ?"
                 " AND rowid > COALESCE((SELECT MAX(rowid) FROM incidents WHERE project_id = ?"
                 " AND ticket = ? AND human_input = 1), 0)",
                 (project_id, ticket, since or "", project_id, ticket),

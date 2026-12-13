@@ -71,3 +71,18 @@ test("a human's pick says so and can go back to the plan's pick", async () => {
   fireEvent.click(view.getByRole("button", { name: "Use plan's pick" }));
   await waitFor(() => expect(calls.some((c) => c.method === "DELETE" && c.path === URL)).toBe(true));
 });
+
+test("the resolver's pick says so with its reason and can go back to the plan's pick", async () => {
+  serve({
+    model: "claude-opus-4-8",
+    source: "resolver",
+    reason: "Haiku stopped twice on the auth middleware: Opus",
+    complexity: "low",
+    plan_model: "claude-haiku-5-5",
+  });
+  const view = await panel();
+  expect(
+    await view.findByText("picked by resolver: Haiku stopped twice on the auth middleware: Opus"),
+  ).toBeInTheDocument();
+  expect(view.getByRole("button", { name: "Use plan's pick" })).toBeInTheDocument();
+});

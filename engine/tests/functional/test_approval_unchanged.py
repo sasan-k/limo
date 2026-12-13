@@ -146,6 +146,7 @@ def test_ft_203_4_manual_review_ticket_ships_then_poll_merges(
         "capped": [],
         "unparked": [],
         "retried": [],
+        "triage": [],
     }
     assert get_status(settings, "shop", "TKT-1") == "review"
     host.approve(1)

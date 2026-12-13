@@ -423,6 +423,9 @@ class RunnerService:
             self._incidents.close_for_ticket(project.id, ticket, "its MR's pipeline passed: back to review")
         for ticket in result.retried:  # the failed jobs run again: no resolver while they do
             self._incidents.close_for_ticket(project.id, ticket, "the failed pipeline runs again")
+        for ticket in result.triage:  # new feedback: the resolver decides what it needs before any fix pass
+            if ticket not in result.capped:
+                self._incidents.triage(project, ticket)
         for ticket in result.capped:  # too many review rounds: a person decides
             review = latest_review(Path(project.workspace), ticket)
             self._incidents.escalate_reviews(project, ticket, review[0] - 1 if review else 0)

@@ -45,6 +45,10 @@ class Settings(BaseSettings):
     verify_stage: bool = False
     review_round_limit: int = Field(default=5, ge=0)  # MR review rounds before a person decides; 0: no limit
     review_after_pipeline: bool = True  # ask reviewers once the MR's pipeline passed (repos with CI)
+    # New MR feedback (review comments, a red pipeline) goes to the resolver before any fix pass: it decides
+    # what it needs (a fix pass with its note, an answer on the MR, the failed jobs again, a person) and the
+    # model Build runs with next
+    triage_feedback: bool = True
     approval_attempt_limit: int = 3  # Manual mode: a reject at this stage attempt escalates (ADR-20)
     anthropic_api_key: SecretStr | None = Field(
         default=None, validation_alias=AliasChoices("ANTHROPIC_API_KEY", "anthropic_api_key")

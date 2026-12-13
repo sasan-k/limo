@@ -43,6 +43,9 @@ type Action = {
   question?: string;
   ask?: string;
   summary?: string;
+  note?: string;
+  body?: string;
+  model?: string;
 };
 
 function parseAction(text: string | null | undefined): Action | null {
@@ -100,10 +103,25 @@ function actionText(a: Action): string {
     retitle: "Retitled the ticket",
     rebuild: "Rebuilt",
     fix: "Fixed it",
+    reply: "Answered on the MR",
+    "rerun-ci": "Ran the failed jobs again",
+    fallback: "Let the fix pass run",
   };
   const type = a.type ?? "";
-  return texts[type] ?? `Chose “${type.replace(/-/g, " ")}”`;
+  const text = texts[type] ?? `Chose “${type.replace(/-/g, " ")}”`;
+  return a.model ? `${text} on ${modelName(a.model)}` : text;
 }
+
+/** "claude-opus-5-5" → "Opus 5.5". */
+export function modelName(id: string): string {
+  const m = /^claude-([a-z]+)-(\d+)(?:-(\d))?\b/.exec(id);
+  if (!m) return id;
+  const family = m[1]!.charAt(0).toUpperCase() + m[1]!.slice(1);
+  return m[3] ? `${family} ${m[2]}.${m[3]}` : `${family} ${m[2]}`;
+}
+
+/** A resolver run that triaged new MR feedback before any fix pass (args `incident=k feedback`). */
+export const isTriage = (run: Run) => run.agent === "resolver" && /\bfeedback\b/.test(run.args ?? "");
 
 function resolverOutcome(run: Run, audit: ResolverAudit | null): Turn["outcome"] {
   const a = actionOf(run, audit);
@@ -198,18 +216,18 @@ function seconds(run: Run): number | null {
 }
 
 /** "Plan 1", "Build 2" (a review fix pass is a build too, counted with them); the resolver unnumbered (its
- * detail says why it ran). */
+ * detail says why it ran), named Triage when it read new MR feedback before the fix pass. */
 function titleOf(run: Run, counts: Map<string, number>): string {
   const k = (counts.get(run.agent) ?? 0) + 1;
   counts.set(run.agent, k);
-  if (run.agent === "resolver") return "Resolver";
+  if (run.agent === "resolver") return isTriage(run) ? "Triage" : "Resolver";
   return `${AGENT[run.agent] ?? run.agent} ${k}`;
 }
 
 function summaryOf(run: Run, audit: ResolverAudit | null): string | null {
   if (run.agent !== "resolver") return lead(run.output);
   const a = actionOf(run, audit);
-  const said = a ? (a.summary ?? a.ask ?? a.fix ?? a.answer) : undefined;
+  const said = a ? [a.summary, a.ask, a.fix, a.answer, a.body, a.note].find(Boolean) : undefined;
   return said ?? audit?.reasoning ?? lead(run.output);
 }
 

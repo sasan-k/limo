@@ -3,7 +3,7 @@
 
 | Term | Meaning | Code name | Not to be confused with |
 |---|---|---|---|
-| Action | One allowlisted resolver decision: retry, answer, edit-ticket, escalate | `ResolverAction` | Tool call |
+| Action | One allowlisted resolver decision: retry, answer, edit-ticket, replan, fix, reply, rerun-ci, escalate (retry build and fix may also set the build model) | `ResolverAction` | Tool call |
 | Agent | A configured role: prompt + reference files + model + tool allowlist | `Agent` | Run |
 | Agent card | UI tile for one agent: model, state, current ticket, cost, last run | `AgentCard` | Board |
 | Agent state | idle (no run), active (a run in progress), stuck (its latest run got stuck: an open incident on that run) | `AgentState` | Ticket status |
@@ -32,7 +32,7 @@
 | Reference file | A template a prompt links by relative path | `ref` | Prompt |
 | Repo host | GitLab or GitHub, behind the RepoHost port | `RepoHost` | Remote |
 | Requirement document | One RQ-n: `work/requirements/RQ-n/` (request, REQs, scenarios, map.yaml); a ticket's `requirement` is its RQ-n; the board filters by it (ADR-21) | `requirement` | Ticket |
-| Resolver | Agent that runs only when a ticket is stuck | `resolver` | Runner |
+| Resolver | Agent that runs when a ticket is stuck, when new MR feedback arrives (triage) or when a human asks | `resolver` | Runner |
 | Guide | Agent that writes a done requirement's production check checklist (check.md) | `guide` | Runner |
 | Revise tickets | Feedback on a ticketed requirement's tickets (`feedback.md`) that runs spec again; allowed while every ticket is todo and none queued | `revise` | Spec |
 | Ticket brief | Spec's plain-words `tickets/TKT-n.md`: what the ticket changes and what one sees after, with examples | `brief` | Ticket |

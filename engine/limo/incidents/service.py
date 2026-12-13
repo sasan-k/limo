@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
 
+from limo.agents.build_model import BuildModels
 from limo.agents.models import Run, RunIn
 from limo.agents.service import RunService
 from limo.common.errors import Conflict, ExternalError, NotFound
@@ -12,7 +13,7 @@ from limo.events.bus import EventBus
 from limo.hosts.issue_repo import IssueRepo
 from limo.hosts.ports import HostError, HostProject, RepoHost
 from limo.incidents.actions import RETRY_STATUS, parse_action
-from limo.incidents.apply import ActionApplier, ApplyContext, to_plan
+from limo.incidents.apply import FEEDBACK, ActionApplier, ApplyContext, to_plan
 from limo.incidents.detect import SEND_BACK, trigger_for, write_bundle
 from limo.incidents.digest import forced_escalation, latest_report, review_rounds
 from limo.incidents.models import Incident, IncidentRow, IncidentStatus
@@ -23,6 +24,7 @@ from limo.projects.repo import ProjectRepo
 from limo.requirements.paths import plan_rel, reports_dir
 from limo.requirements.questions import blocking_questions
 from limo.runner.models import StepResult
+from limo.runner.shipping import latest_review
 from limo.runner.tickets import TicketBoard, TicketRef, TicketState
 from limo.vcs.git import GitError
 from limo.vcs.worktrees import TicketWorkspaces
@@ -115,6 +117,8 @@ def _new_row(ticket: str, k: int, trigger: str, status: IncidentStatus, run_id: 
 
 
 ERROR_SHOWN = 500  # chars of a run's error in an escalation
+BUILDS_SHOWN = 12  # the newest build runs listed in an incident bundle
+FEEDBACK_SHOWN = 6000  # chars of the newest review report quoted in a triage bundle
 Stage = Literal["plan", "build", "verify", "close"]
 STAGES: dict[str, Stage] = {"plan": "plan", "build": "build", "verify": "verify", "close": "close"}
 
@@ -130,6 +134,8 @@ class IncidentDeps:
     projects: ProjectRepo
     events: EventBus
     worktrees: TicketWorkspaces | None = None  # resolver checkouts catch up with the default branch first
+    build_models: BuildModels | None = None  # the ticket's build model and the plan's picks, for the bundle
+    triage: bool = False  # new MR feedback goes to the resolver before any fix pass
 
 
 class IncidentService:
@@ -143,7 +149,31 @@ class IncidentService:
         self._projects = deps.projects
         self._events = deps.events
         self._worktrees = deps.worktrees
+        self._build_models = deps.build_models
+        self._triage = deps.triage
         self._timeout_s = timeout_s
+
+    def _build_lines(self, project: Project, ticket: str) -> list[str]:
+        """How the ticket's builds went (model, outcome, cost, each run) and the model its next build runs
+        with: the evidence for the resolver to move the build model up or down."""
+        lines: list[str] = []
+        if self._build_models is not None:
+            now = self._build_models.resolve(project, ticket)
+            why = f": {now.reason}" if now.reason else ""
+            lines.append(f"- build model now: {now.model} (picked by {now.source}{why})")
+            tiers = ", ".join(f"{k} {v}" for k, v in self._build_models.tiers().items())
+            lines.append(f"- build models by complexity: {tiers}")
+        builds = [r for r in self._runs.runs_for_ticket(project.id, ticket) if r.agent == "build"]
+        if builds:
+            lines.append("- build runs (oldest first):")
+            for r in sorted(builds, key=lambda r: r.created_at)[-BUILDS_SHOWN:]:
+                error = f" · error: {r.error.splitlines()[0][:200]}" if r.error else ""
+                ended = f" → {r.end_status}" if r.end_status else ""
+                lines.append(
+                    f"  - {r.created_at[:16]} {r.model} {r.args or 'build'} · {r.status}{ended}"
+                    f" · ${r.cost or '0'}{error}"
+                )
+        return lines
 
     def _branch_lines(self, project: Project, ticket: str) -> list[str]:
         """Bring the ticket's checkout (where the resolver reads code) up to the default branch, as before
@@ -183,9 +213,7 @@ class IncidentService:
         """Apply finished resolver runs, follow up human replies, else open the next incident; `exempt`
         tickets are not stuck however their last run ended (a review moved them on: a fix pass is due)."""
         outcome = (
-            self.apply_finished(project)
-            or self._rerun_interrupted(project)
-            or self._review_resolver_due(project)
+            self.apply_finished(project) or self._rerun_interrupted(project) or self._resolver_due(project)
         )
         if outcome is not None:
             return outcome
@@ -224,6 +252,9 @@ class IncidentService:
         action = None if failed else parse_action(run.output)
         if incident.trigger == REVIEW_ROUNDS:  # past the round limit a person decides: never another pass
             action = _escalation_only(incident.ticket, action)
+        if incident.trigger == FEEDBACK and action is None:  # no decision: the fix pass runs as it came
+            self._repo.close(incident.id, "resolved", json.dumps({"type": "fallback"}))
+            return StepResult(run=None, reason="resolved")
         failure = self._failure(incident, run) if failed else None
         status = self._applier.apply(ApplyContext(project, incident), action, failure)
         text = None if action is None else json.dumps(action, sort_keys=True)
@@ -317,6 +348,7 @@ class IncidentService:
         ]
         workspace = Path(project.workspace)
         lines += _report_lines(workspace, incident.ticket) + self._branch_lines(project, incident.ticket)
+        lines += self._build_lines(project, incident.ticket)
         write_bundle(workspace, incident.ticket, k, lines)
         row = IncidentRow(
             id=uuid4().hex,
@@ -348,6 +380,7 @@ class IncidentService:
         ]
         workspace = Path(project.workspace)
         lines += _report_lines(workspace, state.id) + self._branch_lines(project, state.id)
+        lines += self._build_lines(project, state.id)
         write_bundle(workspace, state.id, k, lines)
         row = replace(
             _new_row(state.id, k, "human-request", "open", latest.id if latest else None), human_input=True
@@ -419,6 +452,7 @@ class IncidentService:
         ]
         workspace = Path(project.workspace)
         lines += _report_lines(workspace, state.id) + self._branch_lines(project, state.id)
+        lines += self._build_lines(project, state.id)
         write_bundle(workspace, state.id, k, lines)
         since = self._runs.last_plan_at(project.id, state.id)
         attempts = self._repo.resolver_count(project.id, state.id, since)
@@ -468,17 +502,51 @@ class IncidentService:
         write_bundle(workspace, ticket, k, lines)
         self._record(project, _new_row(ticket, k, REVIEW_ROUNDS, "open", latest.id if latest else None))
 
-    def _review_resolver_due(self, project: Project) -> StepResult | None:
-        """Start the resolver for a review-rounds incident without one yet (from step: one run at a time)."""
+    def _resolver_due(self, project: Project) -> StepResult | None:
+        """Start the resolver for a review-rounds incident or a triage without one yet (from step: one run
+        at a time)."""
         for row in self._repo.open_for(project.id):
-            if row.trigger == REVIEW_ROUNDS and row.resolver_run_id is None:
+            if row.trigger in (REVIEW_ROUNDS, FEEDBACK) and row.resolver_run_id is None:
                 return self._start_resolver(project, row)
         return None
+
+    def triage(self, project: Project, ticket: str) -> bool:
+        """New MR feedback (reviewer comments or a red pipeline) reached the ticket: before any fix pass the
+        resolver reads it and decides what it needs (a fix pass with its note, an answer on the MR, the failed
+        jobs run again, a person) and which model builds next. The incident holds the ticket meanwhile; the
+        next step starts the resolver. False when triage is off."""
+        if not self._triage:
+            return False
+        for row in self._repo.list(project.id):  # a newer round supersedes a triage still waiting
+            if row.ticket == ticket and row.trigger == FEEDBACK and row.status == "open":
+                self._repo.close(row.id, "resolved", json.dumps({"type": "superseded"}))
+        workspace = Path(project.workspace)
+        latest = self._runs.latest_for_ticket(project.id, ticket)
+        k = self._repo.count_for(project.id, ticket) + 1
+        review = latest_review(workspace, ticket)
+        lines = [
+            f"# Incident {ticket} #{k}",
+            f"- trigger: {FEEDBACK}",
+            "- ticket status: planned (a fix pass is due; it waits for your decision)",
+        ]
+        if review is not None:
+            text = review[1].strip()
+            shown = text if len(text) <= FEEDBACK_SHOWN else text[:FEEDBACK_SHOWN].rstrip() + "\n…"
+            lines += [f"- feedback: work/reports/{ticket}-review-{review[0]}.md", "", shown, ""]
+        lines += _report_lines(workspace, ticket) + self._branch_lines(project, ticket)
+        lines += self._build_lines(project, ticket)
+        write_bundle(workspace, ticket, k, lines)
+        self._record(project, _new_row(ticket, k, FEEDBACK, "open", latest.id if latest else None))
+        return True
 
     def _start_resolver(self, project: Project, row: IncidentRow) -> StepResult:
         run = self._runs.start(
             project.name,
-            RunIn(agent="resolver", ticket=row.ticket, args=f"incident={row.k}"),
+            RunIn(
+                agent="resolver",
+                ticket=row.ticket,
+                args=f"incident={row.k} feedback" if row.trigger == FEEDBACK else f"incident={row.k}",
+            ),
         )
         self._repo.set_resolver_run(row.id, run.id)
         return StepResult(run=run, reason="resolving")

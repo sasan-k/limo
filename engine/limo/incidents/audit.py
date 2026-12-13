@@ -28,6 +28,7 @@ _WHY = {
     "human-reply": "you replied to an escalation in the Inbox",
     "send-back": "Verify sent the ticket back to Plan",
     "review-rounds": "its MR had as many review rounds as allowed",
+    "feedback": "new feedback on its MR (review comments or a failed pipeline): triage before any fix pass",
 }
 _CHOICE = {"plan": "Re-plan", "build": "Retry build", "verify": "Retry verify", "close": "Accept as is"}
 _FRONT = re.compile(r"^(diagnosis|confidence):\s*(.+)$", re.MULTILINE)
@@ -63,6 +64,12 @@ def _action(row: IncidentRow) -> dict[str, Any] | None:
 
 def describe(action: dict[str, Any]) -> str:
     """An action in plain words: "retry build", "answer Q-3: use EUR", "re-plan: <fix>"..."""
+    text = _describe(action)
+    model = action.get("model")
+    return f"{text} · build model {model}" if model else text
+
+
+def _describe(action: dict[str, Any]) -> str:
     kind = action.get("type")
     if kind == "retry":
         return f"retry {action.get('stage')}"
@@ -76,6 +83,12 @@ def describe(action: dict[str, Any]) -> str:
         return f"escalate: {action.get('ask', '')}"
     if kind == "fix":
         return f"fix pass on the MR: {str(action.get('note', '')).strip()}"
+    if kind == "reply":
+        return f"answer on the MR, no code change: {str(action.get('body', '')).strip()}"
+    if kind == "rerun-ci":
+        return "run the failed pipeline jobs again"
+    if kind == "fallback":
+        return "the fix pass for the feedback, as it came (no triage decision)"
     return f"unknown action {kind!r}"
 
 

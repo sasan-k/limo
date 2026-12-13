@@ -57,14 +57,30 @@ def _lines(value: Any, limit: int, max_lines: int) -> bool:
 SendFix = Callable[[Project, str, str], None]
 # Drops the ticket's uncommitted code so the next build starts from the branch (TicketWorkspaces.reset).
 ResetCode = Callable[[Project, str], None]
+# Answers the newest MR feedback with no code change, the ticket back in review (ShippingService.reply);
+# raises Conflict when no feedback waits.
+Reply = Callable[[Project, str, str], None]
+# Runs the MR's failed pipeline jobs again (ShippingService.rerun_ci); False when there is none to run.
+RerunCi = Callable[[Project, str], bool]
+# Sets the ticket's build model for its next build runs, with the resolver's reason (BuildModels.set).
+SetModel = Callable[[Project, str, str, str], object]
+# The model ids a build may run with (Settings' model list).
+ModelIds = Callable[[], list[str]]
 
 
 @dataclass(frozen=True)
 class TicketHands:
-    """What the resolver's actions may do to a ticket's code and MR beyond its status."""
+    """What the resolver's actions may do to a ticket's code, MR and build model beyond its status."""
 
     send_fix: SendFix | None = None
     reset_code: ResetCode | None = None
+    reply: Reply | None = None
+    rerun_ci: RerunCi | None = None
+    set_model: SetModel | None = None
+    model_ids: ModelIds | None = None
+
+
+FEEDBACK = "feedback"  # the trigger of a triage: new MR feedback the resolver reads before any fix pass
 
 
 REPLAN_LIMIT = (
@@ -85,8 +101,9 @@ class ActionApplier:
         self._host = host
         self._issues = issues
         self._repo = repo
-        self._send_fix = (hands or TicketHands()).send_fix
-        self._reset_code = (hands or TicketHands()).reset_code
+        self._hands = hands or TicketHands()
+        self._send_fix = self._hands.send_fix
+        self._reset_code = self._hands.reset_code
 
     def apply(
         self, ctx: ApplyContext, action: dict[str, Any] | None, failure: str | None = None
@@ -131,10 +148,41 @@ class ActionApplier:
             "edit-ticket": self._edit_ticket,
             "replan": self._replan,
             "fix": self._fix,
+            "reply": self._reply,
+            "rerun-ci": self._rerun_ci,
         }
         kind = action.get("type")
         handler = handlers.get(kind) if isinstance(kind, str) else None
-        return handler is not None and handler(ctx, action)
+        if handler is None or not self._model_ok(action):
+            return False
+        if not handler(ctx, action):
+            return False
+        self._set_model(ctx, action)
+        return True
+
+    def _builds_next(self, action: dict[str, Any]) -> bool:
+        """The action has Build run next: a retry of build or a fix pass."""
+        kind = action.get("type")
+        return kind == "fix" or (kind == "retry" and action.get("stage") == "build")
+
+    def _model_ok(self, action: dict[str, Any]) -> bool:
+        """A `model` is only for an action that builds next, and must be one the build can run with."""
+        model = action.get("model")
+        if model is None:
+            return True
+        if not self._builds_next(action) or not _line(model, 100) or self._hands.set_model is None:
+            return False
+        known = self._hands.model_ids() if self._hands.model_ids is not None else []
+        return not known or model in known
+
+    def _set_model(self, ctx: ApplyContext, action: dict[str, Any]) -> None:
+        """The resolver's pick of the build model (up or down), for the ticket's next build runs; it may
+        replace a human's pick (the latest pick wins, and it is shown with its reason)."""
+        model = action.get("model")
+        if model is None or self._hands.set_model is None:
+            return
+        reason = _why(action) or "picked by the resolver"
+        self._hands.set_model(ctx.project, ctx.incident.ticket, str(model), reason)
 
     def _ref(self, ctx: ApplyContext) -> TicketRef:
         return TicketRef(Path(ctx.project.workspace), ctx.project.name, ctx.incident.ticket)
@@ -158,6 +206,8 @@ class ActionApplier:
                 return False
             self._reset_code(ctx.project, ctx.incident.ticket)  # rebuild from the branch's committed code
             reason += " from clean code"
+        if action.get("model"):
+            reason += f" on {action['model']}"
         if note is not None:
             reason += " with a note for Build"
             self._repo.set_note_pending(ctx.incident.id, True)  # the next build run gets it (consume_note)
@@ -220,8 +270,11 @@ class ActionApplier:
 
     def _fix(self, ctx: ApplyContext, action: dict[str, Any]) -> bool:
         """A Build fix pass on the ticket's open MR with the resolver's note (the engine adds the files that
-        conflict with the default branch); False without an open MR."""
+        conflict with the default branch); False without an open MR. At triage the fix pass for the feedback
+        is due already: the note goes with it (a retry of build), so the reviewers' comments are kept."""
         note = action.get("note")
+        if ctx.incident.trigger == FEEDBACK:
+            return self._retry(ctx, {**action, "type": "retry", "stage": "build"})
         if self._send_fix is None or not _lines(note, 4000, 20):
             return False
         try:
@@ -229,6 +282,25 @@ class ActionApplier:
         except Conflict:
             return False
         return True
+
+    def _reply(self, ctx: ApplyContext, action: dict[str, Any]) -> bool:
+        """The newest MR feedback needs no code change: the resolver's answer goes on the MR, the reviewers
+        are asked again and the ticket is back in review."""
+        body = action.get("body")
+        if self._hands.reply is None or not _lines(body, 4000, 40):
+            return False
+        try:
+            self._hands.reply(ctx.project, ctx.incident.ticket, str(body))
+        except Conflict:
+            return False
+        return True
+
+    def _rerun_ci(self, ctx: ApplyContext, action: dict[str, Any]) -> bool:
+        """A red pipeline that is not the change's fault: its failed jobs run again (green → review, red
+        again → the fix pass)."""
+        if self._hands.rerun_ci is None:
+            return False
+        return self._hands.rerun_ci(ctx.project, ctx.incident.ticket)
 
     def _replans(self, ctx: ApplyContext) -> int:
         actions = self._repo.actions_for(ctx.project.id, ctx.incident.ticket)

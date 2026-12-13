@@ -102,6 +102,8 @@ def _record(result: PollResult, ticket: str, outcome: str) -> None:
         result.changes_requested.append(ticket)
     if outcome == "commented":
         result.commented.append(ticket)
+    if outcome in ("commented", "pipeline"):  # not a conflict: always code, straight to Build
+        result.triage.append(ticket)
 
 
 CI_FILES = (".gitlab-ci.yml", ".github/workflows")
@@ -324,6 +326,53 @@ class ShippingService:
         reason = "Review feedback typed in Limo: a Build fix pass is due"
         self._board.set_status(TicketRef(workspace, project.name, ticket), "planned", reason)
         self._mrs.set_needs_push(mr.id, True)
+
+    def reply(self, project: Project, ticket: str, body: str) -> None:
+        """The resolver judged the newest feedback needs no code change: its answer goes on the MR, the
+        reviewers (Settings, else the commenters) are asked to check it, and the ticket is back in review
+        with no fix pass due. Conflict without an open MR waiting for a fix."""
+        mr = self._mrs.open_for_ticket(project.id, ticket)
+        if mr is None or not mr.needs_push:
+            raise Conflict("no_fix_due", f"{ticket} has no MR feedback waiting")
+        workspace = Path(project.workspace)
+        review = latest_review(workspace, ticket)
+        authors = REVIEW_AUTHOR.findall(review[1]) if review else []
+        users = self._reviewers.get(project.id, self._worktrees.repo(project, ticket).name) or list(
+            dict.fromkeys(authors)
+        )
+        host_project, _ = self._host_project(project, ticket)
+        try:
+            asked = self._host.request_review(host_project, mr.number, users) if users else []
+            names = " ".join(f"@{u}" for u in asked)
+            text = f"{names} {body.strip()}" if names else body.strip()
+            self._host.comment_merge_request(host_project, mr.number, f"{LIMO_MARK}\n{text}")
+        except HostError as e:
+            raise ExternalError("host_error", "repo host call failed") from e
+        self._mrs.set_needs_push(mr.id, False)
+        self._mrs.set_ask_pending(mr.id, "")
+        self._mrs.log(mr.id, "The resolver answered the review on the MR (no code change) and asked again")
+        reason = f"MR !{mr.number}: the resolver answered the review, no code change: back to review"
+        self._board.set_status(TicketRef(workspace, project.name, ticket), "review", reason)
+
+    def rerun_ci(self, project: Project, ticket: str) -> bool:
+        """The resolver judged a red pipeline not the change's fault (a flaky or timed-out job): its failed
+        jobs run again, the ticket held from builds meanwhile; green sends it back to review, red again to
+        the fix pass. False when there is no failed pipeline to run again."""
+        mr = self._mrs.open_for_ticket(project.id, ticket)
+        if mr is None or not mr.needs_push or not mr.checked_sha:
+            return False
+        host_project, _ = self._host_project(project, ticket)
+        try:
+            if not self._host.retry_pipeline(host_project, mr.number):
+                return False
+        except HostError as e:
+            self._mrs.log(mr.id, f"The failed pipeline was not run again: {str(e)[:300]}")
+            return False
+        self._mrs.set_retried(mr.id, mr.checked_sha)
+        self._mrs.log(
+            mr.id, f"The resolver ran the failed jobs again on {mr.checked_sha[:8]} (not the change's fault)"
+        )
+        return True
 
     def review_fix(self, project: Project, ticket: str) -> tuple[int, str] | None:
         """The review comments a Build fix pass must answer: the newest review report, while the ticket's
@@ -851,7 +900,7 @@ class ShippingService:
             self._board.set_status(ref, "planned", f"MR !{mr.number}: {reason}: Build fixes it")
             self._mrs.set_needs_push(mr.id, True)
             self._mrs.set_checked(mr.id, status.head_sha)
-            return "problems"
+            return "pipeline" if reason == "pipeline failed" else "problems"
         if mr.ask_pending and self._pipeline_ready(project, mr, status):
             if self._caught_up(project, mr, "before asking the reviewers") and self._waits_for_pipeline(
                 project

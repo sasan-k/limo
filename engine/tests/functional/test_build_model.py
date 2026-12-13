@@ -35,6 +35,7 @@ def test_plan_complexity_picks_the_build_model(
         "source": "plan",
         "complexity": "medium",
         "plan_model": "claude-sonnet-5",
+        "reason": None,
     }
     run = start_and_wait(client, "build")
     assert (run["model"], llm.requests[0].model) == ("claude-sonnet-5", "claude-sonnet-5")
@@ -77,6 +78,7 @@ def test_without_complexity_the_build_agent_model_holds(client: TestClient, tmp_
         "source": "agent",
         "complexity": None,
         "plan_model": None,
+        "reason": None,
     }
 
 

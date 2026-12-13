@@ -1945,7 +1945,9 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "user" | "plan" | "agent";
+            source: "user" | "resolver" | "plan" | "agent";
+            /** Reason */
+            reason?: string | null;
             /** Complexity */
             complexity?: ("low" | "medium" | "high") | null;
             /** Plan Model */
@@ -2441,6 +2443,11 @@ export interface components {
              * @default []
              */
             retried: string[];
+            /**
+             * Triage
+             * @default []
+             */
+            triage: string[];
         };
         /** Price */
         Price: {

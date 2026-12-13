@@ -36,6 +36,9 @@ class PollResult(BaseModel):
     capped: list[str] = []  # new comments after as many review rounds as allowed: a person decides
     unparked: list[str] = []  # back in review: its MR went green with nothing left for the fix pass
     retried: list[str] = []  # the fix pass found nothing to change: the failed pipeline runs again
+    triage: list[
+        str
+    ] = []  # new reviewer comments or a red pipeline (no conflict): the resolver triages first
 
 
 class RunnerSwitch(BaseModel):

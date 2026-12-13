@@ -9,11 +9,14 @@ import { cn } from "@/lib/utils";
 const SOURCE: Record<BuildModel["source"], string> = {
   plan: "picked by plan",
   user: "set by you",
+  resolver: "picked by resolver",
   agent: "build agent's model",
 };
 
-/** Who picked the ticket's build model: the plan (and the complexity it judged), a human, or Settings. */
+/** Who picked the ticket's build model: the plan (and the complexity it judged), a human, the resolver (and
+ * why), or Settings. */
 function sourceText(value: BuildModel): string {
+  if (value.source === "resolver" && value.reason) return `${SOURCE.resolver}: ${value.reason}`;
   const complexity = value.complexity ? ` · ${value.complexity} complexity` : "";
   return `${SOURCE[value.source]}${complexity}`;
 }
@@ -63,8 +66,8 @@ function Select({ value, save }: { value: string; save: Save }) {
   );
 }
 
-/** The model a ticket builds with: the plan's pick by complexity until a human picks another here;
- * "Use plan's pick" drops that choice. Applies from the ticket's next build run. */
+/** The model a ticket builds with: the plan's pick by complexity until a human (here) or the resolver picks
+ * another; "Use plan's pick" drops that choice. Applies from the ticket's next build run. */
 export function BuildModelPicker(props: { project: string; ticket: string; value: BuildModel }) {
   const { value } = props;
   const save = useSave(props.project, props.ticket);
@@ -74,7 +77,7 @@ export function BuildModelPicker(props: { project: string; ticket: string; value
       <span className="text-muted-foreground text-xs" data-field="build-model-source">
         {sourceText(value)}
       </span>
-      {value.source === "user" && value.plan_model && (
+      {(value.source === "user" || value.source === "resolver") && value.plan_model && (
         <button
           type="button"
           disabled={save.pending}

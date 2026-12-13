@@ -109,3 +109,29 @@ test("review fix passes are builds, counted with them", () => {
   const runs = [fix("f3", 50, 4), fix("f2", 40, 1), fix("f1", 30, 1)];
   expect(turns(runs, [], []).map((t) => t.title)).toEqual(["Build 1", "Build 2", "Build 3"]);
 });
+
+test("a resolver run that read new MR feedback is a Triage, and says the model it picked", () => {
+  const triage = run("r2", 30, {
+    agent: "resolver",
+    args: "incident=2 feedback",
+    output:
+      '```json\n{"type": "retry", "stage": "build", "note": "Return 0", "model": "claude-opus-5-5"}\n```',
+  });
+  const t = turns([triage], [], []);
+  expect(t[0]!.title).toBe("Triage");
+  expect(t[0]!.outcome).toEqual({ tone: "success", text: "Retried build on Opus 5.5" });
+});
+
+test("a reply on the MR and a pipeline run again read in words", () => {
+  const reply = run("r3", 30, {
+    agent: "resolver",
+    args: "incident=3 feedback",
+    output: '```json\n{"type": "reply", "body": "Prices are in cents."}\n```',
+  });
+  const rerun = run("r4", 40, { agent: "resolver", output: '```json\n{"type": "rerun-ci"}\n```' });
+  const t = turns([rerun, reply], [], []);
+  expect(t.map((x) => [x.title, x.outcome.text])).toEqual([
+    ["Triage", "Answered on the MR"],
+    ["Resolver", "Ran the failed jobs again"],
+  ]);
+});
