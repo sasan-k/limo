@@ -167,6 +167,7 @@ function Report({ run }: { run: Turn["run"] }) {
   );
 }
 
+const FAILED = "oklch(0.7 0.19 25)"; // a failed turn's fill, whatever it spent
 const FEW = 50_000; // tokens: at or under, full green
 const MANY = 3_000_000; // at or over, full yellow
 
@@ -191,12 +192,8 @@ function Chip(props: { turn: Turn; selected: boolean; onClick: () => void }) {
     >
       <span
         data-testid="turn-circle"
-        style={{ backgroundColor: tokenShade(turn.tokens) }}
-        className={cn(
-          "relative flex size-9 items-center justify-center rounded-full border-2 border-black text-black/80 transition group-hover:brightness-95",
-          tone === "danger" && "ring-tone-danger-solid ring-offset-background ring-2 ring-offset-2",
-          selected && "ring-foreground ring-offset-background ring-2 ring-offset-2",
-        )}
+        style={{ backgroundColor: tone === "danger" ? FAILED : tokenShade(turn.tokens) }}
+        className="relative flex size-9 items-center justify-center rounded-full text-black/80 transition group-hover:brightness-95"
       >
         <AgentIcon agent={turn.run.agent} className="size-4" />
         <span
