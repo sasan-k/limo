@@ -11,7 +11,7 @@ from limo.hosts.ports import HostError, HostProject, RepoHost
 from limo.incidents.actions import RETRY_STATUS
 from limo.incidents.models import IncidentRow
 from limo.incidents.notes import stage_note
-from limo.incidents.repo import IncidentRepo
+from limo.incidents.repo import REVIEW_ROUNDS, IncidentRepo
 from limo.projects.models import Project
 from limo.requirements.paths import reports_dir
 from limo.requirements.questions import answer_anywhere
@@ -286,7 +286,7 @@ class ActionApplier:
         conflict with the default branch); False without an open MR. At triage the fix pass for the feedback
         is due already: the note goes with it (a retry of build), so the reviewers' comments are kept."""
         note = action.get("note")
-        if ctx.incident.trigger == FEEDBACK:
+        if ctx.incident.trigger in (FEEDBACK, REVIEW_ROUNDS):  # the comments wait in the review report
             return self._retry(ctx, {**action, "type": "retry", "stage": "build"})
         if self._send_fix is None or not _lines(note, 4000, 20):
             return False

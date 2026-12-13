@@ -6,7 +6,7 @@ import type { InboxItem, TicketDetail } from "@/api/types";
 import { BuildModelPicker } from "@/components/BuildModelPicker";
 import { AgentCosts, ticketTotals } from "@/components/TicketSpend";
 import { autoMergeText } from "@/components/TicketChips";
-import { formatTokens, formatTokensShort, formatUsd } from "@/lib/format";
+import { formatAgo, formatTime, formatTokens, formatTokensShort, formatUsd } from "@/lib/format";
 import { StatusBadge } from "@/components/StatusBadge";
 import { HUE_SOFT, requirementHue } from "@/lib/hues";
 import { TONE_BADGE, TONE_SOLID } from "@/lib/status";
@@ -78,6 +78,21 @@ function AutoMergeNote({ ticket }: { ticket: Ticket }) {
       )}
     >
       {autoMergeText(mr)}
+    </p>
+  );
+}
+
+/** When the MR was last checked and what that check decided (the newest `check` line of the merge log). */
+function LastCheck({ detail: d, now }: { detail: TicketDetail; now: number }) {
+  if (d.ticket.mr?.state !== "open") return null;
+  const checks = d.merge_log.filter((e) => e.kind === "check");
+  if (!checks.length) return null;
+  const last = checks.reduce((a, b) => (Date.parse(b.last_at) > Date.parse(a.last_at) ? b : a));
+  const count = last.tries > 1 ? ` (the same on ${last.tries} checks since ${formatAgo(last.at, now)})` : "";
+  return (
+    <p data-field="last-check" className="text-muted-foreground text-xs break-words">
+      <span title={formatTime(last.last_at)}>Last MR check {formatAgo(last.last_at, now)}</span>: {last.text}
+      {count}
     </p>
   );
 }
@@ -202,6 +217,7 @@ export function TicketOverview(props: {
         <span>{health.text}</span>
       </p>
       <AutoMergeNote ticket={d.ticket} />
+      <LastCheck detail={d} now={props.now} />
       <Numbers detail={d} now={props.now} />
     </section>
   );

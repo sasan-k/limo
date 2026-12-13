@@ -506,7 +506,7 @@ def test_after_the_review_round_limit_a_person_decides_in_the_inbox(
 
     assert result["capped"] == ["TKT-1"] and result["changes_requested"] == []
     assert get_status(settings, "shop", "TKT-1") == "review"  # no fix pass on its own
-    # The resolver says in plain words what is left; only an escalation, even when it would retry.
+    # Not sure (no high confidence): the resolver says in plain words what is left; only an escalation.
     llm.script = [
         final('```json\n{"type": "retry", "stage": "build", "why": "The reviewer wants a rename."}\n```')
     ]
@@ -521,6 +521,49 @@ def test_after_the_review_round_limit_a_person_decides_in_the_inbox(
     host.request_changes(1, "round 3b: and this", author="ann")
     assert client.post(POLL).json()["capped"] == []  # waits in the same escalation
     assert len([i for i in client.get("/api/inbox").json() if i["kind"] == "escalation"]) == 1
+
+
+SURE_RETRY = final(
+    "confidence: high\n"
+    '```json\n{"type": "retry", "stage": "build", "why": "Code is left: the reviewer wants a rename."}\n```'
+)
+
+
+def _rounds(client: TestClient, llm: FakeLlm, host: FakeHost, names: tuple[str, ...]) -> None:
+    for n in names:
+        host.request_changes(1, f"round {n}: rename total()", author="ann")
+        assert client.post(POLL).json()["changes_requested"] == ["TKT-1"]
+        llm.script = [_rename(), *_built()]
+        wait_run(client, client.post(STEP).json()["run"]["id"])
+        client.post(STEP)
+
+
+def _cap_settled_by_resolver(client: TestClient, llm: FakeLlm, host: FakeHost, comment: str) -> None:
+    host.request_changes(1, comment, author="ann")
+    assert client.post(POLL).json()["capped"] == ["TKT-1"]
+    llm.script = [SURE_RETRY]
+    wait_run(client, client.post(STEP).json()["run"]["id"])
+    client.post(STEP)
+
+
+@pytest.mark.parametrize("settings", [{"verify_stage": False, "review_round_limit": 2}], indirect=True)
+def test_at_the_round_limit_a_sure_resolver_sends_the_fix_pass_itself_but_not_twice_in_a_row(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    """Code left that an agent can change, and the resolver is sure: it retries build with the newest
+    comments, no Inbox. The next time the limit is hit with no person in between, a person decides."""
+    _build_and_ship(client, llm, settings, tmp_path)
+    _rounds(client, llm, host, ("1", "2"))
+    _cap_settled_by_resolver(client, llm, host, "round 3: rename it again")
+    assert get_status(settings, "shop", "TKT-1") == "planned"  # the fix pass is due, on its own
+    assert [i for i in client.get("/api/inbox").json() if i["kind"] == "escalation"] == []
+    llm.script = [_rename(), *_built()]
+    wait_run(client, client.post(STEP).json()["run"]["id"])
+    client.post(STEP)
+    _rounds(client, llm, host, ("4",))
+    _cap_settled_by_resolver(client, llm, host, "round 5: and again")
+    [item] = [i for i in client.get("/api/inbox").json() if i["kind"] == "escalation"]
+    assert item["ticket"] == "TKT-1" and get_status(settings, "shop", "TKT-1") == "review"
 
 
 @NO_VERIFY

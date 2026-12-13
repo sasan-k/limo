@@ -82,6 +82,21 @@ test("the overview is plain text: big cost and tokens, then one quiet line of co
   expect(calls.some((c) => c.path.endsWith("/TKT-1?docs=false"))).toBe(true);
 });
 
+test("the overview says when the MR was last checked and what that check decided", async () => {
+  const at = new Date(Date.now() - 3 * 3600_000).toISOString();
+  const last = new Date(Date.now() - 2 * 60_000).toISOString();
+  const check = { number: 51, at, last_at: last, tries: 34, kind: "check" as const };
+  const text = "Nothing to do: pipeline passed; waiting for approval";
+  const event = { ...check, tries: 1, kind: "event" as const, text: "Asked for a review" };
+  const panel = await openTicket({ ...inReview(), merge_log: [{ ...check, text }, event] });
+  const line = (await panel.findByRole("region", { name: "overview" })).querySelector(
+    '[data-field="last-check"]',
+  );
+  expect(line).toHaveTextContent(
+    `Last MR check 2 minutes ago: ${text} (the same on 34 checks since 3 hours ago)`,
+  );
+});
+
 test("turns are steps in order; pressing one shows what happened in it below", async () => {
   const panel = await openTicket(inReview());
   const list = within(await panel.findByRole("region", { name: "turns" }));

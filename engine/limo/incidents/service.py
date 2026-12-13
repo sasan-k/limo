@@ -93,6 +93,10 @@ def _review_files(workspace: Path, ticket: str) -> list[tuple[str, Path]]:
     return found
 
 
+ROUNDS_ACTIONS = frozenset({"retry", "fix", "reply", "rerun-ci"})
+_CONFIDENCE = re.compile(r"^confidence:\s*(\w+)", re.MULTILINE | re.IGNORECASE)
+
+
 def _escalation_only(ticket: str, action: dict[str, Any] | None) -> dict[str, Any]:
     """A review-rounds incident only escalates; any other action becomes an escalation carrying its reason."""
     if action is not None and action.get("type") == "escalate":
@@ -305,8 +309,8 @@ class IncidentService:
         report.parent.mkdir(parents=True, exist_ok=True)
         report.write_text(output + "\n")
         action = None if failed else parse_action(run.output)
-        if incident.trigger == REVIEW_ROUNDS:  # past the round limit a person decides: never another pass
-            action = _escalation_only(incident.ticket, action)
+        if incident.trigger == REVIEW_ROUNDS:  # the resolver settles it when sure, once in a row; else you
+            action = self._rounds_action(project, incident, action, run.output or "")
         if incident.trigger == FEEDBACK and action is None:  # no decision: the fix pass runs as it came
             self._repo.close(incident.id, "resolved", json.dumps({"type": "fallback"}))
             return StepResult(run=None, reason="resolved")
@@ -324,6 +328,35 @@ class IncidentService:
         text = None if action is None else json.dumps(action, sort_keys=True)
         self._repo.close(incident.id, status, text)
         return StepResult(run=None, reason=status)
+
+    def _rounds_action(
+        self, project: Project, incident: IncidentRow, action: dict[str, Any] | None, output: str
+    ) -> dict[str, Any]:
+        """At the review round limit the resolver acts on its own when its confidence is high and the action
+        is one an agent can carry (a build retry or fix pass for code left, a reply on the MR, the failed jobs
+        again): another round limit of rounds follows. Not twice in a row: when it settled the ticket's last
+        cap itself, this one goes to a person (a reviewer moving the goalposts never loops for ever)."""
+        if action is None or action.get("type") == "escalate":
+            return _escalation_only(incident.ticket, action)
+        kind, sure = action.get("type"), _CONFIDENCE.search(output)
+        allowed = kind in ROUNDS_ACTIONS and (kind != "retry" or action.get("stage") == "build")
+        if allowed and sure is not None and sure.group(1).lower() == "high":
+            if not self._settled_last_cap(project, incident):
+                return action
+        return _escalation_only(incident.ticket, action)
+
+    def _settled_last_cap(self, project: Project, incident: IncidentRow) -> bool:
+        """Whether the resolver (not a person) settled the ticket's previous round-limit incident."""
+        earlier = [
+            r
+            for r in self._repo.list(project.id)
+            if r.ticket == incident.ticket and r.trigger == REVIEW_ROUNDS and r.k < incident.k
+        ]
+        if not earlier:
+            return False
+        last = max(earlier, key=lambda r: r.k)
+        kind = json.loads(last.action).get("type") if last.action else None
+        return last.status == "resolved" and not last.human_input and kind in ROUNDS_ACTIONS
 
     def _failure(self, incident: IncidentRow, resolver: Run) -> str:
         """The real errors behind a failed resolver: the stage run's (the ticket's problem) and its own."""
@@ -555,9 +588,10 @@ class IncidentService:
         return self._escalate(project, row, summary, ask)
 
     def escalate_reviews(self, project: Project, ticket: str, rounds: int) -> None:
-        """Too many MR review rounds: a `review-rounds` incident. The next step starts the resolver, which
-        only escalates: it reads the open comments and tells the person in plain words what is left and what
-        to do. The newest comments wait in the review report; Retry build sends them to a fix pass."""
+        """Too many MR review rounds: a `review-rounds` incident. The next step starts the resolver: sure of
+        what is left and that an agent can do it, it acts (a fix pass, a reply on the MR, the failed jobs
+        again); else it tells the person in plain words what is left and what to do. The newest comments wait
+        in the review report; Retry build sends them to a fix pass."""
         k = self._repo.count_for(project.id, ticket) + 1
         latest = self._runs.latest_for_ticket(project.id, ticket)
         workspace = Path(project.workspace)

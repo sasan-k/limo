@@ -119,7 +119,8 @@ stateDiagram-v2
     verified --> review: Close (MR/PR open)
     review --> done: MR/PR merged
     review --> planned: changes requested, fix pass
-    review --> review: status reply (no fix) · past the review round limit (Inbox)
+    review --> review: status reply (no fix) · past the review round limit (resolver: reply, rerun CI, or Inbox)
+    review --> planned: past the round limit, resolver sure code is left (once in a row)
     review --> todo: changes requested, re-plan
     todo --> abandoned: Close abandon
     planned --> abandoned: Close abandon

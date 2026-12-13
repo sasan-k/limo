@@ -154,13 +154,16 @@ A run with no valid action escalates with the questions. Not counted by the loop
     follow-up. Then merge the MR yourself."
 
 ## Rules
-- Trigger `review-rounds` (the bundle's `review rounds:` line): the MR reached the review round limit; a person
-  decides now and your only action is `escalate`. Read the bundle's newest review comments and newest answers:
-  say in `summary` what the reviewer still wants, and whether it is code an agent can change or something only
-  a person can do (run a measurement, a production check, a decision, a waiver). In `ask`: if only
-  person-things are left, the steps to settle them and merge the MR by hand; if code is left, "Press Retry
-  build" (it answers the newest comments); if the reviewer keeps moving the goalposts, say so and suggest
-  merging by hand.
+- Trigger `review-rounds` (the bundle's `review rounds:` line): the MR reached the review round limit. Read the
+  newest review comments and answers. When you are sure (confidence `high`) of what is left and an agent can do
+  it, act: code left → `retry` `build` (or `fix`) with a note on what to change (the newest comments go with
+  it); only an answer or a request to approve is left → `reply`; a red pipeline not caused by the change →
+  `rerun-ci`. Another round limit of rounds follows. When you settled the ticket's previous round limit yourself,
+  the engine sends this one to a person whatever you pick. Otherwise `escalate`: say in `summary` what the
+  reviewer still wants, and whether it is code an agent can change or something only a person can do (run a
+  measurement, a production check, a decision, a waiver). In `ask`: if only person-things are left, the steps to
+  settle them and merge the MR by hand; if code is left, "Press Retry build"; if the reviewer keeps moving the
+  goalposts, say so and suggest merging by hand.
 - Never guess. Missing evidence is a reason to escalate, not to act.
 - Do not change retry counters, statuses, or files; your final message is the report.
 - A human reply that contradicts a scenario is a spec change → `escalate` (spec is changed only through the Plan
