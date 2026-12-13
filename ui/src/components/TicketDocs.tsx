@@ -2,7 +2,6 @@ import { useQuery } from "@tanstack/react-query";
 
 import { getJson } from "@/api/client";
 import type { TicketDetail, TicketDocs } from "@/api/types";
-import { BuildModelPicker } from "@/components/BuildModelPicker";
 import { ErrorNote, Loading } from "@/components/Notice";
 import { RichText } from "@/components/RichText";
 import { HUE_SOFT, requirementHue } from "@/lib/hues";
@@ -12,8 +11,8 @@ function Chip({ children, className }: { children: string; className: string }) 
   return <span className={cn("rounded-md px-1.5 font-mono text-xs leading-5", className)}>{children}</span>;
 }
 
-/** Requirement in its hue, scope, dependencies and the build model. */
-export function Facts({ project, detail }: { project: string; detail: TicketDetail }) {
+/** Requirement in its hue, scope and dependencies (the build model is at the top of the ticket). */
+export function Facts({ detail }: { project: string; detail: TicketDetail }) {
   const { ticket } = detail;
   return (
     <dl className="grid grid-cols-[max-content_1fr] items-center gap-x-4 gap-y-1.5 text-sm">
@@ -33,14 +32,6 @@ export function Facts({ project, detail }: { project: string; detail: TicketDeta
       </dd>
       <dt className="text-muted-foreground">Depends on</dt>
       <dd className="font-mono text-xs">{ticket.depends_on.join(", ") || "—"}</dd>
-      {detail.build_model && (
-        <>
-          <dt className="text-muted-foreground">Build model</dt>
-          <dd>
-            <BuildModelPicker project={project} ticket={ticket.id} value={detail.build_model} />
-          </dd>
-        </>
-      )}
     </dl>
   );
 }

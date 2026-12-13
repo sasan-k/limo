@@ -23,10 +23,12 @@ import { turns } from "@/lib/turns";
 import { cn } from "@/lib/utils";
 
 const RUN = "oklch(0.88 0.1 145)"; // every run the same fill: its outcome is the dot on its corner
+const RESOLVER = "var(--hue-6-border)"; // the resolver in its own pink (its agent hue), apart from the stage runs
 const EVENT = "oklch(0.9 0 0)"; // a step that is no run (ticketed, a review, the MR): it spends nothing
 
 function fillOf(step: Step): string {
-  return step.kind === "run" ? RUN : EVENT;
+  if (step.kind !== "run") return EVENT;
+  return step.turn.run.agent === "resolver" ? RESOLVER : RUN;
 }
 
 function IconOf({ step }: { step: Step }) {

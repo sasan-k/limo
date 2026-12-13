@@ -4,7 +4,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import type { BuildModel } from "@/api/types";
 
 import { board, detail } from "./boardFixtures";
-import { openStep, renderApp, serveApi } from "./harness";
+import { renderApp, serveApi } from "./harness";
 
 beforeEach(() => {
   vi.unstubAllGlobals();
@@ -38,7 +38,6 @@ async function panel() {
   renderApp("Board");
   fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
   const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
-  await openStep(panel, /^Ticketed/);
   return panel;
 }
 

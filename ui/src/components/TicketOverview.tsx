@@ -3,6 +3,7 @@ import { ExternalLink } from "lucide-react";
 
 import { getJson } from "@/api/client";
 import type { InboxItem, TicketDetail } from "@/api/types";
+import { BuildModelPicker } from "@/components/BuildModelPicker";
 import { AgentCosts, ticketTotals } from "@/components/TicketSpend";
 import { autoMergeText } from "@/components/TicketChips";
 import { formatTokens, formatTokensShort, formatUsd } from "@/lib/format";
@@ -154,6 +155,17 @@ function Badges({ ticket }: { ticket: Ticket }) {
   );
 }
 
+/** The model the ticket builds with, and who picked it; a human may pick another. */
+function ModelLine({ project, detail: d }: { project: string; detail: TicketDetail }) {
+  if (!d.build_model) return null;
+  return (
+    <p data-testid="ticket-model" className="flex flex-wrap items-center gap-2 text-sm">
+      <span className="text-muted-foreground">Build model</span>
+      <BuildModelPicker project={project} ticket={d.ticket.id} value={d.build_model} />
+    </p>
+  );
+}
+
 /** The top of the ticket details, plain: ids, status and links, the title, one line on how it is doing, then
  * cost and tokens (large) and the rest of the numbers in one quiet line. */
 export function TicketOverview(props: {
@@ -176,6 +188,7 @@ export function TicketOverview(props: {
         {props.menu}
       </div>
       <Badges ticket={d.ticket} />
+      <ModelLine project={project} detail={d} />
       <p
         data-testid="ticket-health"
         data-tone={health.tone}
