@@ -1,18 +1,25 @@
-import type { MrLogEntry, TicketDetail, TicketMove } from "@/api/types";
+import type { MrLogEntry, TicketDetail } from "@/api/types";
 import type { Tone } from "@/lib/status";
-import { reviewRound, type Turn } from "@/lib/turns";
+import { approvalSteps, feedbackSteps, phrases, typedFeedback } from "@/lib/stepFeedback";
+import type { Turn } from "@/lib/turns";
 
 type Mr = NonNullable<TicketDetail["ticket"]["mr"]>;
 
 type Base = { key: string; title: string; headline: string; tone: Tone; at: string | null };
 
-/** One step of the ticket's story, in order of time: it was ticketed, then each run (a turn), each push to
- * its MR/PR (opened, then updated), each review round's comments, and the merge. */
+/** What came back from the MR: review comments, a red pipeline, conflicts, an approval. */
+export type FeedbackSort = "comments" | "ci" | "conflict" | "approved" | "withdrawn" | "other";
+
+/** One step of the ticket's story, in order of time: it was ticketed, each run (a turn), each push to its
+ * MR/PR (opened, then updated), each piece of feedback, the merge and the close. A push or a feedback step
+ * holds the merge-log lines that came after it, up to the next one; its headline says what they did. */
 export type Step =
   | (Base & { kind: "ticketed" })
   | (Base & { kind: "run"; turn: Turn })
-  | (Base & { kind: "review"; round: string; comments: string | null })
-  | (Base & { kind: "mr"; mr: Mr; log: MrLogEntry[]; latest: boolean });
+  | (Base & { kind: "feedback"; sort: FeedbackSort; comments: string | null; log: MrLogEntry[] })
+  | (Base & { kind: "mr"; mr: Mr; log: MrLogEntry[]; latest: boolean })
+  | (Base & { kind: "merged"; mr: Mr })
+  | (Base & { kind: "closed" });
 
 /** The first sentence (or line) of a text, at most ~140 characters. */
 export function firstSentence(text: string | null | undefined): string | null {
@@ -29,126 +36,139 @@ function runHeadline(turn: Turn): string {
   return firstSentence(turn.summary) ?? turn.outcome.text;
 }
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-function reviewStep(turn: Turn, round: string, moves: TicketMove[]): Step {
-  const comments = turn.run.note ?? null;
-  const count = comments ? comments.split(/\n\s*\n|\n(?=\d+\.|- )/).filter((c) => c.trim()).length : 0;
-  const left = moves.filter((m) => m.from_status === "review" && m.at <= turn.run.created_at).at(-1);
-  return {
-    kind: "review",
-    key: `review-${round}`,
-    title: `Review ${round}`,
-    headline: count
-      ? `The reviewers asked for ${plural(count, "change")}`
-      : "The reviewers asked for changes",
-    tone: "info",
-    at: left?.at ?? turn.run.created_at,
-    round,
-    comments,
-  };
+const mrName = (mr: Mr) => `${mr.kind.toUpperCase()} #${mr.number}`;
+
+function runSteps(turns: Turn[]): Step[] {
+  return turns.map((turn) => ({
+    kind: "run",
+    key: turn.run.id,
+    title: turn.title,
+    headline: runHeadline(turn),
+    tone: turn.outcome.tone,
+    at: turn.run.created_at,
+    turn,
+  }));
 }
 
-function runSteps(turns: Turn[], moves: TicketMove[]): Step[] {
-  const out: Step[] = [];
-  const rounds = new Set<string>();
-  for (const turn of turns) {
-    const round = reviewRound(turn.run);
-    if (round && !rounds.has(round)) {
-      rounds.add(round);
-      out.push(reviewStep(turn, round, moves));
-    }
-    const { run } = turn;
-    out.push({
-      kind: "run",
-      key: run.id,
-      title: turn.title,
-      headline: runHeadline(turn),
-      tone: turn.outcome.tone,
-      at: run.created_at,
-      turn,
-    });
-  }
-  return out;
-}
+const refused = (log: MrLogEntry[]) =>
+  log.some((e) => e.text.startsWith("The host refused auto-merge")) &&
+  !log.some((e) => /^Auto-merge (turned on|is on)/.test(e.text));
 
-/** Where the MR stands now: approved or not, and auto-merge. */
-function standing(mr: Mr): string {
-  const parts = [mr.approved ? "approved" : "waiting for approval"];
-  if (mr.auto_merge === "refused") parts.push("auto-merge refused");
-  else if (mr.auto_merge === "on") parts.push("merges itself once green");
-  return parts.join(" · ");
-}
-
-function mergedStep(detail: TicketDetail, mr: Mr): Step {
-  const what = mr.kind.toUpperCase();
-  return {
-    kind: "mr",
-    key: "merged",
-    title: "Merged",
-    headline: `${what} #${mr.number} merged`,
-    tone: "success",
-    at: detail.moves.find((m) => m.to_status === "done")?.at ?? null,
-    mr,
-    log: [],
-    latest: false,
-  };
-}
-
-/** One step per push to the MR (each move into review: Build finished and pushed), the first "Opened", the
- * rest "Updated"; each holds the merge-log lines up to the next push. An MR with no such move (shipped
- * before moves were kept) is one step at the end. A merged MR ends with Merged. */
-function mrSteps(detail: TicketDetail): Step[] {
-  const mr = detail.ticket.mr;
-  if (!mr) return [];
-  const what = mr.kind.toUpperCase();
+/** One step per push to the MR (each move into review), the first "Opened", the rest a fix pushed. An MR
+ * with no such move (shipped before moves were kept) is one step at the end. */
+function pushSteps(detail: TicketDetail, mr: Mr): Step[] {
   const pushes = [...detail.moves]
     .reverse()
     .filter((m) => m.to_status === "review")
     .map((m) => m.at);
   const times = pushes.length ? pushes : [null];
-  const log = [...detail.merge_log].reverse();
-  const out: Step[] = times.map((at, i) => {
-    const next = times[i + 1] ?? null;
-    const latest = i === times.length - 1;
-    const verb = i === 0 ? "Opened" : "Updated";
-    return {
-      kind: "mr",
-      key: `mr-${i}`,
-      title: what,
-      headline: `${verb} ${what} #${mr.number}${latest && mr.state === "open" ? ` · ${standing(mr)}` : ""}`,
-      tone: latest && mr.auto_merge === "refused" ? "warning" : "info",
-      at,
-      mr,
-      log: log.filter((e) => (at === null || e.at >= at) && (next === null || e.at < next)),
-      latest,
-    };
+  return times.map((at, i) => ({
+    kind: "mr",
+    key: `mr-${i}`,
+    title: i === 0 ? `${mr.kind.toUpperCase()} opened` : `${mr.kind.toUpperCase()} updated`,
+    headline: i === 0 ? `Opened ${mrName(mr)}` : `Pushed the fix to ${mrName(mr)}`,
+    tone: "info",
+    at,
+    mr,
+    log: [],
+    latest: i === times.length - 1,
+  }));
+}
+
+/** Each merge-log line goes to the push or feedback step before it (up to the next one); their headlines
+ * then say what those lines did. The latest push of an open MR with nothing said ends with where it
+ * stands. */
+function attachLog(list: Step[], log: MrLogEntry[], mr: Mr): Step[] {
+  const holders = list
+    .filter((s): s is Extract<Step, { kind: "mr" | "feedback" }> => s.kind === "mr" || s.kind === "feedback")
+    .filter((s) => s.at !== null);
+  const loose = list.find((s) => s.kind === "mr" && s.at === null) as
+    Extract<Step, { kind: "mr" }> | undefined;
+  for (const e of log) {
+    if (e.text === "Approved" || e.text === "Approval withdrawn" || e.text === "Merged") continue;
+    const owner = [...holders].reverse().find((s) => s.at! <= e.at) ?? loose ?? holders[0];
+    owner?.log.push(e);
+  }
+  return list.map((s) => {
+    if (s.kind !== "mr" && s.kind !== "feedback") return s;
+    const said = phrases(s.log);
+    let headline = [s.headline, ...said].join(" · ");
+    if (s.kind === "mr" && s.latest && mr.state === "open" && !said.length)
+      headline += mr.approved ? " · approved" : " · waiting for approval";
+    const tone = s.kind === "mr" && refused(s.log) ? "warning" : s.tone;
+    return { ...s, headline, tone };
   });
-  if (mr.state === "merged") out.push(mergedStep(detail, mr));
+}
+
+function mergedStep(detail: TicketDetail, mr: Mr): Step {
+  const line = detail.merge_log.find((e) => e.text === "Merged");
+  const done = detail.moves.find((m) => m.to_status === "done");
+  const by = mr.auto_merge === "on" ? " by auto-merge" : "";
+  return {
+    kind: "merged",
+    key: "merged",
+    title: "Merged",
+    headline: `${mrName(mr)} merged${by}`,
+    tone: "success",
+    at: line?.at ?? done?.at ?? null,
+    mr,
+  };
+}
+
+function closedStep(detail: TicketDetail): Step {
+  const { status, issue } = detail.ticket;
+  const abandoned = status === "abandoned";
+  const what = abandoned ? "Ticket abandoned" : "Ticket done";
+  return {
+    kind: "closed",
+    key: "closed",
+    title: "Closed",
+    headline: issue && !abandoned ? `${what} · issue #${issue.number} closed` : what,
+    tone: abandoned ? "neutral" : "success",
+    at: detail.moves.find((m) => m.to_status === status)?.at ?? null,
+  };
+}
+
+/** Merged, when its MR was; Closed, once the ticket is done or abandoned. */
+function endSteps(detail: TicketDetail, mr: Mr | null | undefined): Step[] {
+  const out: Step[] = [];
+  if (mr?.state === "merged") out.push(mergedStep(detail, mr));
+  if (["done", "abandoned"].includes(detail.ticket.status)) out.push(closedStep(detail));
   return out;
 }
 
-/** Steps without a time (ticketed first; an old MR without moves last) keep their place; the rest go by
- * time. */
+/** Steps go by time (equal times keep their order: Merged before Closed); a step without a time (an old MR
+ * without moves) goes last. */
 function byTime(list: Step[]): Step[] {
   const timed = list.filter((s) => s.at !== null).sort((a, b) => a.at!.localeCompare(b.at!));
-  return [
-    ...list.filter((s) => s.kind === "ticketed"),
-    ...timed,
-    ...list.filter((s) => s.at === null && s.kind !== "ticketed"),
-  ];
+  return [...timed, ...list.filter((s) => s.at === null)];
 }
 
-/** The ticket's steps in order of time: Ticketed, its runs, each review round, each push to its MR. */
+/** When it was ticketed: the spec run that wrote it, else its first run or move. */
+function ticketedAt(detail: TicketDetail, turns: Turn[]): string | null {
+  const first = [...turns.map((t) => t.run.created_at), ...detail.moves.map((m) => m.at)].sort()[0];
+  return detail.ticketed_at ?? first ?? null;
+}
+
+/** The ticket's steps in order of time: Ticketed, its runs, each push to its MR, each piece of feedback,
+ * the merge and the close. */
 export function steps(detail: TicketDetail, turns: Turn[]): Step[] {
   const { ticket } = detail;
+  const mr = ticket.mr;
   const ticketed: Step = {
     kind: "ticketed",
     key: "ticketed",
     title: "Ticketed",
     headline: `Made from ${ticket.requirement}: ${plural(ticket.scenarios.length, "scenario")}`,
     tone: "neutral",
-    at: null,
+    at: ticketedAt(detail, turns),
   };
-  return byTime([ticketed, ...runSteps(turns, detail.moves), ...mrSteps(detail)]);
+  const log = [...detail.merge_log].reverse();
+  const moved = feedbackSteps(detail.moves.slice().reverse(), turns);
+  const feedback = [...moved, ...typedFeedback(turns, moved), ...approvalSteps(log)];
+  let middle: Step[] = byTime([...runSteps(turns), ...(mr ? pushSteps(detail, mr) : []), ...feedback]);
+  if (mr) middle = attachLog(middle, log, mr);
+  return [ticketed, ...middle, ...endSteps(detail, mr)];
 }

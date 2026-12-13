@@ -57,7 +57,7 @@ test("ticket details show what each MR check did about merging, a repeated line 
   open([REFUSED, OFF]);
   fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
   const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
-  await openStep(panel, /^MR Opened MR #7/);
+  await openStep(panel, /^MR opened Opened MR #7/);
   const log = within(await panel.findByRole("region", { name: "merge-log" }));
   const lines = log.getAllByRole("listitem");
   expect(lines[0]).toHaveTextContent(REFUSED.text);

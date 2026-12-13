@@ -110,6 +110,7 @@ class TicketDetail(BaseModel):
         TicketSpend
     ] = []  # its cost outside its own runs, per agent (audit, batch share, summary)
     moves: list[TicketMove] = []  # its status history, newest first
+    ticketed_at: str | None = None  # when the spec run that wrote it finished
     merge_log: list[MrLogEntry] = []  # what each MR check did about merging, newest first
     started: bool = False  # a human started its build (Start build): it runs outside the active limit
     waiting_on: list[str] = []  # tickets it depends on that are not done yet

@@ -334,6 +334,8 @@ def test_the_card_shows_an_approved_mr(client, llm, settings, host, tmp_path):
     host.approve(1)
     client.post(P)
     assert _card_mr(client)["approved"] is True
+    texts = [e["text"] for e in _merge_log(client)]
+    assert "Approved" in texts  # the ticket's steps show the approval as feedback, when it came
 
 
 def _merge_log(client: TestClient) -> list[dict]:
@@ -346,7 +348,9 @@ def test_the_ticket_logs_each_auto_merge_attempt(client, llm, settings, host, tm
     add_cart_project(client, tmp_path)
     _ship(client, llm, settings)
     assert [e["text"] for e in _merge_log(client)] == [
-        "Auto-merge is off for this repo (Settings › repo › Auto-merge): a person merges it"
+        "Auto-merge is off for this repo (Settings › repo › Auto-merge): a person merges it",
+        "Asked for a review",
+        "Opened !1",
     ]
     set_auto_merge(client)
     host.fail_next.add("enable_auto_merge")

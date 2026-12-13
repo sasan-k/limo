@@ -105,16 +105,20 @@ class BoardService:
         done = {t.id for t in tickets if t.status == "done"}
         workspace = Path(project.workspace)
         texts = self._docs(project, ticket) if docs else TicketDocs(scenarios=[], plan=None)
+        runs = self._runs.runs_for_ticket(project.id, ticket.id)
+        moves = self._moves.for_ticket(project.name, ticket.id)
+        first = min([r.created_at for r in runs] + [m.at for m in moves], default=None)
         return TicketDetail(
             ticket=ticket,
             brief=ticket_brief(workspace, _meta(ticket)),
             spec=texts.spec,
             scenarios=texts.scenarios,
             plan=texts.plan,
-            runs=self._runs.runs_for_ticket(project.id, ticket.id),
+            runs=runs,
             shared_runs=self._runs.batch_plans_of(project.id, ticket.id),
             other_spend=self._runs.ticket_extra_spend(project.id, ticket.id),
-            moves=self._moves.for_ticket(project.name, ticket.id),
+            moves=moves,
+            ticketed_at=self._runs.ticketed_at(project.id, ticket.requirement, first),
             merge_log=[MrLogEntry(**vars(line)) for line in self._mrs.log_for_ticket(project.id, ticket.id)],
             started=ticket.id in self._started.list(project.id),
             waiting_on=[d for d in ticket.depends_on if d not in done and d != ticket.part_of],

@@ -1,10 +1,19 @@
-import { ArrowRight, GitMerge, GitPullRequest, MessageSquare, Ticket } from "lucide-react";
+import {
+  ArrowRight,
+  CircleCheck,
+  CircleX,
+  GitMerge,
+  GitPullRequest,
+  MessageSquare,
+  ThumbsUp,
+  Ticket,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { useState } from "react";
 
 import { useResolverAudit } from "@/api/resolver";
 import type { TicketDetail } from "@/api/types";
-import { MrBody, ReviewBody, TicketedBody } from "@/components/StepEvents";
+import { EndBody, FeedbackBody, MrBody, TicketedBody } from "@/components/StepEvents";
 import { TurnDetail } from "@/components/TurnDetail";
 import { formatShortTime, formatTokens, formatUsd } from "@/lib/format";
 import { AgentIcon } from "@/lib/icons";
@@ -34,18 +43,33 @@ function IconOf({ step }: { step: Step }) {
   const cls = "size-8";
   if (step.kind === "run") return <AgentIcon agent={step.turn.run.agent} className={cls} />;
   if (step.kind === "ticketed") return <Ticket aria-hidden className={cls} />;
-  if (step.kind === "review") return <MessageSquare aria-hidden className={cls} />;
-  return step.mr.state === "merged" ? (
-    <GitMerge aria-hidden className={cls} />
-  ) : (
-    <GitPullRequest aria-hidden className={cls} />
-  );
+  if (step.kind === "feedback") {
+    if (step.sort === "approved") return <ThumbsUp aria-hidden className={cls} />;
+    if (step.sort === "ci" || step.sort === "conflict") return <CircleX aria-hidden className={cls} />;
+    return <MessageSquare aria-hidden className={cls} />;
+  }
+  if (step.kind === "merged") return <GitMerge aria-hidden className={cls} />;
+  if (step.kind === "closed") return <CircleCheck aria-hidden className={cls} />;
+  return <GitPullRequest aria-hidden className={cls} />;
 }
 
 function hover(step: Step): string {
   if (step.kind !== "run") return `${step.title} · ${step.headline}`;
   const t = step.turn;
   return `${t.title} · ${t.outcome.text} · ${formatTokens(t.tokens)} tokens · ${formatUsd(String(t.cost))}`;
+}
+
+/** When the step happened, under its name. */
+function StepTime({ at }: { at: string | null }) {
+  return (
+    <time
+      data-testid="step-time"
+      dateTime={at ?? undefined}
+      className="text-muted-foreground font-mono text-[11px] leading-none"
+    >
+      {formatShortTime(at)}
+    </time>
+  );
 }
 
 function Circle(props: { step: Step; selected: boolean; onClick: () => void }) {
@@ -80,6 +104,7 @@ function Circle(props: { step: Step; selected: boolean; onClick: () => void }) {
       <span className={cn("text-xs leading-tight", selected ? "font-semibold" : "text-muted-foreground")}>
         {step.title}
       </span>
+      <StepTime at={step.at} />
     </button>
   );
 }
@@ -90,8 +115,9 @@ function StepPanel({ project, detail, step }: { project: string; detail: TicketD
   let body: ReactNode;
   if (step.kind === "run") body = <TurnDetail project={project} ticket={detail.ticket.id} turn={step.turn} />;
   else if (step.kind === "ticketed") body = <TicketedBody project={project} detail={detail} />;
-  else if (step.kind === "review") body = <ReviewBody step={step} detail={detail} />;
-  else body = <MrBody step={step} detail={detail} />;
+  else if (step.kind === "feedback") body = <FeedbackBody step={step} detail={detail} />;
+  else if (step.kind === "mr") body = <MrBody step={step} detail={detail} />;
+  else body = <EndBody detail={detail} />;
   return (
     <div data-testid="turn-detail" className="flex flex-col gap-3 rounded-xl border border-border p-4">
       <h4 className="flex flex-wrap items-center gap-x-3 text-sm font-semibold">
@@ -111,7 +137,8 @@ function StepPanel({ project, detail, step }: { project: string; detail: TicketD
   );
 }
 
-/** The ticket's story as steps in a flow, oldest first: Ticketed, every run, each review round, its MR.
+/** The ticket's story as steps in a flow, oldest first, each with its time: Ticketed, every run, each push to
+ * its MR, each piece of feedback, the merge and the close.
  * Pressing a step opens it below: a one-line headline, then what it holds (why a run ran, what it did, how
  * it ended), then what to dig into for its kind. The latest step starts selected. */
 export function TicketTurns({ project, detail }: { project: string; detail: TicketDetail }) {

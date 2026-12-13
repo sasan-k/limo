@@ -86,12 +86,15 @@ test("turns are steps in order; pressing one shows what happened in it below", a
   const panel = await openTicket(inReview());
   const list = within(await panel.findByRole("region", { name: "turns" }));
   const steps = within(list.getByRole("list", { name: "steps in order" })).getAllByRole("button");
-  expect(steps.map((b) => b.textContent)).toEqual(["Ticketed", "Plan 1", "Build 1", "Build 2", "PR"]);
-  expect(steps[4]).toHaveAttribute("aria-pressed", "true"); // the latest starts shown
+  const names = steps.map((b) => b.getAttribute("aria-label")?.split(" ")[0]);
+  expect(names).toEqual(["Ticketed", "Plan", "Build", "Review", "Build", "PR"]);
+  const times = steps.map((b) => within(b).getByTestId("step-time").textContent);
+  expect(times).toEqual(["11-26 09:05", "11-26 09:05", "11-26 09:20", "11-26 09:50", "11-26 10:00", "—"]);
+  expect(steps[5]).toHaveAttribute("aria-pressed", "true"); // the latest starts shown
   expect(within(list.getByTestId("turn-detail")).getByTestId("step-headline")).toHaveTextContent(
     "Opened PR #51 · waiting for approval",
   );
-  fireEvent.click(steps[3]!);
+  fireEvent.click(steps[4]!);
   const shown = within(list.getByTestId("turn-detail"));
   expect(shown.getByText("Why")).toBeInTheDocument();
   expect(shown.getByText("$1.00")).toBeInTheDocument();

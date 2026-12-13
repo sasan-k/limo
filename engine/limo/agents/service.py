@@ -268,6 +268,17 @@ class RunService:
         """Every run of one ticket, newest first, with tokens and cost."""
         return [self.get(run.id) for run in self._stores.runs.for_ticket(project_id, ticket)]
 
+    def ticketed_at(self, project_id: str, requirement: str, before: str | None) -> str | None:
+        """When the requirement's tickets were last written before `before` (the ticket's first run or move):
+        the newest spec run that succeeded by then; with no activity yet, the newest one at all."""
+        specs = [
+            r.finished_at
+            for r in self._stores.runs.for_requirement(project_id, requirement)
+            if r.agent == "spec" and r.status == "succeeded" and r.finished_at
+        ]
+        earlier = [at for at in specs if before is None or at <= before]
+        return earlier[0] if earlier else None
+
     def ticket_extra_spend(self, project_id: str, ticket: str) -> list[TicketSpend]:
         """What the ticket cost outside its own runs (a token audit of it, batch plan shares, Summarize)."""
         return self._stores.cost.ticket_extra(project_id, ticket)

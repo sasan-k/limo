@@ -349,6 +349,7 @@ class ShippingService:
         if not self._push(project, ticket, subject):
             return
         if mr is not None:
+            self._mrs.log(mr.id, "Pushed the new commits")
             self._mrs.set_needs_push(mr.id, False)
             self._mrs.set_ask_pending(mr.id, "fix")
             if not self._taken_over(project, ticket, mr.number):
@@ -368,6 +369,8 @@ class ShippingService:
         self._mrs.add(NewMr(project.id, ticket, branch), ref)
         mr = self._mrs.open_for_ticket(project.id, ticket)
         if mr is not None:  # also for an MR an earlier, failed ship opened: its reviewers were never asked
+            said = f"Opened !{ref.number}" if opened else f"Uses !{ref.number}, already open on the branch"
+            self._mrs.log(mr.id, said)
             self._mrs.set_ask_pending(mr.id, "new")
         if self._taken_over(project, ticket, ref.number):
             self._announce(host_project, ticket, ref.number)
@@ -530,6 +533,8 @@ class ShippingService:
                 self._mrs.log(mr.id, f"Asked to review the fix again, {said}")
             else:
                 text = _ask(asked, mr.ticket)
+                who = ", ".join(f"@{u}" for u in asked)
+                self._mrs.log(mr.id, f"Asked {who} to review" if who else "Asked for a review")
             self._host.comment_merge_request(host_project, mr.number, f"{LIMO_MARK}\n{text}")
             self._mrs.set_asked(mr.id, status.head_sha)
             if answers is not None:
@@ -690,6 +695,7 @@ class ShippingService:
         setting, or one the host refused before (no pipeline yet), gets auto-merge now."""
         if mr.approved != status.approved:
             self._mrs.set_approved(mr.id, status.approved)
+            self._mrs.log(mr.id, "Approved" if status.approved else "Approval withdrawn")
         if status.auto_merge:
             state = ("on", "")
             self._mrs.log(mr.id, _merge_wait(status))

@@ -3083,6 +3083,8 @@ export interface components {
              * @default []
              */
             moves: components["schemas"]["TicketMove"][];
+            /** Ticketed At */
+            ticketed_at?: string | null;
             /**
              * Merge Log
              * @default []

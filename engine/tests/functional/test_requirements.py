@@ -277,3 +277,14 @@ def test_requirement_cost_is_its_spec_runs_plus_every_run_on_its_tickets(
             "cost": "3.000000",
         }
     ]
+
+
+def test_a_ticket_says_when_it_was_ticketed(client: TestClient, llm: FakeLlm, tmp_path: Path) -> None:
+    """The ticket's first step has a time: when the spec run that wrote it finished, before any run of it."""
+    add_cart_project(client, tmp_path)
+    _create(client)
+    llm.script = _ticket_outputs()
+    spec = _spec(client)
+    assert spec["status"] == "succeeded"
+    detail = client.get("/api/projects/shop/board/TKT-4").json()
+    assert detail["ticketed_at"] == client.get(f"/api/runs/{spec['id']}").json()["finished_at"]

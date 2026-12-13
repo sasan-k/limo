@@ -14,36 +14,52 @@ const run = (id: string, minute: number, over: Partial<Run>): Run => ({
   ...over,
 });
 
-const move = (minute: number, from: string, to: string) => ({
-  at: `2026-12-12T10:${String(minute).padStart(2, "0")}:00+00:00`,
+const at = (minute: number) => `2026-12-12T10:${String(minute).padStart(2, "0")}:00+00:00`;
+
+const move = (minute: number, from: string, to: string, reason = "") => ({
+  at: at(minute),
   from_status: from,
   to_status: to,
   by: "limo",
   run_id: null,
-  reason: "",
+  reason,
 });
 
+const line = (minute: number, text: string) => ({
+  number: 9,
+  at: at(minute),
+  last_at: at(minute),
+  tries: 1,
+  text,
+});
+
+const LOG = [
+  line(55, "Merged"),
+  line(51, "Auto-merge turned on"),
+  line(50, "Approved"),
+  line(41, "Asked to review the fix again, with the answers of round 2"),
+  line(26, "Asked to review the fix again, with the answers of round 1"),
+  line(17, "The host refused auto-merge; tried again on each check: no pipeline"),
+  line(16, "Asked @ana to review"),
+  line(15, "Opened !9"),
+];
+
+/** Ticketed → Build → MR opened → review comments → fix → MR updated → red pipeline → fix → MR updated →
+ * approved → merged → closed. */
 function story() {
   const note = "1. use casefold\n2. add a test";
   const runs = [
-    run("f2", 40, { agent: "build", args: "review=1", note }),
-    run("f1", 30, { agent: "build", args: "review=1", note }),
+    run("f2", 36, { agent: "build", args: "review=2", note: "The pipeline failed on abc." }),
+    run("f1", 21, { agent: "build", args: "review=1", note }),
     run("b1", 10, { agent: "build", output: "Built STEP-1 and STEP-2. Tests pass.\n\nMore." }),
   ];
   const moves = [
-    move(50, "review", "done"),
-    move(45, "verified", "review"),
-    move(25, "review", "planned"),
+    move(55, "review", "done", "MR !9 merged"),
+    move(40, "verified", "review"),
+    move(35, "review", "planned", "MR !9: pipeline failed: Build fixes it"),
+    move(25, "verified", "review"),
+    move(20, "review", "planned", "New comments on MR !9 from @ana: Build fixes them"),
     move(15, "verified", "review"),
-  ];
-  const log = [
-    {
-      number: 9,
-      at: "2026-12-12T10:20:00+00:00",
-      last_at: "2026-12-12T10:20:00+00:00",
-      tries: 1,
-      text: "Auto-merge turned on",
-    },
   ];
   const mr = {
     number: 9,
@@ -54,33 +70,38 @@ function story() {
     auto_merge: "on",
     auto_merge_error: "",
   };
-  const d = { ...detail(), runs, moves, merge_log: log, ticket: { ...detail().ticket, mr } } as TicketDetail;
+  const ticket = { ...detail().ticket, mr, status: "done", issue: { number: 4, url: "i" } };
+  const d = {
+    ...detail(),
+    runs,
+    moves,
+    merge_log: LOG,
+    ticket,
+    ticketed_at: at(1),
+  } as TicketDetail;
   return { d, runs, moves };
 }
 
-test("steps go by time: each push to the MR is a step, a review round before the pass that fixed it", () => {
+test("every step goes by time with a short line on what was done", () => {
   const { d, runs, moves } = story();
   const list = steps(d, turns(runs, moves, []));
-  expect(list.map((s) => s.title)).toEqual([
-    "Ticketed",
-    "Build 1",
-    "MR",
-    "Review 1",
-    "Fix review round 1",
-    "Fix review round 1 · try 2",
-    "MR",
-    "Merged",
+  expect(list.map((s) => [s.title, s.headline])).toEqual([
+    ["Ticketed", "Made from RQ-1: 1 scenario"],
+    ["Build 1", "Built STEP-1 and STEP-2."],
+    ["MR opened", "Opened MR #9 · asked for review · auto-merge refused"],
+    ["Review", "@ana asked for 2 changes: Build fixes them"],
+    ["Fix review round 1", expect.any(String)],
+    ["MR updated", "Pushed the fix to MR #9 · asked for review"],
+    ["Build failed", "The pipeline failed: Build fixes it"],
+    ["Fix review round 2", expect.any(String)],
+    ["MR updated", "Pushed the fix to MR #9 · asked for review"],
+    ["Approved", "The reviewers approved · auto-merge set"],
+    ["Merged", "MR #9 merged by auto-merge"],
+    ["Closed", "Ticket done · issue #4 closed"],
   ]);
-  expect(list.map((s) => s.headline)).toEqual([
-    "Made from RQ-1: 1 scenario",
-    "Built STEP-1 and STEP-2.",
-    "Opened MR #9",
-    "The reviewers asked for 2 changes",
-    expect.any(String),
-    expect.any(String),
-    "Updated MR #9",
-    "MR #9 merged",
-  ]);
-  const first = list[2] as Extract<Step, { kind: "mr" }>;
-  expect(first.log.map((e) => e.text)).toEqual(["Auto-merge turned on"]); // its lines, up to the next push
+  const times = list.map((s) => s.at);
+  expect(times.every((t) => t !== null)).toBe(true);
+  expect([...times].sort()).toEqual(times);
+  const review = list[3] as Extract<Step, { kind: "feedback" }>;
+  expect(review.comments).toBe("1. use casefold\n2. add a test");
 });
