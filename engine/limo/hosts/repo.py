@@ -113,6 +113,22 @@ class MergeRequestRepo:
             conn.close()
         return {row["ticket"]: _record(row) for row in rows}
 
+    def all_for_ticket(self, project_id: str, ticket: str) -> list[MrRecord]:
+        """Every MR/PR of the ticket, any state, oldest first."""
+        conn = connect(self._db_path)
+        try:
+            rows = conn.execute(
+                "SELECT id, project_id, ticket, number, url, branch, state,"
+                " last_review_id, needs_push, auto_merge_pending, ask_pending, checked_sha, ruled, seen,"
+                " approved, auto_merge, auto_merge_error, asked_sha, answered, quiet_asked"
+                " FROM merge_requests"
+                " WHERE project_id = ? AND ticket = ? ORDER BY id",
+                (project_id, ticket),
+            ).fetchall()
+        finally:
+            conn.close()
+        return [_record(row) for row in rows]
+
     def open_for_ticket(self, project_id: str, ticket: str) -> MrRecord | None:
         for record in self.open_for(project_id):
             if record.ticket == ticket:

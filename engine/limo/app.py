@@ -103,6 +103,7 @@ from limo.runner.tickets import TicketBoard
 from limo.store.db import migrate
 from limo.summary.repo import SummaryRepo
 from limo.summary.service import SummarySources, TicketSummarizer, api_backend, cli_backend
+from limo.summary.troubleshoot import TroubleshootReport, TroubleshootSources
 from limo.vcs.git import GitOps
 from limo.vcs.ticket_branches import TicketBranchRepo
 from limo.vcs.views import PlanViews
@@ -422,7 +423,17 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     summary_sources = SummarySources(
         ProjectRepo(settings.db_path), board_service, auditor, SummaryRepo(settings.db_path)
     )
-    app.include_router(summary_router(TicketSummarizer(summary_sources, summary_backend)))
+    troubleshoot = TroubleshootReport(
+        TroubleshootSources(
+            ProjectRepo(settings.db_path),
+            board_service,
+            auditor,
+            MergeRequestRepo(settings.db_path),
+            RunReports(RunRepo(settings.db_path), ProjectRepo(settings.db_path), settings.tickets_dir),
+            worktrees,
+        )
+    )
+    app.include_router(summary_router(TicketSummarizer(summary_sources, summary_backend), troubleshoot))
     app.include_router(budget_router(budget))
     app.include_router(inbox_router(runner))
     app.include_router(requirements_router(requirements))

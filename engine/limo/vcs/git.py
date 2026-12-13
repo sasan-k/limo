@@ -541,3 +541,28 @@ class GitOps:
         if result.code != 0:
             raise GitError(result.stderr)
         return result.stdout
+
+    def state_lines(self, workspace: Path, branch: str, base: str) -> list[str]:
+        """How a ticket's branch stands, for a troubleshooting report; read-only, as of the last fetch: HEAD,
+        origin's copy, commits ahead/behind, a merge in progress, uncommitted files, the latest commits."""
+
+        def out(*args: str) -> str:
+            result = self._git(workspace, *args)
+            return result.stdout.strip() if result.code == 0 else f"(git {args[0]} failed)"
+
+        head = out("rev-parse", "--abbrev-ref", "HEAD")
+        ahead = out("rev-list", "--count", f"origin/{branch}..HEAD")
+        behind = out("rev-list", "--count", f"HEAD..origin/{base}")
+        lines = [
+            f"- checked out: {head} at {out('log', '-1', '--format=%h %s')}",
+            f"- origin/{branch}: {out('log', '-1', '--format=%h %s', f'origin/{branch}', '--')}",
+            f"- local commits not on origin/{branch}: {ahead}",
+            f"- commits on origin/{base} the branch lacks: {behind}",
+            f"- merge in progress: {'yes' if self.merging(workspace) else 'no'}",
+        ]
+        status = out("status", "--porcelain", "--", ".", ":(exclude)work").splitlines()
+        lines.append(f"- uncommitted files: {len(status)}")
+        lines += [f"  - {line}" for line in status[:30]]
+        lines.append("- latest commits:")
+        lines += [f"  - {line}" for line in out("log", "-8", "--format=%h %ad %s", "--date=iso").splitlines()]
+        return lines

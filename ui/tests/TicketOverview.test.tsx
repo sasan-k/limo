@@ -131,6 +131,7 @@ test("actions sit in a ⋯ menu beside the title; Escape closes the menu, not th
     "Check MR",
     "Fix on MR…",
     "What happened?",
+    "Troubleshooting report",
     "Summarize",
   ]);
   fireEvent.keyDown(menu.getByRole("menuitem", { name: "Check MR" }), { key: "Escape" });

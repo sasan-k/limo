@@ -1,4 +1,4 @@
-import { Activity, Hammer, ListStart, RefreshCw, ScrollText, Undo2, Wrench } from "lucide-react";
+import { Activity, Bug, Hammer, ListStart, RefreshCw, ScrollText, Undo2, Wrench } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { useQueue } from "@/api/board";
@@ -8,9 +8,10 @@ import { mrOutcome, useCheckMr } from "@/components/CheckMrButton";
 import { activityRun, RunActivityPanel } from "@/components/RunActivity";
 import { startBuildState, useStartBuild } from "@/components/StartBuildButton";
 import { TicketFeedback } from "@/components/TicketFeedback";
+import { TroubleshootPanel } from "@/components/TroubleshootPanel";
 import { SummaryCard, useTicketSummary } from "@/components/TicketSummary";
 
-type Panel = "build" | "activity";
+type Panel = "build" | "activity" | "troubleshoot";
 type Props = { project: string; queued: boolean; detail: TicketDetail };
 type Part = { actions: MenuAction[]; notes: string[] };
 
@@ -79,6 +80,7 @@ function panelActions(detail: TicketDetail, toggle: (p: Panel) => () => void): M
       icon: Activity,
       onSelect: toggle("activity"),
     });
+  actions.push({ label: "Troubleshooting report", icon: Bug, onSelect: toggle("troubleshoot") });
   return actions;
 }
 
@@ -95,6 +97,9 @@ function Below(props: { notes: string[]; panel: Panel | null; project: string; d
         <div className="rounded-xl border border-border p-3">
           <TicketFeedback project={props.project} id={props.detail.ticket.id} />
         </div>
+      )}
+      {props.panel === "troubleshoot" && (
+        <TroubleshootPanel project={props.project} ticket={props.detail.ticket.id} />
       )}
       {props.panel === "activity" && activity.run && (
         <RunActivityPanel run={activity.run} live={activity.live} />

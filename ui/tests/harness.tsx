@@ -42,6 +42,11 @@ export function serveCards(cards: { current: AgentCard[] }, status = 200): void 
 
 export type ApiCall = { method: string; path: string; body: unknown };
 
+/** A GET answer served as plain text, not JSON (a report endpoint). */
+export class PlainText {
+  constructor(readonly text: string) {}
+}
+
 /** Engine stub for any GET path in `routes.current` (else 404); records every call in the returned list.
  * A route value `{ status, body }` under key `"POST <path>"` answers that POST. */
 export function serveApi(routes: { current: Record<string, unknown> }): ApiCall[] {
@@ -57,7 +62,10 @@ export function serveApi(routes: { current: Record<string, unknown> }): ApiCall[
       const key = bare in routes.current ? bare : bare.replace(/\?docs=false$/, "");
       if (!(key in routes.current)) return new Response("{}", { status: 404 });
       const value = routes.current[key];
-      if (method === "GET") return new Response(JSON.stringify(value), { status: 200 });
+      if (method === "GET") {
+        const body = value instanceof PlainText ? value.text : JSON.stringify(value);
+        return new Response(body, { status: 200 });
+      }
       const reply = value as { status: number; body: unknown };
       return new Response(JSON.stringify(reply.body), { status: reply.status });
     }),
