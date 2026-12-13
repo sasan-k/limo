@@ -3,6 +3,7 @@ import { ExternalLink } from "lucide-react";
 
 import { getJson } from "@/api/client";
 import type { InboxItem, TicketDetail } from "@/api/types";
+import { AgentCosts } from "@/components/TicketSpend";
 import { autoMergeText } from "@/components/TicketChips";
 import { formatTokens, formatTokensShort, formatUsd, totalTokens } from "@/lib/format";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -108,7 +109,8 @@ function timeParts(d: TicketDetail, now: number): string[] {
 function Numbers({ detail: d, now }: { detail: TicketDetail; now: number }) {
   const cost = d.runs.reduce((t, r) => t + Number(r.cost ?? 0), 0);
   const tokens = d.runs.reduce((t, r) => t + totalTokens(r), 0);
-  const quiet = [...loopParts(d), ...timeParts(d, now)];
+  const tools = d.runs.reduce((t, r) => t + (r.tool_calls ?? 0), 0);
+  const quiet = [...loopParts(d), `${tools} tool calls`, ...timeParts(d, now)];
   return (
     <div className="flex flex-col gap-1">
       <p className="flex flex-wrap items-baseline gap-x-6">
@@ -127,6 +129,7 @@ function Numbers({ detail: d, now }: { detail: TicketDetail; now: number }) {
       <p data-testid="ticket-numbers" className="text-muted-foreground text-sm">
         {quiet.join(" · ")}
       </p>
+      <AgentCosts runs={d.runs} />
     </div>
   );
 }

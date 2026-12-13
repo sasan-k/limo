@@ -1,7 +1,6 @@
 import { Undo2 } from "lucide-react";
 
 import type { BoardTicket, TicketMove } from "@/api/types";
-import { formatTime, statusLabel } from "@/lib/format";
 
 /** Board order of the stages; a status outside it (blocked, abandoned, awaiting approval) sorts last. */
 const ORDER = ["todo", "planned", "built", "verified", "review", "done"];
@@ -29,36 +28,5 @@ export function MovedBack({ ticket }: { ticket: BoardTicket }) {
       <Undo2 aria-hidden className="mt-0.5 size-3.5 shrink-0" />
       <span className="line-clamp-2">{move.reason}</span>
     </span>
-  );
-}
-
-function who(move: TicketMove): string {
-  if (move.by === "limo") return "Limo";
-  if (move.by === "fx") return "fx";
-  return `${move.by} run`;
-}
-
-/** In the ticket details: every status change, newest first, with who made it and why. */
-export function TicketHistory({ moves }: { moves: TicketMove[] }) {
-  return (
-    <>
-      {moves.length === 0 ? (
-        <p className="text-muted-foreground text-sm">No moves yet.</p>
-      ) : (
-        <ol className="flex flex-col gap-2">
-          {moves.map((m, i) => (
-            <li key={`${m.at}-${i}`} data-field="move" className="flex flex-col gap-0.5 text-sm">
-              <span className="text-muted-foreground text-xs">
-                {formatTime(m.at)} · {who(m)}
-              </span>
-              <span className="font-medium">
-                {statusLabel(m.from_status)} → {statusLabel(m.to_status)}
-              </span>
-              <span className="text-muted-foreground">{m.reason}</span>
-            </li>
-          ))}
-        </ol>
-      )}
-    </>
   );
 }

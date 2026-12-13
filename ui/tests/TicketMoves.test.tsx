@@ -57,16 +57,3 @@ test("a card moved forward shows no reason line", async () => {
   const card = within(await screen.findByTestId("ticket-TKT-1"));
   expect(card.queryByText(BUILT.reason)).toBeNull();
 });
-
-test("ticket details list every move, newest first, with who and why", async () => {
-  open(withMove(BACK), [BACK, BUILT]);
-  fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
-  const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
-  const history = within(await panel.findByRole("region", { name: "history" }));
-  const moves = history.getAllByRole("listitem");
-  expect(moves[0]).toHaveTextContent("blocked → todo");
-  expect(moves[0]).toHaveTextContent("Limo");
-  expect(moves[0]).toHaveTextContent(BACK.reason);
-  expect(moves[1]).toHaveTextContent("planned → built");
-  expect(moves[1]).toHaveTextContent("build run");
-});

@@ -58,7 +58,7 @@ function serveSpend(): void {
   });
 }
 
-test("ticket details sum cost, tokens and tool calls of its runs per agent, with totals", async () => {
+test("ticket details show cost and tokens up top, with each agent's spend in a small pill", async () => {
   serveSpend();
   await open("Board");
   fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
@@ -69,13 +69,9 @@ test("ticket details sum cost, tokens and tool calls of its runs per agent, with
   const build = within(panel.getByTestId("cost-build"));
   expect(build.getByText("2 runs")).toBeInTheDocument();
   expect(build.getByText("$1.75")).toBeInTheDocument();
-  expect(within(panel.getByTestId("cost-total")).getByText("$2.15")).toBeInTheDocument();
-  expect(within(panel.getByTestId("tokens-total")).getByText("50,000 tokens")).toBeInTheDocument();
   expect(build.getByText("50k tok")).toBeInTheDocument();
   expect(build.getByText("30 calls")).toBeInTheDocument();
-  expect(within(panel.getByTestId("tools-total")).getByText("30")).toBeInTheDocument();
-  const kinds = within(panel.getByRole("list", { name: "tokens by kind" }));
-  expect(kinds.getByText("cache read").nextSibling).toHaveTextContent("40k");
+  expect(panel.getByTestId("ticket-numbers")).toHaveTextContent("30 tool calls");
   expect(panel.getByTestId("ticket-cost")).toHaveTextContent("$2.15");
   expect(panel.getByTestId("ticket-tokens")).toHaveTextContent("50k");
   // the newest turn starts open with its numbers

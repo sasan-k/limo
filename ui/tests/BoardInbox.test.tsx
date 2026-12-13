@@ -107,7 +107,8 @@ test("FT-13.12 clicking a ticket opens its scenarios, plan and runs; Close dismi
   const scenarios = panel.getByRole("region", { name: "scenarios" });
   expect(await within(scenarios).findByText("Scenario:")).toHaveAttribute("data-kind", "keyword");
   expect(scenarios).toHaveTextContent("Scenario: Cart shows a total");
-  await foldShows(panel, { step: /^Plan 1/, fold: "The plan", label: "plan" }, "1. add total()");
+  fireEvent.click(panel.getByRole("button", { name: /^Plan 1/ }));
+  expect(await panel.findByText(/add total\(\)/)).toBeInTheDocument(); // the plan, open at once
   fireEvent.click(panel.getByRole("button", { name: "Close" }));
   expect(screen.queryByRole("dialog")).toBeNull();
 });

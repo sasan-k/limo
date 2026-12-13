@@ -110,6 +110,8 @@ test("a ticket in review shows its overview, actions and turns with AA contrast"
     await turns.getByRole("button", { name: /^Verify 1/ }).click();
     await expect(turns.getByTestId("step-headline")).toContainText("pytest: 2 failed");
     await expect(turns.getByTestId("turn-detail")).toContainText("Why");
+    await turns.getByRole("button", { name: /^Plan 1/ }).click();
+    await expect(turns.getByTestId("turn-detail")).toContainText("Done");
     await expect(panel.getByTestId("ticket-cost")).toBeVisible();
     if (process.env.SHOT_DIR) await panel.screenshot({ path: `${process.env.SHOT_DIR}/ticket-${mode}.png` });
     expect((await new AxeBuilder({ page }).withRules(["color-contrast"]).analyze()).violations).toEqual([]);

@@ -100,7 +100,7 @@ function Result({ turn }: { turn: Turn }) {
 }
 
 /** Why it ran, its numbers, what to open for its kind, its full report and context: all under More details. */
-function MoreDetails({ project, ticket, turn }: { project: string; ticket: string; turn: Turn }) {
+function MoreDetails({ turn }: { turn: Turn }) {
   return (
     <Fold label="more details" title="More details">
       <dl className="grid grid-cols-[6.5rem_1fr] gap-x-3 gap-y-2 text-sm">
@@ -111,9 +111,25 @@ function MoreDetails({ project, ticket, turn }: { project: string; ticket: strin
         </dd>
       </dl>
       <Numbers turn={turn} />
-      <Deeper project={project} ticket={ticket} turn={turn} />
+      <Deeper turn={turn} />
       <Report run={turn.run} />
     </Fold>
+  );
+}
+
+/** A finished plan opened: when it was done and how long it took, then the plan itself. */
+function PlanDone({ project, ticket, turn }: { project: string; ticket: string; turn: Turn }) {
+  const { run } = turn;
+  return (
+    <>
+      <p className="text-muted-foreground text-sm">
+        Done {formatTime(run.finished_at ?? run.created_at)}
+        {turn.seconds !== null && ` · took ${formatSpan(turn.seconds)}`}
+      </p>
+      <section aria-label="plan">
+        <DocBody project={project} id={ticket} pick="plan" />
+      </section>
+    </>
   );
 }
 
@@ -124,23 +140,24 @@ export function TurnDetail({ project, ticket, turn }: { project: string; ticket:
   const live = run.status === "running" || run.status === "queued";
   return (
     <>
-      {live ? <RunLive runId={run.id} live /> : <Result turn={turn} />}
-      {!live && <WhatHappened runId={run.id} />}
-      <MoreDetails project={project} ticket={ticket} turn={turn} />
+      {live && <RunLive runId={run.id} live />}
+      {!live && run.agent === "plan" && <PlanDone project={project} ticket={ticket} turn={turn} />}
+      {!live && run.agent !== "plan" && (
+        <>
+          <Result turn={turn} />
+          <WhatHappened runId={run.id} />
+        </>
+      )}
+      <MoreDetails turn={turn} />
     </>
   );
 }
 
 /** What to open for the run's kind, each folded. */
-function Deeper({ project, ticket, turn }: { project: string; ticket: string; turn: Turn }) {
+function Deeper({ turn }: { turn: Turn }) {
   const { run, audit } = turn;
   return (
     <>
-      {run.agent === "plan" && (
-        <Fold label="plan" title="The plan" lazy>
-          <DocBody project={project} id={ticket} pick="plan" />
-        </Fold>
-      )}
       {reviewRound(run) && run.note && (
         <Fold label="comments it took" title="The comments it took">
           <RichText text={run.note} className="text-sm" />

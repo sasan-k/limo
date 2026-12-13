@@ -71,6 +71,6 @@ test("no merge log before the ticket has an MR", async () => {
   open([]);
   fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
   const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
-  await panel.findByRole("region", { name: "history" });
-  expect(panel.queryByRole("region", { name: "merge-log" })).toBeNull();
+  await panel.findByRole("list", { name: "steps in order" });
+  expect(panel.queryByRole("button", { name: /^MR / })).toBeNull();
 });

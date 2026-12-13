@@ -5,12 +5,9 @@ import type { RefObject } from "react";
 
 import { getJson } from "@/api/client";
 import type { TicketDetail } from "@/api/types";
-import { Fold } from "@/components/Fold";
 import { ErrorNote, Loading } from "@/components/Notice";
-import { TicketHistory } from "@/components/TicketMoves";
 import { TicketApproval } from "@/components/TicketApproval";
 import { TicketHold } from "@/components/TicketHold";
-import { TicketSpend } from "@/components/TicketSpend";
 import { Button } from "@/components/ui/button";
 import { useTicketActions } from "@/components/TicketActionBar";
 import { TicketOverview } from "@/components/TicketOverview";
@@ -29,25 +26,11 @@ function Waits({ project, detail }: { project: string; detail: TicketDetail }) {
 }
 
 function Body({ project, detail }: { project: string; detail: TicketDetail }) {
-  return (
-    <>
-      <TicketTurns project={project} detail={detail} />
-      <div className="flex flex-col gap-3">
-        {detail.runs.length > 0 && (
-          <Fold label="cost by agent" title="Cost, tokens and tool calls">
-            <TicketSpend runs={detail.runs} />
-          </Fold>
-        )}
-        <Fold label="history" title="History">
-          <TicketHistory moves={detail.moves} />
-        </Fold>
-      </div>
-    </>
-  );
+  return <TicketTurns project={project} detail={detail} />;
 }
 
 /** A loaded ticket: its overview with the ⋯ actions menu beside the title, what waits on it, what an action
- * opened or reported, then its steps (each opens what belongs to it), cost and history. */
+ * opened or reported, then its steps (each opens what belongs to it). */
 function Loaded(props: { project: string; detail: TicketDetail; queued: boolean; now: number }) {
   const { project, detail } = props;
   const actions = useTicketActions({ project, queued: props.queued, detail });
