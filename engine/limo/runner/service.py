@@ -160,7 +160,9 @@ class RunnerService:
             return self._dispatch(project, data)
         if self._ship_pending(project, states):
             return StepResult(run=None, reason="shipped")
-        planned = {t for t in ready if (Path(project.workspace) / plan_rel(t)).is_file()}
+        batching = self._batching(project)  # a plan the batch wrote, ticket not set planned yet: no re-plan
+        has_plan = {t for t in ready if (Path(project.workspace) / plan_rel(t)).is_file()}
+        planned = has_plan - batching
         started = self._current_started(project, states)
         target = self._target(states, [t for t in ready if t in planned], (active, started))
         if isinstance(target, str):
@@ -253,6 +255,16 @@ class RunnerService:
             except OSError as e:
                 raise ExternalError("view_failed", f"could not prepare the plan view: {e}") from e
             return self._runs.start(project.name, RunIn(agent="plan", args=BATCH, note=" ".join(tickets)))
+
+    def _batching(self, project: Project) -> set[str]:
+        """Tickets a queued or running batch plan covers (named in its note). The batch writes each plan
+        before it sets the ticket planned: in between, a todo ticket with a plan is not a re-plan."""
+        return {
+            t
+            for r in self._runs.runs_for_agent(project.id, "plan", 20)
+            if r.args == BATCH and r.status in ("queued", "running")
+            for t in (r.note or "").split()
+        }
 
     def _planning(self, project: Project) -> frozenset[str]:
         """Tickets whose planning has started: a plan run of them is under way (a batch names them in its

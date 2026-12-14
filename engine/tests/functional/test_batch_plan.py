@@ -6,6 +6,7 @@ import subprocess
 import threading
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from limo.config import Settings
@@ -190,3 +191,27 @@ def test_a_re_plan_on_a_branch_that_conflicts_with_main_is_told_so(
     run = client.post(STEP).json()["run"]
     assert (run["agent"], run["ticket"]) == ("plan", "TKT-1")
     assert "limo/TKT-1: 1 commits behind origin/main" in run["note"]
+
+
+@pytest.mark.parametrize("settings", [{"max_concurrent_tickets": 2}], indirect=True)
+def test_a_ticket_the_batch_already_wrote_a_plan_for_is_not_replanned_while_the_batch_runs(
+    client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
+) -> None:
+    """The batch writes TKT-1's plan, then sets it planned a few turns later: in between, the ticket is todo
+    with a plan file, and a runner step must not start a re-plan of it beside the batch."""
+    _fresh_cart(client, settings, tmp_path)
+    gate = threading.Event()
+
+    def slow(request: object) -> object:
+        gate.wait(5)
+        return final()
+
+    llm.responder = slow
+    run = client.post(PLAN).json()
+    plans = settings.workspaces_dir / "shop" / "work" / "plans"
+    (plans / "TKT-1.md").write_text("# TKT-1 plan\n")  # written by the batch; status still todo
+    step = client.post(STEP).json()
+    gate.set()
+    wait_run(client, run["id"])
+    assert step["run"] is None, step
+    assert step["reason"] == "no_ready_ticket"
