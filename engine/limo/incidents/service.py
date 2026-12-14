@@ -443,7 +443,7 @@ class IncidentService:
         state = next((s for s in states if s.id == incident.ticket), None)
         status = state.status if state is not None else "-"
         latest = self._runs.latest_for_ticket(project.id, incident.ticket)
-        k = self._repo.count_for(project.id, incident.ticket) + 1
+        k = self._repo.next_k(project.id, incident.ticket)
         lines = [
             f"# Incident {incident.ticket} #{k}",
             "- trigger: human-reply",
@@ -475,7 +475,7 @@ class IncidentService:
         human-directed action."""
         self.close_for_ticket(project.id, state.id, "a new request to the resolver")
         latest = self._runs.latest_for_ticket(project.id, state.id)
-        k = self._repo.count_for(project.id, state.id) + 1
+        k = self._repo.next_k(project.id, state.id)
         lines = [
             f"# Incident {state.id} #{k}",
             "- trigger: human-request",
@@ -548,7 +548,7 @@ class IncidentService:
         found: tuple[str, str | None],
     ) -> StepResult:
         trigger, run_id = found
-        k = self._repo.count_for(project.id, state.id) + 1
+        k = self._repo.next_k(project.id, state.id)
         lines = [
             f"# Incident {state.id} #{k}",
             f"- trigger: {trigger}",
@@ -580,7 +580,7 @@ class IncidentService:
 
     def escalate_ticket(self, project: Project, ticket: str, run_id: str, summary: str) -> StepResult:
         """Open a `limits` incident as needs_human and escalate it (a reject at the attempt limit)."""
-        k = self._repo.count_for(project.id, ticket) + 1
+        k = self._repo.next_k(project.id, ticket)
         lines = [
             f"# Incident {ticket} #{k}",
             "- trigger: limits",
@@ -600,7 +600,7 @@ class IncidentService:
         what is left and that an agent can do it, it acts (a fix pass, a reply on the MR, the failed jobs
         again); else it tells the person in plain words what is left and what to do. The newest comments wait
         in the review report; Retry build sends them to a fix pass."""
-        k = self._repo.count_for(project.id, ticket) + 1
+        k = self._repo.next_k(project.id, ticket)
         latest = self._runs.latest_for_ticket(project.id, ticket)
         workspace = Path(project.workspace)
         lines = [f"# Incident {ticket} #{k}", "- trigger: review-rounds", f"- review rounds: {rounds}"]
@@ -689,7 +689,7 @@ class IncidentService:
                 self._repo.close(row.id, "resolved", json.dumps({"type": "superseded"}))
         workspace = Path(project.workspace)
         latest = self._runs.latest_for_ticket(project.id, ticket)
-        k = self._repo.count_for(project.id, ticket) + 1
+        k = self._repo.next_k(project.id, ticket)
         review = latest_review(workspace, ticket)
         lines = [
             f"# Incident {ticket} #{k}",
@@ -721,7 +721,7 @@ class IncidentService:
             return False, blocked
         workspace = Path(project.workspace)
         latest = self._runs.latest_for_ticket(project.id, ticket)
-        k = self._repo.count_for(project.id, ticket) + 1
+        k = self._repo.next_k(project.id, ticket)
         lines = [
             f"# Incident {ticket} #{k}",
             f"- trigger: {STALLED}",
@@ -738,11 +738,11 @@ class IncidentService:
         if not person:
             row = _new_row(ticket, k, STALLED, "open", latest.id if latest else None)
             if not self._record(project, row):
-                return False, "another engine opened it first"
+                return False, f"incident #{k} exists already (another engine opened it first)"
             return True, f"incident #{k}; the resolver starts on the next runner step"
         row = _new_row(ticket, k, STALLED, "needs_human", latest.id if latest else None)
         if not self._record(project, row):
-            return False, "another engine opened it first"
+            return False, f"incident #{k} exists already (another engine opened it first)"
         summary = "Its MR has not moved, and the resolver's tries did not move it."
         self._escalate(
             project, row, summary, "Look at the MR: merge it, answer the reviewer, or press Retry build."
@@ -782,7 +782,7 @@ class IncidentService:
             return False
         workspace = Path(project.workspace)
         latest = self._runs.latest_for_ticket(project.id, ticket)
-        k = self._repo.count_for(project.id, ticket) + 1
+        k = self._repo.next_k(project.id, ticket)
         lines = [
             f"# Incident {ticket} #{k}",
             f"- trigger: {QUESTIONS}",

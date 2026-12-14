@@ -166,11 +166,13 @@ class IncidentRepo:
         finally:
             conn.close()
 
-    def count_for(self, project_id: str, ticket: str) -> int:
+    def next_k(self, project_id: str, ticket: str) -> int:
+        """The ticket's next incident number: one past the highest (not the count: migration 051 removed
+        duplicate numbers, leaving gaps, and count + 1 then hit a number in use on every try)."""
         conn = connect(self._db_path)
         try:
             row = conn.execute(
-                "SELECT COUNT(*) FROM incidents WHERE project_id = ? AND ticket = ?",
+                "SELECT COALESCE(MAX(k), 0) + 1 FROM incidents WHERE project_id = ? AND ticket = ?",
                 (project_id, ticket),
             ).fetchone()
         finally:

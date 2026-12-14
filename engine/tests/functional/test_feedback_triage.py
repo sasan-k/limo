@@ -12,7 +12,10 @@ from fastapi.testclient import TestClient
 
 from limo.config import Settings
 from limo.hosts.ports import LIMO_MARK, ReviewComment
+from limo.incidents.models import IncidentRow
+from limo.incidents.repo import IncidentRepo
 from limo.llm.ports import LlmRequest, LlmResponse
+from limo.projects.repo import ProjectRepo
 from tests.builders import add_cart_project, get_status, set_status, wait_run
 from tests.fakes.host import FakeHost
 from tests.fakes.llm import FakeLlm, final, tool_use
@@ -427,6 +430,24 @@ def test_every_check_of_a_quiet_mr_says_why_the_resolver_has_it_or_not(
     assert _watch(client).startswith("Handed to the resolver (try 2): incident #2")
     log = (settings.data_dir / "engine.log").read_text()
     assert "TKT-1 MR !1 check: Nothing to do" in log and "resolver: Not handed: triage is off" in log
+
+
+@TRIAGE
+def test_a_ticket_whose_incident_numbers_have_a_gap_still_gets_a_new_incident(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    """TKT-46: migration 051 removed incidents with a duplicate number, leaving a gap; the next number was the
+    count + 1, a number in use, so every stall hand-over was refused ("another engine opened it first")."""
+    _in_review(client, llm, settings, tmp_path)
+    host.mrs[1].ci = "success"
+    shop = ProjectRepo(settings.db_path).get_by_name("shop")
+    assert shop is not None
+    project = shop.id
+    IncidentRepo(settings.db_path).add(
+        project, IncidentRow("old", "TKT-1", 2, "blocked", "resolved", None, None, None)
+    )  # one incident, numbered 2: #1 is the gap
+    _quiet_checks(client, 2)
+    assert _watch(client).startswith("Handed to the resolver (try 1): incident #3")
 
 
 PROXIMA = "group_72324_bot_096f5469"  # the bot's login; it answers to @proxima
