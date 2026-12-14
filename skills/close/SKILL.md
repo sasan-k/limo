@@ -1,6 +1,6 @@
 ---
 name: factory-close
-description: Factory stage 5. After a ticket is verified (or abandoned), apply its doc updates to the context snapshot, reconcile them with the actual code, flip ADR statuses, and hand the ticket to review.
+description: Factory stage 5. After a ticket is verified, or built with its doc updates left unapplied (or abandoned), apply its doc updates to the context snapshot, reconcile them with the actual code, flip ADR statuses, and hand the ticket to review.
 argument-hint: TKT-n [abandon]
 ---
 # Close (stage 5)
@@ -14,6 +14,8 @@ argument-hint: TKT-n [abandon]
   know where to look. Every tool result stays in your context for every later turn.
 
 ## Steps — ship (ticket status `verified`)
+Without the Verify stage the engine sends a built ticket here only when its branch left a `context/` file the
+plan's Doc updates name untouched: apply those first; still check the rest against the code.
 1. For each doc-update line: compare with the actual code. Code wins; note differences as drift.
 2. Apply each update to its `context/` file as a minimal edit. Keep files ≤ 60 lines (split if needed).
 3. Proposed ADRs from this ticket: `fx adr context ADR-n accepted`

@@ -104,6 +104,9 @@ fix to the same MR and asks them to review again. Every round costs a full revie
 5. **Pre-review gate** (below).
 6. A comment that states a general rule (true beyond this ticket) and is not in `context/code-rules.md`: add
    it there as one line under the matching section.
+   **Context stays true:** a fix that changes what a `context/` file states (an endpoint, a field, a table, a
+   screen, a command, a config key, a term): edit that line there too (`grep` `context/` for the name you
+   changed; minimal `edit_file`). It ships in this push; nothing else updates it before the merge.
 7. Report `work/reports/TKT-n-build-review-<k>.md`: one line per item, nothing else:
    `✅ <n>. <ask> → <what changed> · proof: <check and result>` or `❓ <n>. <ask> → <question>`.
    It is posted on the MR as is: write to the reviewer, never name the tool that runs you (say "the agent").

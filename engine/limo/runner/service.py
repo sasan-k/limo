@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
+from limo.agents.context_pack import doc_files
 from limo.agents.models import NOTE_LIMIT, Run, RunIn
 from limo.agents.plan_context import BATCH
 from limo.agents.service import RunService
@@ -23,7 +24,7 @@ from limo.incidents.service import IncidentService, Stage
 from limo.projects.models import Project
 from limo.projects.repo import ProjectRepo
 from limo.projects.ticket_repos import ProjectRepos
-from limo.requirements.paths import plan_rel
+from limo.requirements.paths import plan_rel, reports_dir
 from limo.requirements.service import RequirementService
 from limo.runner.models import PollResult, StepResult
 from limo.runner.repo import QueueRepo, StartedRepo
@@ -464,6 +465,11 @@ class RunnerService:
                 return True
             if state.status == "built" and not self._verify:
                 ref = TicketRef(Path(project.workspace), project.name, state.id)
+                missing = self._docs_missing(project, state.id)
+                if missing:  # Close applies them, checked against the code, then sets review
+                    why = f"Build left its doc updates unapplied ({', '.join(missing)}): Close applies them"
+                    self._board.set_status(ref, "verified", why)
+                    return True
                 self._board.set_status(ref, "review", "Build finished; its MR opens for review")
                 state = replace(state, status="review")
             if state.status == "review" and self._shipping.needs_ship(project.id, state.id):
@@ -471,6 +477,21 @@ class RunnerService:
                 self._shipping.ship(project, state.id, waiting=waiting)
                 return True
         return False
+
+    def _docs_missing(self, project: Project, ticket: str) -> list[str]:
+        """The `context/` files the plan's Doc updates change that the ticket's branch left untouched; none
+        once a Close ran after the plan last changed (it reconciled them with the code: code wins)."""
+        workspace = Path(project.workspace)
+        plan = workspace / plan_rel(ticket)
+        if not plan.is_file():
+            return []
+        closes = list(reports_dir(workspace).glob(f"{ticket}-close*.md"))
+        if any(c.stat().st_mtime >= plan.stat().st_mtime for c in closes):
+            return []
+        try:
+            return self._worktrees.untouched(project, ticket, doc_files(plan.read_text()))
+        except GitError:
+            return []
 
     def _finish_merged(self, project: Project, ticket: str, merged: MrRecord) -> None:
         """A ticket whose MR was merged is done, even when a run that went on after the merge (a fix pass)

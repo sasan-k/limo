@@ -201,6 +201,18 @@ class GitOps:
             raise GitError(diff.stderr)
         return diff.code == 1
 
+    def changed_since_base(self, workspace: Path, base: str) -> set[str] | None:
+        """Every path the branch changes from where it left origin's `base` (as last fetched): commits,
+        uncommitted edits and new files. None when that base is not known (no origin copy yet)."""
+        found = self._git(workspace, "merge-base", f"origin/{base}", "HEAD")
+        if found.code != 0 or not found.stdout.strip():
+            return None
+        diff = self._git(workspace, "diff", "--name-only", found.stdout.strip(), "--")
+        new = self._git(workspace, "ls-files", "--others", "--exclude-standard")
+        if diff.code != 0 or new.code != 0:
+            raise GitError(diff.stderr or new.stderr)
+        return set(diff.stdout.split()) | set(new.stdout.split())
+
     def _stage(self, workspace: Path, rel: str, source: Path, env: Mapping[str, str] | None = None) -> None:
         """Put `source`'s content into the index at `rel`, whatever the checkout has there."""
         blob = self._git(workspace, "hash-object", "-w", "--", str(source))

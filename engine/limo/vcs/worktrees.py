@@ -191,6 +191,15 @@ class TicketWorkspaces:
         path = self.path(project, ticket)
         return path.is_dir() and self._git.behind(path, self.repo(project, ticket).default_branch)
 
+    def untouched(self, project: Project, ticket: str, files: set[str]) -> list[str]:
+        """Those of `files` the ticket's branch leaves as they are on the default branch (none when its
+        worktree or base is not known)."""
+        path = self.path(project, ticket)
+        if not files or not path.is_dir():
+            return []
+        changed = self._git.changed_since_base(path, self.repo(project, ticket).default_branch)
+        return [] if changed is None else sorted(files - changed)
+
     def _behind(self, path: Path, ref: str, own: str) -> bool:
         """origin's `ref` (fetched now) has commits HEAD lacks; the ticket's own branch (`own`) is fetched by
         name."""
