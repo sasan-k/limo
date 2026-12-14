@@ -10,6 +10,9 @@ You are the only stage that designs. Build follows your plan literally and reads
 ## Input (in this order, stop when you have enough)
 Already in your task (do not read them again): the context docs of 2 and `layout.md`, the ticket's
 `map.yaml`, `nfr.md`, `questions.md` and scenarios, and `templates/plan.md`.
+0. Scope first: check the ticket's `scope` against the repos' `context/INDEX.md` (one `grep` for the screen,
+   endpoint or name the scenarios use). It points at the wrong area or repo → correct `scope` in `map.yaml`
+   (`fx map-check work` → OK) and read only where the change lives.
 1. `fx tickets work` names this ticket's requirement RQ-n → `work/requirements/RQ-n/map.yaml` (this ticket),
    its scenarios in `work/requirements/RQ-n/scenarios/`, and the `nfr.md` rows its scope touches
 2. Always: `context/INDEX.md`, `code-rules.md`, `security.md`, `performance.md`, `testing.md`
@@ -64,8 +67,9 @@ is still a `<repo>/` folder); write only under `work/`.
    on with the others. Running out of turns: finish the ticket in hand; the rest stay `todo` for the next Plan.
 
 ## Tools (every result stays in your context for every later turn, so each extra turn re-sends it all)
-- Batch: decide what you need, then issue all independent reads, lists and searches in one turn. Aim for
-  about 3 reading turns: requirement + routing, code files, the few signatures you still miss.
+- Batch: decide what you need, then issue all independent reads, lists and searches in one turn. At most
+  3 reading turns per ticket: requirement + routing, code files, the few signatures you still miss. Then
+  read only what is still missing; never re-read a file already in your context.
 - Read line ranges when you know where to look; use the `grep` tool, not `run_command grep`.
 - The engine merges the latest default branch into your branch before each stage: never `git show <ref>:…`, `git diff` other refs or
   `git log` to find newer code.
@@ -100,6 +104,9 @@ New decision (pattern, lib, protocol, data ownership, or an `nfr.md` row it touc
 - Functional tests: follow testing.md; each scenario and non-n/a cell covered; name contains FT id.
 - Test steps spell out how to read each result (exact JSON paths, e.g. the error envelope).
 - Every endpoint or helper a test uses in Given/When is named with its path or module (or its file is in the pack).
+- Each scenario is tested through the component, hook, handler or route that uses the code, not only a pure
+  helper; wiring gets a test that fails without it. A lookup by text tests an exact match and a substring
+  collision; a new cache or query key tests that the action changing the data invalidates it.
 
 ## Rules — steps
 - Context pack: every file a step edits or imitates (line ranges for imitated). Nothing else.

@@ -50,6 +50,7 @@ read: [<every file read while planning, e.g. context/api.md, src/orders/OrderSer
 ## Functional tests
 <!-- Id: FT-<ticket number>.<k>. Covers: SC-n and/or OP-n:<category>, comma-separated. -->
 <!-- Every scenario and every non-n/a matrix cell is covered. Rules: context/testing.md. Test name contains its id. -->
+<!-- Each scenario through the component/hook/handler that uses it, not only a pure helper; text lookups: exact + substring collision; new cache/query key: invalidated by the action that changes the data. -->
 | FT | Covers | File | Given (via production action) | When | Then (observable) |
 |---|---|---|---|---|---|
 | FT-<t>.1 | SC-<n>, OP-1:happy | `<path>` | <setup calls> | <action> | <assertions> |

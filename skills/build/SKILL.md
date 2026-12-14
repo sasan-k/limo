@@ -13,14 +13,18 @@ Stop only when you are not.
 ## Input
 - `work/plans/TKT-n.md`
 - Start from the files listed in its **Context pack**, then read anything else you need:
-  - file a step edits → read the whole file
+  - file a step edits → read the whole file; over ~300 lines (a large spec file) → `grep` its structure
+    (`describe`/`it`, function names) and read the ranges you change
   - file only imitated (`like:`) → its line range is where to look; read more when you need it
   - file marked `read` → read it whole; it may show routes, helpers and signatures your steps need
   - files any step of this plan creates or edits (`file:` lines) are always yours to read and fix
   - a read that returns only part of a file starts with `[path: lines a-b of n]`: the rest of the
     file exists (ask for other lines when you need them); never treat that part as the whole file
-- `context/INDEX.md` → **Commands** section first
-- Tools: issue independent reads, lists and searches together in one turn; read line ranges when you
+- `context/INDEX.md` → **Commands** section first. No such file or section → take the commands from the repo's
+  task runner (`mise.toml` tasks, `package.json` scripts, `Makefile`) and CI file; dependencies not installed
+  (`node_modules`, `.venv` missing) → install them the way the lockfile says, once, before the first step.
+- Tools: issue independent reads, lists and searches together in one turn, and independent `edit_file` calls
+  too (different files, or non-overlapping text in one file; they run in order). Read line ranges when you
   know where to look. Every tool result stays in your context for every later turn. Long command output is
   cut to its head and tail: narrow a command rather than rerun it whole.
 
@@ -116,7 +120,9 @@ fix to the same MR and asks them to review again. Every round costs a full revie
 
 ## Pre-review gate (build and review fix, before Finish as Done)
 Review your own MR as the reviewer will: `git diff origin/<base>...HEAD` plus uncommitted changes (`<base>`:
-the default branch, `git rev-parse --abbrev-ref origin/HEAD`). Every hunk:
+the default branch, `git rev-parse --abbrev-ref origin/HEAD`). In a review fix the rest of the MR already
+passed this gate: review only what this round changed (`git diff --stat HEAD`, then each file's diff), never
+a whole-MR dump to a file read back. Every hunk:
 - each scenario of the ticket is implemented and has a test that fails without it
 - every rule in `context/code-rules.md` and `context/security.md`
 - no debug output, commented-out code, stray TODOs, unused imports or variables, leftover files
@@ -170,6 +176,8 @@ On stop, leave the code as it is (no rollback). The report names the last step t
 ## Rules
 - Start from the context pack; read whatever else you need. Every read stays in your context: read line
   ranges when you know where to look.
+- After an edit, check it with `grep` or a line range; never re-read the whole file. A path you are not sure
+  of → `list_files` / `grep` first, never a guessed read.
 - Existing files: change them with `edit_file` (only the text you replace changes). `write_file` is for new
   files or a deliberate full rewrite: it drops whatever its content leaves out.
 - Report facts only; error excerpts ≤ 10 lines.
