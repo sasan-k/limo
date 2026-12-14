@@ -77,14 +77,15 @@ class TicketHands:
     reset_code: ResetCode | None = None
     reply: Reply | None = None
     stall_wait: Callable[[Project, str, int], bool] | None = None  # no stall hand-over for n minutes
-    ask_approval: Callable[[Project, str], bool] | None = (
-        None  # "@reviewer review and approve", back to review
+    ask_approval: Callable[[Project, str, str | None], bool] | None = (
+        None  # "@reviewer review and approve" (or the handle the reviewer named), back to review
     )
     rerun_ci: RerunCi | None = None
     set_model: SetModel | None = None
     model_ids: ModelIds | None = None
 
 
+_HANDLE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.\-]{0,99}")  # a host login or bot handle, no "@"
 FEEDBACK = "feedback"  # the trigger of a triage: new MR feedback the resolver reads before any fix pass
 STALLED = "stalled"  # an MR with nothing new for checks in a row: the resolver looks before any person
 QUESTIONS = "questions"  # a fix pass's ❓ items: the resolver answers what an agent can before any person
@@ -315,10 +316,15 @@ class ActionApplier:
         return True
 
     def _ask_approval(self, ctx: ApplyContext, action: dict[str, Any]) -> bool:
-        """The reviewers judged the MR good but did not approve: ask them plainly to approve."""
+        """The reviewers judged the MR good but did not approve: ask them plainly to approve. `mention`: the
+        handle the reviewer said to use ("post `@proxima review and approve`"), when it is not its login."""
         if self._hands.ask_approval is None:
             return False
-        return self._hands.ask_approval(ctx.project, ctx.incident.ticket)
+        mention = action.get("mention")
+        handle = mention.strip().removeprefix("@") if isinstance(mention, str) else ""
+        if handle and not _HANDLE.fullmatch(handle):
+            return False
+        return self._hands.ask_approval(ctx.project, ctx.incident.ticket, handle or None)
 
     def _dismiss(self, ctx: ApplyContext, action: dict[str, Any]) -> bool:
         """Nothing to do: a fix pass's question that needs nothing (settled, or not worth a round), or a

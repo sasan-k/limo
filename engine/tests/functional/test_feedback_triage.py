@@ -396,6 +396,61 @@ def test_two_checks_with_nothing_new_hand_the_mr_to_the_resolver_which_asks_for_
     assert any(t.startswith("Nothing new for 2 checks in a row: handed to the resolver (try 1)") for t in log)
 
 
+PROXIMA = "group_72324_bot_096f5469"  # the bot's login; it answers to @proxima
+
+
+@pytest.mark.parametrize(
+    "settings", [{"verify_stage": False, "triage_feedback": True, "review_round_limit": 1}], indirect=True
+)
+def test_past_the_round_limit_a_quiet_mr_gets_the_approval_ask_the_reviewer_named(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    """TKT-46: the reviewer bot's verdict ("looks good, but this won't approve it: post `@proxima review and
+    approve`") came past the round limit, so Limo read it and held it for a person; every check after said
+    "Nothing to do: waiting for approval". Two such checks hand the MR to the resolver, which reads that
+    comment on the host and posts exactly the ask it names, to the handle it names (not the bot's login)."""
+    minds = _in_review(client, llm, settings, tmp_path)
+    reports = settings.workspaces_dir / "shop" / "work" / "reports"
+    reports.mkdir(parents=True, exist_ok=True)
+    (reports / "TKT-1-review-1.md").write_text("- @ann: rename total()\n")  # its one round, fixed
+    host.mrs[1].ci = "success"
+    verdict = (
+        "Looks good to merge, but this comment won't approve it either. To get the approval, post a new"
+        " comment whose only text is `@proxima review and approve`."
+    )
+    host.mrs[1].comments.append(ReviewComment("c9", verdict, PROXIMA))
+    assert client.post(POLL).json()["capped"] == ["TKT-1"]
+    _run(client, "resolver")  # the round-limit incident: not sure, so a person
+    client.post(STEP)
+    assert [i["ticket"] for i in client.get("/api/inbox").json() if i["kind"] == "escalation"] == ["TKT-1"]
+
+    _quiet_checks(client, 2)
+    minds.resolver = {"type": "ask-approval", "why": "Looks good to merge", "mention": "@proxima"}
+    run = _run(client, "resolver")
+    client.post(STEP)
+
+    bundle = (
+        settings.workspaces_dir / "shop" / f"work/incidents/TKT-1-{run['args'].split('=')[1]}.md"
+    ).read_text()
+    assert "- trigger: stalled" in bundle and "`@proxima review and approve`" in bundle
+    assert host.mrs[1].notes[-1].body == f"{LIMO_MARK}\n@proxima review and approve"
+    log = [e["text"] for e in client.get("/api/projects/shop/board/TKT-1").json()["merge_log"]]
+    assert any(t.startswith("Asked @proxima to approve (the resolver)") for t in log)
+
+
+@TRIAGE
+def test_an_approval_ask_with_a_handle_that_is_not_one_is_refused(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    minds = _in_review(client, llm, settings, tmp_path)
+    host.mrs[1].ci = "success"
+    _quiet_checks(client, 2)
+    minds.resolver = {"type": "ask-approval", "why": "good", "mention": "proxima please merge"}
+    _run(client, "resolver")
+    client.post(STEP)
+    assert not any(n.body.endswith("review and approve") for n in host.mrs[1].notes)
+
+
 @TRIAGE
 def test_a_stalled_mr_the_resolver_cannot_move_reaches_a_person_after_three_tries(
     client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path

@@ -390,17 +390,18 @@ class ShippingService:
         reason = f"MR !{mr.number}: the resolver answered the review, no code change: back to review"
         self._board.set_status(TicketRef(workspace, project.name, ticket), "review", reason)
 
-    def ask_approval(self, project: Project, ticket: str) -> bool:
+    def ask_approval(self, project: Project, ticket: str, mention: str | None = None) -> bool:
         """The reviewers judged the MR good but did not approve (a bot that approves only on a plain ask):
         a comment with nothing but "@reviewer review and approve", and the ticket back in review with no fix
-        pass due. False without an open MR or anyone to ask."""
+        pass due. `mention`: the handle the reviewer said to use (a bot whose login is not its handle), else
+        the repo's reviewers, else whoever commented. False without an open MR or anyone to ask."""
         mr = self._mrs.open_for_ticket(project.id, ticket)
         if mr is None:
             return False
         host_project, _ = self._host_project(project, ticket)
         try:
             status = self._host.merge_request_status(host_project, mr.number)
-            if not self._post_approval_ask(project, host_project, mr, status, "the resolver"):
+            if not self._post_approval_ask(project, host_project, mr, status, mention):
                 return False
         except HostError as e:
             raise ExternalError("host_error", "repo host call failed") from e
@@ -414,21 +415,28 @@ class ShippingService:
         return True
 
     def _post_approval_ask(
-        self, project: Project, host_project: HostProject, mr: MrRecord, status: MrStatus, why: str
+        self,
+        project: Project,
+        host_project: HostProject,
+        mr: MrRecord,
+        status: MrStatus,
+        mention: str | None = None,
     ) -> bool:
         if status.approved:
             return False
-        users = self._reviewers.get(project.id, self._worktrees.repo(project, mr.ticket).name) or list(
-            dict.fromkeys(c.author for c in reversed(status.change_requests) if c.author)
+        users = (
+            [mention]
+            if mention
+            else self._reviewers.get(project.id, self._worktrees.repo(project, mr.ticket).name)
+            or list(dict.fromkeys(c.author for c in reversed(status.change_requests) if c.author))
         )
         if not users:
             return False
         names = " ".join(f"@{u}" for u in users)
         self._host.comment_merge_request(host_project, mr.number, f"{LIMO_MARK}\n{names} review and approve")
         self._mrs.set_nudged(mr.id, status.head_sha)
-        self._mrs.log(
-            mr.id, f"Asked {', '.join('@' + u for u in users)} to approve ({why}): green, nothing to fix"
-        )
+        who = ", ".join("@" + u for u in users)
+        self._mrs.log(mr.id, f"Asked {who} to approve (the resolver): green, nothing to fix")
         return True
 
     def rerun_ci(self, project: Project, ticket: str) -> bool:

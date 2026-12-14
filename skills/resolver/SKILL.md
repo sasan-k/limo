@@ -75,7 +75,9 @@ it came); escalate only what no agent can decide. A triage is not counted by the
 The ticket's MR had nothing new for checks in a row (no comment, no push, no pipeline change, no approval):
 `## The merge log, newest first` is its history (each check's decision marked `[check]` with its count), and
 `## The MR on the code host now` its state. Find what it waits for and move it yourself:
-- green, nothing left to fix, the reviewer judged it good or said nothing → `ask-approval`;
+- green, nothing left to fix, the reviewer judged it good or said nothing → `ask-approval`; read the newest
+  reviewer comment in `## The MR on the code host now` (it may predate the round limit, already read by Limo):
+  when it says how to get the approval, ask exactly that way (`mention`);
 - a reviewer comment that wants an answer → `reply`; code left → `retry` `build` with a note; a red pipeline
   not the change's fault → `rerun-ci`;
 - it only needs time (a reviewer still at work, a pipeline running) → `dismiss` with `wait_minutes` (≤ 1440);
@@ -150,7 +152,9 @@ A run with no valid action escalates with the questions. Not counted by the loop
   with its evidence). The runner posts it on the MR, asks the reviewers (or the commenters) to check it and puts
   the ticket back in review with no fix pass. Only when no code change is needed.
 - `ask-approval` — `why`: the reviewers judged the MR good but did not approve (a bot that approves only on a plain
-  ask): Limo posts "@reviewer review and approve", nothing else, and the ticket stays in review.
+  ask): Limo posts "@reviewer review and approve", nothing else, and the ticket stays in review. `mention`
+  (optional): the handle a reviewer's comment says to use ("post `@proxima review and approve`"), without the
+  "@", when it differs from the commenter's login; it is the only one asked.
 - `rerun-ci` — the runner runs the MR's failed pipeline jobs again, holding the ticket meanwhile: green → back to
   review, red again → the fix pass. Only for a failure that is not the change's fault.
 - `dismiss` — `why`: nothing to do (trigger `questions`: the fix pass's questions need nothing; trigger
@@ -244,7 +248,7 @@ confidence: <high | low>
      or {"type": "fix", "note": "<what Build fixes on the open MR, ≤ 20 lines>", "why": "<one line>"}
      or {"type": "reply", "body": "<the answer to the MR feedback, ≤ 40 lines>", "why": "<one line>"}
      or {"type": "rerun-ci", "why": "<one line: why the failure is not the change's fault>"}
-     or {"type": "ask-approval", "why": "<one line: the reviewer's words that it is good>"}
+     or {"type": "ask-approval", "why": "<one line: the reviewer's words that it is good>", "mention": "<optional handle>"}
      or {"type": "dismiss", "why": "<one line: why nothing is to do now>", "wait_minutes": <stalled only, optional>}
      or {"type": "escalate", "summary": "<≤ 3 lines>", "ask": "<one question for a human>"} -->
 ````
