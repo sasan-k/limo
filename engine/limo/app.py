@@ -1,7 +1,9 @@
+import logging
 import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -127,6 +129,20 @@ def gitlab_host(settings: Settings, executor: Executor) -> Host:
     return GitLabHost(settings.gitlab_token, settings.gitlab_api_url, settings.host_timeout_s)
 
 
+def _engine_log(path: Path) -> None:
+    """`<data dir>/engine.log`: the engine's own lines at INFO and up (every MR check and what it decided
+    about the resolver), 5 MB × 3 files. One such file at a time: an app built again (tests) replaces it."""
+    limo_log = logging.getLogger("limo")
+    limo_log.setLevel(logging.INFO)
+    for old in [h for h in limo_log.handlers if getattr(h, "limo_engine_log", False)]:
+        limo_log.removeHandler(old)
+        old.close()
+    handler = RotatingFileHandler(path, maxBytes=5_000_000, backupCount=3, encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    handler.limo_engine_log = True  # type: ignore[attr-defined]
+    limo_log.addHandler(handler)
+
+
 def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     deps = deps or Deps(
         executor=LocalExecutor(path_prefix=settings.scripts_dir, trusted=settings.data_dir),
@@ -137,6 +153,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
         gitlab_host(settings, deps.executor),
     )
     settings.data_dir.mkdir(parents=True, exist_ok=True)
+    _engine_log(settings.data_dir / "engine.log")
     migrate(settings.db_path)
     RecoveryService(
         RunRepo(settings.db_path),
@@ -330,7 +347,8 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
         ),
         settings.run_timeout_s,
     )
-    shipping.route_stall(incidents.stalled)  # an MR with nothing new for checks in a row: the resolver first
+    # an MR with nothing new for checks in a row: the resolver first
+    shipping.route_stall(incidents.stalled, incidents.stall_block)
     shipping.route_questions(incidents.questions)  # a fix pass's ❓ items: the resolver first
     runner = RunnerService(
         RunnerDeps(

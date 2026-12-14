@@ -97,6 +97,16 @@ test("the overview says when the MR was last checked and what that check decided
   );
 });
 
+test("the overview says what the latest check decided about the resolver", async () => {
+  const at = new Date(Date.now() - 60_000).toISOString();
+  const watch = "Not handed: triage is off (Settings › Agents › Triage)";
+  const panel = await openTicket({ ...inReview(), resolver_watch: watch, resolver_watch_at: at });
+  const line = (await panel.findByRole("region", { name: "overview" })).querySelector(
+    '[data-field="resolver-watch"]',
+  );
+  expect(line).toHaveTextContent(`Resolver (1 minute ago): ${watch}`);
+});
+
 test("turns are steps in order; pressing one shows what happened in it below", async () => {
   const panel = await openTicket(inReview());
   const list = within(await panel.findByRole("region", { name: "turns" }));

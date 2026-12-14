@@ -113,6 +113,8 @@ class TicketDetail(BaseModel):
     moves: list[TicketMove] = []  # its status history, newest first
     ticketed_at: str | None = None  # when the spec run that wrote it finished
     merge_log: list[MrLogEntry] = []  # what each MR check did about merging, newest first
+    resolver_watch: str = ""  # the open MR's latest check: why the resolver was or was not handed it
+    resolver_watch_at: str | None = None  # when that check ran
     started: bool = False  # a human started its build (Start build): it runs outside the active limit
     waiting_on: list[str] = []  # tickets it depends on that are not done yet
     build_model: BuildModel | None = None  # the model its build runs with, and who picked it

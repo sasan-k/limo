@@ -3186,6 +3186,13 @@ export interface components {
              */
             merge_log: components["schemas"]["MrLogEntry"][];
             /**
+             * Resolver Watch
+             * @default
+             */
+            resolver_watch: string;
+            /** Resolver Watch At */
+            resolver_watch_at?: string | null;
+            /**
              * Started
              * @default false
              */

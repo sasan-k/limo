@@ -108,7 +108,11 @@ class BoardService:
         runs = self._runs.runs_for_ticket(project.id, ticket.id)
         moves = self._moves.for_ticket(project.name, ticket.id)
         first = min([r.created_at for r in runs] + [m.at for m in moves], default=None)
+        mrs = self._mrs.all_for_ticket(project.id, ticket.id)
+        watched = mrs[-1] if mrs and mrs[-1].state == "open" and mrs[-1].watch else None
         return TicketDetail(
+            resolver_watch=watched.watch if watched else "",
+            resolver_watch_at=watched.watch_at if watched else None,
             ticket=ticket,
             brief=ticket_brief(workspace, _meta(ticket)),
             spec=texts.spec,

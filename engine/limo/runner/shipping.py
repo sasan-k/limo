@@ -256,7 +256,8 @@ class ShipStores:
 RouteQuestions = Callable[[Project, str, list[str]], bool]
 # Hands a stalled MR to the resolver (IncidentService.stalled): its merge log, and whether a person decides
 # now (the resolver had its tries on this state); True when an incident opened.
-RouteStall = Callable[[Project, str, list[str], bool], bool]
+RouteStall = Callable[[Project, str, list[str], bool], tuple[bool, str]]  # (handed, why not / what)
+StallBlock = Callable[[Project, str], str]  # why no hand-over can happen now ('': it can)
 STALL_CHECKS = 2  # checks in a row with nothing new before the resolver looks
 STALL_TRIES = 3  # resolver tries on the same stuck state before a person
 STALL_LOG = 40  # merge-log lines in the resolver's bundle
@@ -277,6 +278,7 @@ class ShippingService:
         self._after_pipeline = stores.after_pipeline
         self._todos = stores.todos
         self._route_stall: RouteStall | None = None
+        self._stall_block: StallBlock | None = None
         self._worktrees = worktrees
         self._host = host
         self._mrs = stores.mrs
@@ -287,8 +289,9 @@ class ShippingService:
         self._board = board
         self._route_questions: RouteQuestions | None = None
 
-    def route_stall(self, route: RouteStall) -> None:
+    def route_stall(self, route: RouteStall, block: StallBlock | None = None) -> None:
         self._route_stall = route
+        self._stall_block = block
 
     def route_questions(self, route: RouteQuestions) -> None:
         """A fix pass's ❓ items go to the resolver first (set once the incident service exists)."""
@@ -843,8 +846,9 @@ class ShippingService:
             outcome = self._check(project, mr, status, statuses.get(mr.ticket))
             _record(result, mr.ticket, outcome)
             said = self._log_decision(project, mr, status, statuses.get(mr.ticket), outcome)
-            if said is not None and outcome in ("", "held") and statuses.get(mr.ticket) == "review":
-                self._stall(project, mr, status, *said)
+            if said is not None:
+                skip = _not_stalled(outcome, statuses.get(mr.ticket))
+                self._watch(project, mr, status, said, skip)
         if failed:
             raise PollFailed(result) from failed[0]
         return result
@@ -861,25 +865,47 @@ class ShippingService:
             said = self._waiting_for(project, mr, status, ticket_status)
         return said, self._mrs.log(mr.id, said, "check")
 
-    def _stall(self, project: Project, mr: MrRecord, status: MrStatus, said: str, checks: int) -> None:
+    def _watch(
+        self,
+        project: Project,
+        mr: MrRecord,
+        status: MrStatus,
+        said: tuple[str, int],
+        skip: str,
+    ) -> None:
+        """Every check: what it decided about handing the MR to the resolver, on the ticket and in the engine
+        log, so a quiet MR always says why nothing moves. `skip`: why it cannot be stalled ('' : it can)."""
+        watch = skip or self._stall(project, mr, status, *said)
+        self._mrs.set_watch(mr.id, watch)
+        log.info("%s MR !%s check: %s · resolver: %s", mr.ticket, mr.number, said[0], watch)
+
+    def _stall(self, project: Project, mr: MrRecord, status: MrStatus, said: str, checks: int) -> str:
         """STALL_CHECKS checks in a row with nothing new (no event, the same state): the resolver reads the
         history and acts (ask to approve, reply, a fix pass, rerun CI, or wait). Up to STALL_TRIES tries on
-        the same stuck state (head + what the checks say), then a person; also past the review round limit."""
-        if self._route_stall is None or checks < STALL_CHECKS:
-            return
+        the same stuck state (head + what the checks say), then a person; also past the review round limit.
+        Returns what it decided, for the ticket's resolver line (shown every check)."""
+        if self._route_stall is None:
+            return "Not handed: no resolver hand-over in this engine"
+        blocked = self._stall_block(project, mr.ticket) if self._stall_block else ""
+        if blocked:
+            return f"Not handed: {blocked}"
+        if checks < STALL_CHECKS:
+            return f"Quiet {checks} of {STALL_CHECKS} checks: the resolver looks after {STALL_CHECKS}"
         if mr.stall_wait_until and datetime.now(UTC).isoformat() < mr.stall_wait_until:
-            return
+            return f"Not handed: the resolver asked to wait until {mr.stall_wait_until[:16]} UTC"
         key = f"{status.head_sha}:{said}"
         tries = mr.stall_tries if mr.stall_key == key else 0
         if tries > STALL_TRIES:
-            return  # a person has it
+            return f"Not handed: a person has it (the resolver tried {STALL_TRIES}× on this state)"
         person = tries == STALL_TRIES
         lines = self._history_lines(project, mr)
-        if not self._route_stall(project, mr.ticket, lines, person):
-            return
+        handed, why = self._route_stall(project, mr.ticket, lines, person)
+        if not handed:
+            return f"Not handed: {why}"
         self._mrs.set_stall(mr.id, key, tries + 1)
         who = "a person decides (the resolver tried)" if person else f"the resolver (try {tries + 1})"
         self._mrs.log(mr.id, f"Nothing new for {checks} checks in a row: handed to {who}")
+        return f"Handed to {who}: {why}"
 
     def _history_lines(self, project: Project, mr: MrRecord) -> list[str]:
         """The ticket's merge log, newest first: what each check and move did."""
@@ -1204,6 +1230,15 @@ OFF = "Auto-merge is off for this repo (Settings › repo › Auto-merge): a per
 
 
 # What a check decided, by its outcome ('' and 'merged' are said elsewhere).
+def _not_stalled(outcome: str, ticket_status: str | None) -> str:
+    """Why a check's MR is not a stall candidate: the check moved it, or the ticket is not in review."""
+    if outcome not in ("", "held"):
+        return f"Not stalled: this check sent it on ({outcome})"
+    if ticket_status != "review":
+        return f"Not stalled: the ticket is in {ticket_status or 'no status'}"
+    return ""
+
+
 _DECIDED = {
     "commented": "New review comments: sent on (triage, then a fix pass)",
     "pipeline": "The pipeline failed: sent on (triage, then a fix pass)",

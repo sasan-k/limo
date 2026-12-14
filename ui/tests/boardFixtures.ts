@@ -47,6 +47,7 @@ export function detail(): TicketDetail {
     shared_runs: [],
     other_spend: [],
     merge_log: [],
+    resolver_watch: "",
     started: false,
     waiting_on: [],
     review_rounds: 0,

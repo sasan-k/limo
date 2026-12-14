@@ -711,14 +711,14 @@ class IncidentService:
     def _triage(self) -> bool:
         return self._triage_on() if self._triage_on is not None else self._triage_default
 
-    def stalled(self, project: Project, ticket: str, history: list[str], person: bool) -> bool:
+    def stalled(self, project: Project, ticket: str, history: list[str], person: bool) -> tuple[bool, str]:
         """The ticket's MR had nothing new for checks in a row: the resolver reads its history (the merge log,
         the MR on the host now, the reviews and builds) and acts; with `person` (it had its tries on this
-        state) the ticket goes to the Inbox at once. False while a stalled incident of it is still open."""
-        if not self._triage():
-            return False
-        if any(r.ticket == ticket and r.trigger == STALLED for r in self._repo.open_for(project.id)):
-            return False
+        state) the ticket goes to the Inbox at once. Not while a stalled incident of it is still open.
+        Returns (handed, what happened or why not)."""
+        blocked = self.stall_block(project, ticket)
+        if blocked:
+            return False, blocked
         workspace = Path(project.workspace)
         latest = self._runs.latest_for_ticket(project.id, ticket)
         k = self._repo.count_for(project.id, ticket) + 1
@@ -736,15 +736,42 @@ class IncidentService:
             lines += ["", "## The MR on the code host now", *self._host_view(project, ticket)]
         write_bundle(workspace, ticket, k, lines)
         if not person:
-            return self._record(project, _new_row(ticket, k, STALLED, "open", latest.id if latest else None))
+            row = _new_row(ticket, k, STALLED, "open", latest.id if latest else None)
+            if not self._record(project, row):
+                return False, "another engine opened it first"
+            return True, f"incident #{k}; the resolver starts on the next runner step"
         row = _new_row(ticket, k, STALLED, "needs_human", latest.id if latest else None)
         if not self._record(project, row):
-            return False
+            return False, "another engine opened it first"
         summary = "Its MR has not moved, and the resolver's tries did not move it."
         self._escalate(
             project, row, summary, "Look at the MR: merge it, answer the reviewer, or press Retry build."
         )
-        return True
+        return True, f"incident #{k} in the Inbox"
+
+    def stall_block(self, project: Project, ticket: str) -> str:
+        """Why a stalled MR of the ticket cannot be handed to the resolver now; '' when it can."""
+        if not self._triage():
+            return "triage is off (Settings › Agents › Triage)"
+        for r in self._repo.open_for(project.id):
+            if r.ticket == ticket and r.trigger == STALLED:
+                return self._open_note(r)
+        return ""
+
+    def _open_note(self, row: IncidentRow) -> str:
+        """Why a stalled MR is not handed over again: its incident is still open, and where it stands."""
+        head = f"stalled incident #{row.k} is still open"
+        if row.status == "needs_human":
+            return f"{head}, in the Inbox for a person"
+        if row.resolver_run_id is None:
+            return f"{head}; its resolver run has not started (the runner is off or busy with another run)"
+        run = self._runs.get(row.resolver_run_id)
+        name = f"its resolver run {row.resolver_run_id[:8]}"
+        if run is None:
+            return f"{head}; {name} is not found"
+        if run.status in ("queued", "running"):
+            return f"{head}; {name} is {run.status}"
+        return f"{head}; {name} ended ({run.status}): the next runner step applies it"
 
     def questions(self, project: Project, ticket: str, items: list[str]) -> bool:
         """A fix pass ended with ❓ items (what it could not find out or decide). The resolver takes them

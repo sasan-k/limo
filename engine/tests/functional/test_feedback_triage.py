@@ -396,6 +396,39 @@ def test_two_checks_with_nothing_new_hand_the_mr_to_the_resolver_which_asks_for_
     assert any(t.startswith("Nothing new for 2 checks in a row: handed to the resolver (try 1)") for t in log)
 
 
+def _watch(client: TestClient) -> str:
+    watch: str = client.get("/api/projects/shop/board/TKT-1").json()["resolver_watch"]
+    return watch
+
+
+@TRIAGE
+def test_every_check_of_a_quiet_mr_says_why_the_resolver_has_it_or_not(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    """The ticket shows, after every check, what that check decided about the resolver; the engine log has
+    the same line."""
+    _in_review(client, llm, settings, tmp_path)
+    host.mrs[1].ci = "success"
+    assert client.put("/api/triage", json={"enabled": False}).is_success
+    _quiet_checks(client, 1)
+    assert _watch(client) == "Not handed: triage is off (Settings › Agents › Triage)"
+    assert client.put("/api/triage", json={"enabled": True}).is_success
+    _quiet_checks(client, 1)
+    assert _watch(client).startswith("Handed to the resolver (try 1): incident #1")
+    _quiet_checks(client, 1)  # no runner step in between
+    assert _watch(client).endswith(
+        "its resolver run has not started (the runner is off or busy with another run)"
+    )
+    _run(client, "resolver")
+    _quiet_checks(client, 1)
+    assert _watch(client).endswith("ended (succeeded): the next runner step applies it")
+    client.post(STEP)  # no decision: closed with nothing done
+    _quiet_checks(client, 1)  # still quiet: the same stuck state, handed again
+    assert _watch(client).startswith("Handed to the resolver (try 2): incident #2")
+    log = (settings.data_dir / "engine.log").read_text()
+    assert "TKT-1 MR !1 check: Nothing to do" in log and "resolver: Not handed: triage is off" in log
+
+
 PROXIMA = "group_72324_bot_096f5469"  # the bot's login; it answers to @proxima
 
 

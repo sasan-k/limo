@@ -41,6 +41,8 @@ class MrRecord:
     stall_key: str = ""  # the stuck state (head + what the checks said) last handed to the resolver
     stall_tries: int = 0  # resolver tries on that state
     stall_wait_until: str = ""  # the resolver asked to wait until then (ISO time)
+    watch: str = ""  # what the latest check decided about a resolver hand-over (why not, or that it did)
+    watch_at: str = ""  # when (ISO time)
 
 
 @dataclass(frozen=True)
@@ -95,7 +97,7 @@ class MergeRequestRepo:
                 "SELECT id, project_id, ticket, number, url, branch, state,"
                 " last_review_id, needs_push, auto_merge_pending, ask_pending, checked_sha, ruled, seen,"
                 " approved, auto_merge, auto_merge_error, asked_sha, answered, quiet_asked, retried_sha,"
-                " nudged_sha, stall_key, stall_tries, stall_wait_until"
+                " nudged_sha, stall_key, stall_tries, stall_wait_until, watch, watch_at"
                 " FROM merge_requests"
                 " WHERE project_id = ? AND state = 'open' ORDER BY id",
                 (project_id,),
@@ -112,7 +114,7 @@ class MergeRequestRepo:
                 "SELECT id, project_id, ticket, number, url, branch, state,"
                 " last_review_id, needs_push, auto_merge_pending, ask_pending, checked_sha, ruled, seen,"
                 " approved, auto_merge, auto_merge_error, asked_sha, answered, quiet_asked, retried_sha,"
-                " nudged_sha, stall_key, stall_tries, stall_wait_until"
+                " nudged_sha, stall_key, stall_tries, stall_wait_until, watch, watch_at"
                 " FROM merge_requests"
                 " WHERE project_id = ? ORDER BY id",
                 (project_id,),
@@ -129,7 +131,7 @@ class MergeRequestRepo:
                 "SELECT id, project_id, ticket, number, url, branch, state,"
                 " last_review_id, needs_push, auto_merge_pending, ask_pending, checked_sha, ruled, seen,"
                 " approved, auto_merge, auto_merge_error, asked_sha, answered, quiet_asked, retried_sha,"
-                " nudged_sha, stall_key, stall_tries, stall_wait_until"
+                " nudged_sha, stall_key, stall_tries, stall_wait_until, watch, watch_at"
                 " FROM merge_requests"
                 " WHERE project_id = ? AND ticket = ? ORDER BY id",
                 (project_id, ticket),
@@ -228,6 +230,17 @@ class MergeRequestRepo:
             conn.execute(
                 "UPDATE merge_requests SET stall_key = ?, stall_tries = ?, stall_wait_until = ? WHERE id = ?",
                 (key, tries, wait_until, mr_id),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def set_watch(self, mr_id: int, text: str) -> None:
+        conn = connect(self._db_path)
+        try:
+            conn.execute(
+                "UPDATE merge_requests SET watch = ?, watch_at = ? WHERE id = ?",
+                (text, datetime.now(UTC).isoformat(), mr_id),
             )
             conn.commit()
         finally:

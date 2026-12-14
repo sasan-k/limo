@@ -97,6 +97,18 @@ function LastCheck({ detail: d, now }: { detail: TicketDetail; now: number }) {
   );
 }
 
+/** What the latest MR check decided about handing the MR to the resolver: why not, or that it did. */
+function ResolverWatch({ detail: d, now }: { detail: TicketDetail; now: number }) {
+  if (d.ticket.mr?.state !== "open" || !d.resolver_watch) return null;
+  const at = d.resolver_watch_at;
+  return (
+    <p data-field="resolver-watch" className="text-muted-foreground text-xs break-words">
+      <span title={at ? formatTime(at) : undefined}>Resolver{at ? ` (${formatAgo(at, now)})` : ""}</span>:{" "}
+      {d.resolver_watch}
+    </p>
+  );
+}
+
 /** The loop's counts: turns, review rounds, repeated plans and builds. */
 function loopParts(d: TicketDetail): string[] {
   const rounds = d.review_rounds ?? 0;
@@ -218,6 +230,7 @@ export function TicketOverview(props: {
       </p>
       <AutoMergeNote ticket={d.ticket} />
       <LastCheck detail={d} now={props.now} />
+      <ResolverWatch detail={d} now={props.now} />
       <Numbers detail={d} now={props.now} />
     </section>
   );
