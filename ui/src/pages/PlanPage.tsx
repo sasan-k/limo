@@ -120,7 +120,12 @@ function PlanBody({ project }: { project: string }) {
         />
         {list.isError && <ErrorNote message={list.error.message} onRetry={() => void list.refetch()} />}
         {list.data && (
-          <RequirementList items={list.data} selected={current} onSelect={setSelected} archived={archived} />
+          <RequirementList
+            items={[...list.data].reverse()}
+            selected={current}
+            onSelect={setSelected}
+            archived={archived}
+          />
         )}
       </section>
       <div className="bg-card min-w-0 rounded-lg shadow-xs p-5">

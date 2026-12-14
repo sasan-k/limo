@@ -3,7 +3,7 @@ import { Archive, ArchiveRestore } from "lucide-react";
 import { useState } from "react";
 
 import { postJson } from "@/api/client";
-import type { ArchiveResult, RequirementDetail } from "@/api/types";
+import type { ArchiveResult, RequirementDetail, RequirementTicket } from "@/api/types";
 import { Notice } from "@/components/Notice";
 import { Button } from "@/components/ui/button";
 import { formatTime } from "@/lib/format";
@@ -41,8 +41,36 @@ function HostOutcome({ result, verb }: { result: ArchiveResult | undefined; verb
   );
 }
 
+/** Its tickets not yet done or abandoned: a count, and the list on demand. */
+function OpenTickets({ tickets }: { tickets: RequirementTicket[] }) {
+  const [shown, setShown] = useState(false);
+  const open = tickets.filter((t) => t.status !== "done" && t.status !== "abandoned");
+  if (open.length === 0) return <span className="text-muted-foreground text-sm">No open tickets.</span>;
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="flex items-center gap-2 text-sm">
+        {open.length} open {open.length === 1 ? "ticket" : "tickets"}
+        <Button size="sm" variant="ghost" className="h-7 px-2" onClick={() => setShown(!shown)}>
+          {shown ? "Hide open tickets" : "Show open tickets"}
+        </Button>
+      </span>
+      {shown && (
+        <ul aria-label="open tickets" className="flex flex-col gap-0.5 text-sm">
+          {open.map((t) => (
+            <li key={t.id} className="flex gap-2">
+              <span className="text-muted-foreground font-mono text-xs leading-5">{t.id}</span>
+              <span className="truncate">{t.title}</span>
+              <span className="text-muted-foreground text-xs leading-5">{t.status}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function ArchiveAsk(props: {
-  id: string;
+  detail: RequirementDetail;
   pending: boolean;
   onArchive: (close: boolean) => void;
   onKeep: () => void;
@@ -51,9 +79,10 @@ function ArchiveAsk(props: {
   return (
     <div className="flex flex-col gap-2 rounded-md border border-border p-3">
       <span className="text-sm">
-        Archive {props.id} and its tickets? They leave the board and the runner; nothing is deleted and
+        Archive {props.detail.id} and its tickets? They leave the board and the runner; nothing is deleted and
         Restore brings them back.
       </span>
+      <OpenTickets tickets={props.detail.tickets} />
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={close} onChange={(e) => setClose(e.target.checked)} />
         Close their open issues and MRs with a comment
@@ -96,7 +125,7 @@ export function RequirementArchive(props: {
     <section aria-label="archive requirement" className="flex flex-col gap-2">
       {asking ? (
         <ArchiveAsk
-          id={detail.id}
+          detail={detail}
           pending={archive.isPending}
           onArchive={(close) => archive.mutate({ close_on_host: close })}
           onKeep={() => setAsking(false)}

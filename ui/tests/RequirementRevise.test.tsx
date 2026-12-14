@@ -147,6 +147,22 @@ test("archive asks once more, can close issues and MRs, then posts archive", asy
   );
 });
 
+test("archive counts the open tickets and lists them on demand", async () => {
+  const tickets = [
+    { id: "TKT-4", title: "Tax line", status: "planned" },
+    { id: "TKT-5", title: "Totals", status: "done" },
+  ];
+  const { view } = await openRequirement(detail({ tickets }));
+  const section = within(view.getByRole("region", { name: "archive requirement" }));
+  fireEvent.click(section.getByRole("button", { name: "Archive requirement" }));
+  expect(section.getByText(/1 open ticket/)).toBeInTheDocument();
+  expect(section.queryByRole("list", { name: "open tickets" })).toBeNull();
+  fireEvent.click(section.getByRole("button", { name: "Show open tickets" }));
+  const list = section.getByRole("list", { name: "open tickets" });
+  expect(list).toHaveTextContent("TKT-4Tax line");
+  expect(list).not.toHaveTextContent("TKT-5");
+});
+
 test("an archived requirement is read only, lists its tickets and can be restored", async () => {
   const tickets = [{ id: "TKT-4", title: "Tax line", status: "planned" }];
   const { view, calls } = await openRequirement(
