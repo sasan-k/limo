@@ -5,6 +5,7 @@ from typing import Literal
 
 from limo.common.errors import Conflict
 from limo.executor.ports import Executor, ExecutorError
+from limo.store.db import connect
 
 STATUS_LINE = re.compile(
     r"^(TKT-\d+): status=(\S+) build_tries=(\d+) plan_tries=(\d+)"
@@ -97,6 +98,16 @@ class TicketBoard:
             return set()
         stdout = self._output(workspace, project, ["tickets", WORK], {"FX_ARCHIVED": "only"})
         return {line.split("\t", 1)[0] for line in stdout.splitlines() if line.strip()}
+
+    def done(self, project: str) -> set[str]:
+        """The project's done tickets (merged): off the inbox. Read from the board's table, no fx call."""
+        conn = connect(self._fx_db)
+        try:
+            sql = "SELECT id FROM tickets WHERE scope = ? AND status = 'done'"
+            rows = conn.execute(sql, (project,)).fetchall()
+        finally:
+            conn.close()
+        return {str(r[0]) for r in rows}
 
     def titles(self, workspace: Path, project: str) -> dict[str, str]:
         if not has_tickets(workspace):

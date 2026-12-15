@@ -337,14 +337,17 @@ class RunnerService:
                     run_id=e.row.run_id,  # the run that went wrong: its report and failed commands
                 )
             )
-        return sorted(self._not_archived(items), key=lambda item: item.created_at)
+        return sorted(self._live(items), key=lambda item: item.created_at)
 
-    def _not_archived(self, items: list[InboxItem]) -> list[InboxItem]:
-        """Items but those of an archived requirement's tickets (they come back on restore)."""
+    def _live(self, items: list[InboxItem]) -> list[InboxItem]:
+        """Items but those of an archived requirement's tickets (they come back on restore) and of done
+        tickets: a merge ends the ticket, so what still waited on it (a hold, an escalation, an approval, a
+        fix pass's to-do) has nothing left to act on."""
         hidden: dict[str, set[str]] = {}
         for name in {i.project for i in items if i.ticket}:
             project = self._projects.get_by_name(name)
-            hidden[name] = set() if project is None else self._board.archived(Path(project.workspace), name)
+            if project is not None:
+                hidden[name] = self._board.archived(Path(project.workspace), name) | self._board.done(name)
         return [i for i in items if not (i.ticket and i.ticket in hidden.get(i.project, set()))]
 
     def _approval_items(self) -> list[InboxItem]:

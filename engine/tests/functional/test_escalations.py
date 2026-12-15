@@ -115,6 +115,16 @@ def test_ft_10_4_inbox_continue_resumes_resolver(
     assert not any(entry["kind"] == "escalation" for entry in client.get(INBOX).json())
 
 
+def test_a_done_tickets_escalation_leaves_the_inbox(
+    client: TestClient, tmp_path: Path, settings: Settings, llm: FakeLlm
+) -> None:
+    """A ticket merged while its escalation waited is done: the escalation leaves the Inbox."""
+    _escalated(client, tmp_path, settings, llm)
+    assert _escalation_item(client)["ticket"] == "TKT-1"
+    set_status(settings, "shop", "TKT-1", "done")
+    assert not any(item.get("ticket") == "TKT-1" for item in client.get(INBOX).json())
+
+
 def test_ft_10_6_one_prior_resolve_is_under_limit(
     client: TestClient, tmp_path: Path, settings: Settings, llm: FakeLlm
 ) -> None:
