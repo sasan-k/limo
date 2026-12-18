@@ -98,14 +98,19 @@ function PlanMain(props: {
   return <IntakeForm project={props.project} onSaved={props.onSelect} />;
 }
 
-function PlanBody({ project }: { project: string }) {
-  const [selected, setSelected] = useState<string | null>(null);
-  const [archived, setArchived] = useState(false);
+/** The project's requirement documents: the live ones, or the archived ones. */
+function useRequirements(project: string, archived: boolean) {
   const base = `/api/projects/${encodeURIComponent(project)}/requirements`;
-  const list = useQuery({
+  return useQuery({
     queryKey: ["requirements", project, archived],
     queryFn: () => getJson<Requirement[]>(archived ? `${base}?archived=true` : base),
   });
+}
+
+function PlanBody({ project }: { project: string }) {
+  const [selected, setSelected] = useState<string | null>(null);
+  const [archived, setArchived] = useState(false);
+  const list = useRequirements(project, archived);
   const current = list.data?.some((r) => r.id === selected) ? selected : null;
   return (
     <div className="grid gap-6 lg:grid-cols-[20rem_minmax(0,1fr)] lg:items-start">

@@ -177,6 +177,11 @@ def questions(answers: str) -> list[str]:
     ]
 
 
+def _edits(paths: list[str]) -> list[str]:
+    """Uncommitted paths that are a fix's work, not the dependency links every worktree has."""
+    return [p for p in paths if p.rstrip("/") not in LINKED]
+
+
 def fix_answers(workspace: Path, ticket: str, after: int = 0) -> tuple[int, str] | None:
     """The newest fix pass's answers not posted yet: (k, `TKT-n-build-review-<k>.md`) with the highest k
     above `after`. Not only the newest review's: a reviewer bot editing its comment between the fix pass and
@@ -968,18 +973,21 @@ class ShippingService:
         ticket_status: str | None,
         tried: bool,
     ) -> str:
-        """A ticket a red pipeline (or a conflict) sent to Build, with no reviewer comment waiting and
-        nothing left unpushed: when its MR is green and mergeable now (the pipeline passed on a retry, or
-        the fix pass found nothing to change), the fix is not needed: back to review ('unparked'), where the
-        reviewers are asked and auto-merge goes on. When the fix pass ran (`tried`) and left the same red
-        head, the failed jobs run again once ('retried': a job that timed out or flaked); if they fail
-        again the incident and resolver take it from there."""
+        """A ticket a red pipeline (or a conflict) sent to Build, with no reviewer comment waiting and nothing
+        left unpushed or uncommitted (a fix pass that stopped keeps its edits in the worktree): when its MR
+        is green and mergeable now (the pipeline passed on a retry, or the fix pass found nothing to
+        change), the fix is not needed: back to review ('unparked'), where the reviewers are asked and
+        auto-merge goes on. When the fix pass ran (`tried`) and left the same red head, the failed jobs run
+        again once ('retried': a job that timed out or flaked); if they fail again the incident and
+        resolver take it from there."""
         if ticket_status != "planned" or not mr.needs_push or not self._engine_findings_only(project, mr):
             return ""
         workspace = self._worktrees.path(project, mr.ticket)
         try:
             if workspace.is_dir() and self._git.ahead(workspace, mr.branch) > 0:
                 return ""  # a fix waits to be pushed: its own pipeline decides
+            if workspace.is_dir() and _edits(self._git.dirty_paths(workspace)):
+                return ""  # a stopped fix pass left its edits uncommitted: the next pass ships them
         except GitError:
             return ""
         if self._conflict_note(project, mr.ticket):

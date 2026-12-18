@@ -105,3 +105,15 @@ test("every step goes by time with a short line on what was done", () => {
   const review = list[3] as Extract<Step, { kind: "feedback" }>;
   expect(review.comments).toBe("1. use casefold\n2. add a test");
 });
+
+test("a move back to review that pushed nothing says what the engine found, not a pushed fix", () => {
+  const { d, runs } = story();
+  const why = "MR !9: the pipeline passed on ae31864f, nothing left to fix: back to review";
+  const moves = d.moves.map((m) =>
+    m.from_status === "verified" && m.at === at(40) ? { ...m, from_status: "planned", reason: why } : m,
+  );
+  const list = steps({ ...d, moves }, turns(runs, moves, []));
+  const back = list.find((s) => s.title === "Back to review");
+  expect(back?.headline).toMatch(/^The pipeline passed on ae31864f, nothing left to fix/);
+  expect(list.filter((s) => s.title === "MR updated")).toHaveLength(1);
+});

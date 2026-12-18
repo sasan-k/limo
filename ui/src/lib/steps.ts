@@ -56,25 +56,47 @@ const refused = (log: MrLogEntry[]) =>
   log.some((e) => e.text.startsWith("The host refused auto-merge")) &&
   !log.some((e) => /^Auto-merge (turned on|is on)/.test(e.text));
 
-/** One step per push to the MR (each move into review), the first "Opened", the rest a fix pushed. An MR
- * with no such move (shipped before moves were kept) is one step at the end. */
+/** The engine's own moves back to review (a green pipeline with nothing to fix, an answer or approval ask
+ * on the MR) push nothing; their reason says what happened, without the leading `MR !n: `. */
+const BACK_TO_REVIEW = /:\s*back to review$/;
+const noPushHeadline = (reason: string) =>
+  reason
+    .replace(/^MR !\d+:\s*/, "")
+    .replace(BACK_TO_REVIEW, "")
+    .replace(/^./, (c) => c.toUpperCase());
+
+/** One step per move into review: the first "Opened", a later one a fix pushed, or, for the engine's own
+ * moves back to review, what it found (nothing pushed). An MR with no such move (shipped before moves were
+ * kept) is one step at the end. */
 function pushSteps(detail: TicketDetail, mr: Mr): Step[] {
-  const pushes = [...detail.moves]
-    .reverse()
-    .filter((m) => m.to_status === "review")
-    .map((m) => m.at);
-  const times = pushes.length ? pushes : [null];
-  return times.map((at, i) => ({
-    kind: "mr",
-    key: `mr-${i}`,
-    title: i === 0 ? `${mr.kind.toUpperCase()} opened` : `${mr.kind.toUpperCase()} updated`,
-    headline: i === 0 ? `Opened ${mrName(mr)}` : `Pushed the fix to ${mrName(mr)}`,
-    tone: "info",
-    at,
-    mr,
-    log: [],
-    latest: i === times.length - 1,
-  }));
+  const moves = [...detail.moves].reverse().filter((m) => m.to_status === "review");
+  const entries = moves.length
+    ? moves.map((m) => ({ at: m.at, reason: m.reason }))
+    : [{ at: null, reason: "" }];
+  return entries.map(({ at, reason }, i) => {
+    const pushed = i === 0 || !BACK_TO_REVIEW.test(reason);
+    return {
+      kind: "mr",
+      key: `mr-${i}`,
+      title:
+        i === 0
+          ? `${mr.kind.toUpperCase()} opened`
+          : pushed
+            ? `${mr.kind.toUpperCase()} updated`
+            : "Back to review",
+      headline:
+        i === 0
+          ? `Opened ${mrName(mr)}`
+          : pushed
+            ? `Pushed the fix to ${mrName(mr)}`
+            : noPushHeadline(reason),
+      tone: "info",
+      at,
+      mr,
+      log: [],
+      latest: i === entries.length - 1,
+    };
+  });
 }
 
 /** Each merge-log line goes to the push or feedback step before it (up to the next one); their headlines

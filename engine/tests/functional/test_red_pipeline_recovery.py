@@ -108,6 +108,24 @@ def test_a_green_mr_whose_ticket_waits_for_a_fix_goes_back_to_review_without_a_f
 
 
 @NO_VERIFY
+def test_a_fix_pass_that_stopped_with_uncommitted_edits_keeps_the_ticket_in_build_however_green(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    """Its edits (a Sonar fix) are not on the MR yet: going back to review would strand them unpushed."""
+    _red(client, llm, settings, host, tmp_path)
+    llm.script = [
+        tool_use("write_file", {"path": "src/cart.py", "content": "def total() -> int:\n    return 2\n"}),
+        final("Stopped: the build fails."),
+    ]
+    run = client.post(STEP).json()["run"]
+    assert (run["agent"], run["args"]) == ("build", "review=1")
+    wait_run(client, run["id"])
+    host.mrs[1].ci = "success"
+    assert client.post(POLL).json()["unparked"] == []
+    assert get_status(settings, "shop", "TKT-1") == "planned"
+
+
+@NO_VERIFY
 def test_a_reviewer_comment_waiting_for_its_fix_keeps_the_ticket_in_build_however_green(
     client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
 ) -> None:
