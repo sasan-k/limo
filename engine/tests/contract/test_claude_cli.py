@@ -59,6 +59,7 @@ def test_runs_claude_with_no_user_setup_and_only_limo_tools(
     assert result.usage == LlmUsage(12, 34, 56, 78)
     assert result.cost_micros == 42_100
     assert [e["type"] for e in events] == ["system", "assistant", "result"]
+    assert all(isinstance(e["timestamp"], str) for e in events)  # stamped on arrival: audits see turn gaps
 
 
 def test_no_budget_flag_without_a_ticket_budget(tmp_path: Path) -> None:

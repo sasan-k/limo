@@ -88,7 +88,7 @@ Build must do with this plan, not the feature's size:
   refactor, or a revision after a failed build. In doubt between two, pick the higher.
 New decision (pattern, lib, protocol, data ownership, or an `nfr.md` row it touches whose ADR column is `pending`):
 1. its *what* as a rule line in Doc updates for the snapshot file it belongs in — that is what agents follow;
-2. a record for humans: `context/adr/ADR-n.md` from `read_ref adr.md`, n from `fx next-adr work context/adr TKT-n`
+2. a record for humans: `context/adr/ADR-n.md` from `read_ref templates/adr.md`, n from `fx next-adr work context/adr TKT-n`
    (reserved: never pick a number yourself, other tickets not merged yet may hold the next one),
    status `proposed`; set the id in the `nfr.md` row. Close accepts it. You cannot read ADRs; never try.
 
@@ -102,6 +102,8 @@ New decision (pattern, lib, protocol, data ownership, or an `nfr.md` row it touc
 - Operation matrix: one row per operation the ticket adds or changes; every category cell filled.
 - Every applicable Quality item that is testable (authz, validation, limits) has a matrix cell test.
 - Functional tests: follow testing.md; each scenario and non-n/a cell covered; name contains FT id.
+- Matrix and FT table agree as you write them: each matrix cell's FT id is a row of the FT table, and that
+  row's Covers lists the cell (`OP-n:<category>`) and its scenarios (`SC-n`); `fx trace-check` fails otherwise.
 - Test steps spell out how to read each result (exact JSON paths, e.g. the error envelope).
 - Every endpoint or helper a test uses in Given/When is named with its path or module (or its file is in the pack).
 - Each scenario is tested through the component, hook, handler or route that uses the code, not only a pure

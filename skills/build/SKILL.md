@@ -94,7 +94,8 @@ fix to the same MR and asks them to review again. Every round costs a full revie
    (lint, build, the failing tests) and fix the cause.
 1. **Ledger.** Already in your task: the plan's Design, the latest build report's Files changed and
    Deviations, and the review ledger (every round's comments and your answers). Read only the files the items
-   point to. Write a numbered list of asks, one line each in your words (what the reviewer wants, and where):
+   point to, and in them only the lines `path:line` names (a range around it); `grep` for the rest, never
+   read a whole file. The report's path and format are in step 7: never open other reports or `templates/`. Write a numbered list of asks, one line each in your words (what the reviewer wants, and where):
    every ask in the note, plus every older ask answered ❓ or whose fix this round could undo. A comment with
    several asks is several items; `path:line` before a comment is where it points.
 2. **Fix each item where it points and everywhere the same pattern occurs**: search the whole diff
@@ -106,8 +107,9 @@ fix to the same MR and asks them to review again. Every round costs a full revie
 4. **Proof per item:** a check that shows it is done: the test covering it passes, a search finds no instance
    left, or a command's output. No proof → not done yet: keep fixing.
 5. **Pre-review gate** (below).
-6. A comment that states a general rule (true beyond this ticket) and is not in `context/code-rules.md`: add
-   it there as one line under the matching section.
+6. A comment or pipeline finding (a SonarQube rule, a linter rule) that states a general rule (true beyond
+   this ticket) and is not in `context/code-rules.md`: add it there as one line under the matching section,
+   so the next build meets it before review.
    **Context stays true:** a fix that changes what a `context/` file states (an endpoint, a field, a table, a
    screen, a command, a config key, a term): edit that line there too (`grep` `context/` for the name you
    changed; minimal `edit_file`). It ships in this push; nothing else updates it before the merge.
@@ -128,10 +130,16 @@ a whole-MR dump to a file read back. Every hunk:
 - no debug output, commented-out code, stray TODOs, unused imports or variables, leftover files
 - naming, errors, logging and input validation like the neighbouring code
 - docs, config and migrations updated where behaviour changed
-Fix what you find, then run every job the MR pipeline runs. The list is the CI file itself
-(`.gitlab-ci.yml` and the files it includes, or `.github/workflows/*`), not only `context/INDEX.md` Commands:
-lint, format check, type check, build, the full test suite, functional, integration and acceptance / e2e tests,
-security and coverage checks. Run each the way the job does (its script lines, through `mise exec`); a job that
+Fix what you find, then run every job the MR pipeline runs. The list is `context/INDEX.md` Commands when it
+lists the CI jobs; otherwise the CI file (`.gitlab-ci.yml` and the files it includes, or
+`.github/workflows/*`), read once: lint, format check, type check, build, the full test suite, functional,
+integration and acceptance / e2e tests, security and coverage checks. A command INDEX lacks that you had to
+work out (starting a service, a migration, a lint or codegen invocation, a CI job's script): add it to INDEX
+Commands as one line, so the next run does not rediscover it.
+Review fix: the MR already passed this gate. Run lint, format, type check and build, the tests of the packages
+this round changed and the ticket's functional tests (by tag or path); run a full job again only when the
+pipeline failed on it (that job) or this round changed shared code (config, migrations, a package others
+import). Run each the way the job does (its script lines, through `mise exec`); a job that
 needs a service (a database, SpiceDB, a cluster) → start it the way the repo does locally (docker compose,
 Tilt, a `mise` or `make` task) and run it. Something fails → fix → rerun, until one whole pass is clean.
 A slow job (acceptance / e2e suites, anything over ~10 minutes): run only the part this change touches (the

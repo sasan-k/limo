@@ -3,6 +3,7 @@ import os
 import subprocess
 import threading
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 
 from limo.llm.ports import CliRequest, CliResult, LlmError, LlmUsage
@@ -114,6 +115,8 @@ class ClaudeCli:
                 continue
             if not isinstance(event, dict):
                 continue
+            # the CLI's events carry no time: stamp them on arrival, so an audit sees the gap between turns
+            event.setdefault("timestamp", datetime.now(UTC).isoformat())
             on_event(event)
             if event.get("type") == "result":
                 result = parse_result(event)
