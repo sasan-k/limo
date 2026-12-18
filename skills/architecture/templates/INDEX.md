@@ -29,7 +29,13 @@
 - test (all): `<cmd>`
 - test (one): `<cmd with placeholder>`
 - lint/format: `<cmd>`
+- services: `<cmd that starts what tests need (database, SpiceDB, …) the way the repo does locally>`
+- migrate: `<cmd>`
+- codegen: `<cmd that regenerates generated files (swagger, protobuf, …) quietly, then shows what changed>`
 - quality gates: see code-rules.md › Quality gates
+
+### CI jobs (one line each: job → the local command that does the same)
+- `<job>`: `<cmd>`
 
 ## Scope tags (fixed vocabulary for tickets)
 `api` `persistence` `events` `auth` `ui` `infra` `testing` `<add project-specific>`

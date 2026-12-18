@@ -18,6 +18,7 @@ Templates: `templates/` in this skill dir. Read a template only when writing tha
 ## Modes
 **init-existing** — codebase → snapshot
 1. Read manifests, build/CI config, top-level tree, entry points. Then 1–2 reference files per layer.
+   INDEX.md Commands and code-rules.md gates as in refresh step 3.
 2. Fill each template from evidence only. Every rule/pattern cites a real file (`ref:`).
 3. Real decisions (protocol, persistence, messaging, auth, paradigm) → a rule line in their snapshot file + an `accepted` ADR record.
 4. code-rules.md: SOLID/DRY only as concrete rules seen in 2+ places; Quality gates = tools already configured
@@ -30,7 +31,12 @@ Templates: `templates/` in this skill dir. Read a template only when writing tha
 **refresh** — fix drift
 1. For each context file, check its claims against the code (paths exist, refs valid, versions match).
 2. Fix wrong lines, add missing modules, delete stale lines. Edit as diffs (`edit_file`), never rewrite whole files.
-3. Report: `fixed: <file>: <change>` lines only.
+3. INDEX.md Commands: every CI job (the CI file and what it includes) mapped to the local command that does the
+   same, plus how to start the services tests need, migrate and regenerate code; run each once to prove it.
+   A gate that runs only in CI (SonarQube, CodeQL): the rules it fails MRs on → one code rule each in
+   code-rules.md. Find them in its config (`sonar-project.properties`, the CI job) and in the failures past
+   review fixes answered (`grep` `work/reports/*-build-review-*.md` for the gate's name).
+4. Report: `fixed: <file>: <change>` lines only.
 
 **revise** — apply review feedback (the task lists each item: an MR comment id or the page)
 1. Change only what an item asks for, checked against the code like any other claim. Edit as diffs.

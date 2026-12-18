@@ -43,3 +43,5 @@
 - duplication: `<cmd, e.g. jscpd --threshold 0 <changed files>>`
 - architecture rules: `<cmd, e.g. dependency-cruiser / ArchUnit / import-linter>`
 - types: `<cmd>`
+- external gate (SonarQube, CodeQL, …), runs only in CI: its rules that fail MRs, one line each as a code rule
+  (e.g. a string literal used 3+ times → a constant; cognitive complexity ≤ <n> per function)
