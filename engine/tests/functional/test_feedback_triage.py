@@ -317,6 +317,7 @@ def test_a_fix_pass_question_goes_to_the_resolver_which_answers_it_with_a_fix_pa
     assert client.post(STEP).json()["reason"] == "resolved"
     bundle = (settings.workspaces_dir / "shop" / "work/incidents/TKT-1-2.md").read_text()
     assert "could the full job log be shared?" in bundle and "## The MR on the code host now" in bundle
+    assert "- worktree: 0 uncommitted file(s) · 0 local commit(s) not pushed" in bundle  # what is on no MR
     assert get_status(settings, "shop", "TKT-1") == "planned"
     fix = _run(client, "build")
     assert fix["args"].startswith("review=") and note in fix["note"]

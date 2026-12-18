@@ -2,6 +2,7 @@
 Build: a fix pass that finds nothing to change gets the failed jobs run once more, and a green MR whose
 ticket waits in Build for a fix goes back to review (reviewers asked, auto-merge on) without a person."""
 
+import subprocess
 import uuid
 from pathlib import Path
 
@@ -125,6 +126,33 @@ def test_a_fix_pass_that_stopped_with_uncommitted_edits_keeps_the_ticket_in_buil
     host.mrs[1].ci = "success"
     assert client.post(POLL).json()["unparked"] == []
     assert get_status(settings, "shop", "TKT-1") == "planned"
+
+
+@NO_VERIFY
+def test_uncommitted_edits_of_a_ticket_already_in_review_go_back_to_build_to_be_finished_and_pushed(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    """TKT-274: a stopped fix pass's edits sat in the worktree while the ticket waited in review."""
+    _red(client, llm, settings, host, tmp_path)
+    host.mrs[1].ci = "success"
+    assert client.post(POLL).json()["unparked"] == ["TKT-1"]
+    (settings.tickets_dir / "shop" / "TKT-1" / "src" / "cart.py").write_text(
+        "def total() -> int:\n    return 3\n"
+    )
+    assert client.post(POLL).json()["changes_requested"] == ["TKT-1"]
+    assert get_status(settings, "shop", "TKT-1") == "planned"
+    llm.script = [tool_use("run_command", {"argv": ["fx", "set", "work", "TKT-1", "status=built"]}), final()]
+    run = client.post(STEP).json()["run"]
+    assert (run["agent"], run["args"]) == ("build", "review=2")
+    assert "uncommitted edits in src/cart.py" in run["note"]
+    wait_run(client, run["id"])
+    client.post(STEP)
+    assert get_status(settings, "shop", "TKT-1") == "review"
+    bare = tmp_path / "shop.git"
+    pushed = subprocess.run(
+        ["git", "-C", str(bare), "show", "limo/TKT-1:src/cart.py"], capture_output=True, text=True, check=True
+    )
+    assert "return 3" in pushed.stdout
 
 
 @NO_VERIFY

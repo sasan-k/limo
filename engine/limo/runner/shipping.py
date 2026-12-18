@@ -177,6 +177,15 @@ def questions(answers: str) -> list[str]:
     ]
 
 
+@dataclass(frozen=True)
+class _PollPass:
+    """One poll's running state: ticket statuses as moved so far, tickets whose fix pass ran, the result."""
+
+    statuses: dict[str, str]
+    tried: frozenset[str]
+    result: PollResult
+
+
 def _edits(paths: list[str]) -> list[str]:
     """Uncommitted paths that are a fix's work, not the dependency links every worktree has."""
     return [p for p in paths if p.rstrip("/") not in LINKED]
@@ -499,12 +508,29 @@ class ShippingService:
             f"- Limo's record: checked_sha {mr.checked_sha or '-'} · asked_sha {mr.asked_sha or '-'}"
             f" · needs_push {mr.needs_push} · ask_pending {mr.ask_pending or '-'}",
         ]
+        lines += self._worktree_lines(project, mr)
         if st.ci_failed:
             lines += ["", "## Failed jobs (log tails)", *(f"````\n{job}\n````" for job in st.ci_failed)]
         if st.change_requests:
             lines += ["", "## Comments that ask for changes (newest last)"]
             lines += [f"- {c.id} @{c.author or '?'}: {c.body[:1500]}" for c in st.change_requests[-20:]]
         return lines
+
+    def _worktree_lines(self, project: Project, mr: MrRecord) -> list[str]:
+        """The ticket's worktree against the MR: edits not committed and commits not pushed are on no MR."""
+        workspace = self._worktrees.path(project, mr.ticket)
+        if not workspace.is_dir():
+            return ["- worktree: none"]
+        try:
+            files = _edits(self._git.dirty_paths(workspace))
+            ahead = self._git.ahead(workspace, mr.branch)
+        except GitError as e:
+            return [f"- worktree: could not be read: {str(e)[:200]}"]
+        shown = ", ".join(files[:20]) + (f" and {len(files) - 20} more" if len(files) > 20 else "")
+        return [
+            f"- worktree: {len(files)} uncommitted file(s){': ' + shown if files else ''}"
+            f" · {ahead} local commit(s) not pushed (neither is on the MR)"
+        ]
 
     def ship(self, project: Project, ticket: str, waiting: bool = False) -> None:
         """Commit the ticket's branch, merge the latest default branch into it when that is clean (a conflict
@@ -840,14 +866,10 @@ class ShippingService:
                 continue
             if status.state == "open":
                 self._note_open(project, host_project, mr, status)
-                self._push_stranded(project, mr, statuses.get(mr.ticket))
-                moved = self._unpark(project, mr, status, statuses.get(mr.ticket), mr.ticket in tried)
-                if moved == "retried":
-                    result.retried.append(mr.ticket)
-                elif moved == "unparked":
-                    result.unparked.append(mr.ticket)
-                    statuses[mr.ticket] = "review"
-                    mr = self._mrs.open_for_ticket(project.id, mr.ticket) or mr
+                opened = self._open_moves(project, mr, status, _PollPass(statuses, tried, result))
+                if opened is None:
+                    continue
+                mr = opened
             outcome = self._check(project, mr, status, statuses.get(mr.ticket))
             _record(result, mr.ticket, outcome)
             said = self._log_decision(project, mr, status, statuses.get(mr.ticket), outcome)
@@ -964,6 +986,59 @@ class ShippingService:
             self._mrs.log(mr.id, f"Commits a fix pass left unpushed were not pushed: {str(e)[:300]}")
             return
         self._mrs.log(mr.id, "Pushed the commits a fix pass left unpushed, so the pipeline runs on them")
+
+    def _open_moves(
+        self,
+        project: Project,
+        mr: MrRecord,
+        status: MrStatus,
+        poll: "_PollPass",
+    ) -> MrRecord | None:
+        """An open MR's own moves before its check: stranded commits pushed, uncommitted edits back to
+        Build (None: nothing more to check this time), a green MR's ticket back to review or its failed
+        jobs run again. Returns the MR as it now stands."""
+        statuses, result = poll.statuses, poll.result
+        self._push_stranded(project, mr, statuses.get(mr.ticket))
+        if self._resume_uncommitted(project, mr, statuses.get(mr.ticket)):
+            statuses[mr.ticket] = "planned"
+            result.changes_requested.append(mr.ticket)
+            return None
+        moved = self._unpark(project, mr, status, statuses.get(mr.ticket), mr.ticket in poll.tried)
+        if moved == "retried":
+            result.retried.append(mr.ticket)
+        elif moved == "unparked":
+            result.unparked.append(mr.ticket)
+            statuses[mr.ticket] = "review"
+            return self._mrs.open_for_ticket(project.id, mr.ticket) or mr
+        return mr
+
+    def _resume_uncommitted(self, project: Project, mr: MrRecord, ticket_status: str | None) -> bool:
+        """A ticket in review with no push due whose worktree holds uncommitted edits (a fix pass that
+        stopped, then went back to review): they are on no MR and nothing would ever ship them. Back to
+        Build for a fix pass that finishes and checks them, with the review they answer; its push asks the
+        reviewers again."""
+        if ticket_status != "review" or mr.needs_push:
+            return False
+        workspace = self._worktrees.path(project, mr.ticket)
+        try:
+            files = _edits(self._git.dirty_paths(workspace)) if workspace.is_dir() else []
+        except GitError:
+            return False
+        if not files:
+            return False
+        shown = ", ".join(files[:10]) + (f" and {len(files) - 10} more" if len(files) > 10 else "")
+        note = (
+            f"A fix pass left uncommitted edits in {shown}: they are not on the MR. Finish them (the review"
+            " they answer is above), run the pre-review gate, and finish as built so they are pushed."
+        )
+        root = Path(project.workspace)
+        previous = latest_review(root, mr.ticket)
+        _write_review(root, mr.ticket, [ReviewComment("", note)], previous[1] if previous else "")
+        reason = f"MR !{mr.number}: uncommitted edits in the worktree, not on the MR: Build finishes them"
+        self._board.set_status(TicketRef(root, project.name, mr.ticket), "planned", reason)
+        self._mrs.set_needs_push(mr.id, True)
+        self._mrs.log(mr.id, f"Uncommitted edits found in {shown}: a Build fix pass finishes and pushes them")
+        return True
 
     def _unpark(
         self,

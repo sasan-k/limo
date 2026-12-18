@@ -75,6 +75,9 @@ it came); escalate only what no agent can decide. A triage is not counted by the
 The ticket's MR had nothing new for checks in a row (no comment, no push, no pipeline change, no approval):
 `## The merge log, newest first` is its history (each check's decision marked `[check]` with its count), and
 `## The MR on the code host now` its state. Find what it waits for and move it yourself:
+- its `- worktree:` line shows uncommitted files or unpushed commits → that work is on no MR, whatever the
+  pipeline says: `retry` `build` with a note naming the files and the review they answer (finish them, run the
+  gate, finish as built so they are pushed); never `ask-approval` or `dismiss` over them;
 - green, nothing left to fix, the reviewer judged it good or said nothing → `ask-approval`; read the newest
   reviewer comment in `## The MR on the code host now` (it may predate the round limit, already read by Limo):
   when it says how to get the approval, ask exactly that way (`mention`);
@@ -90,7 +93,8 @@ lists them and has `## The MR on the code host now` (every failed job with its f
 and log tail). Settle each one yourself from the bundle, the reports, the plan and the code:
 - the answer is findable (a failure in the job output, a fact in the repo or `context/`, the plan's intent) →
   `fix` with a note that gives the answer and what Build changes with it (several questions: one note);
-- it needs nothing now (the pipeline passed since, the item is moot or settled on the MR) → `dismiss`;
+- it needs nothing now (the pipeline passed since, the item is moot or settled on the MR, and the `- worktree:`
+  line shows no uncommitted files or unpushed commits) → `dismiss`;
 - only a person can answer (scope, product, access, a decision with no evidence) → `escalate`, saying which
   question and why.
 A run with no valid action escalates with the questions. Not counted by the loop guard.
