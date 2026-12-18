@@ -120,6 +120,8 @@ def test_a_fix_pass_that_stopped_with_uncommitted_edits_keeps_the_ticket_in_buil
     run = client.post(STEP).json()["run"]
     assert (run["agent"], run["args"]) == ("build", "review=1")
     wait_run(client, run["id"])
+    git = client.get(f"/api/runs/{run['id']}").json()["git"]
+    assert git == {"uncommitted": 1, "files": ["src/cart.py"], "commits": 0, "unpushed": 0}
     host.mrs[1].ci = "success"
     assert client.post(POLL).json()["unparked"] == []
     assert get_status(settings, "shop", "TKT-1") == "planned"

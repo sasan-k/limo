@@ -222,6 +222,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             audit,
             project_repos,
             build_models,
+            GitOps(deps.executor, settings.command_timeout_s),
         ),
         Backends(deps.llm, cli, activity),
         tools,

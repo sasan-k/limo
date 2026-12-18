@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from pathlib import Path
 
-from limo.agents.models import FinishedCall, Run, RunStatus, ToolCall
+from limo.agents.models import FinishedCall, Run, RunGit, RunStatus, ToolCall
 from limo.store.db import connect
 
 _BY_REQUIREMENT = (
@@ -174,6 +174,33 @@ class RunRepo:
             conn.commit()
         finally:
             conn.close()
+
+    def set_git(self, run_id: str, git: RunGit) -> None:
+        conn = connect(self._db_path)
+        try:
+            conn.execute(
+                "INSERT OR REPLACE INTO run_git (run_id, uncommitted, files, commits, unpushed)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (run_id, git.uncommitted, "\n".join(git.files), git.commits, git.unpushed),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def git(self, run_id: str) -> RunGit | None:
+        conn = connect(self._db_path)
+        try:
+            row = conn.execute(
+                "SELECT uncommitted, files, commits, unpushed FROM run_git WHERE run_id = ?", (run_id,)
+            ).fetchone()
+        finally:
+            conn.close()
+        if row is None:
+            return None
+        files = [f for f in str(row["files"]).split("\n") if f]
+        return RunGit(
+            uncommitted=row["uncommitted"], files=files, commits=row["commits"], unpushed=row["unpushed"]
+        )
 
     def count_attempts(self, project_id: str, requirement: str | None, ticket: str | None, agent: str) -> int:
         conn = connect(self._db_path)

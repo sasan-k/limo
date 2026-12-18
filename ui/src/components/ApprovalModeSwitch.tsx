@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getJson, putJson } from "@/api/client";
 import { useChosenProject } from "@/api/projects";
 import type { ApprovalModeBody } from "@/api/types";
-import { Button } from "@/components/ui/button";
+import { SwitchButton } from "@/components/EngineSwitch";
 
 type Mode = ApprovalModeBody["approval_mode"];
 
@@ -27,18 +27,13 @@ export function ApprovalModeSwitch() {
   if (project === null) return null;
   const manual = state.data?.approval_mode === "manual";
   return (
-    <div className="flex items-center gap-2">
-      {toggle.isError && <span className="text-tone-danger-fg text-sm">{toggle.error.message}</span>}
-      <Button
-        variant={manual ? "default" : "outline"}
-        size="sm"
-        aria-pressed={manual}
-        title={`Approval mode of ${project}`}
-        disabled={!state.isSuccess || toggle.isPending}
-        onClick={() => toggle.mutate(manual ? "auto" : "manual")}
-      >
-        {`Approval: ${manual ? "Manual" : "Auto"}`}
-      </Button>
-    </div>
+    <SwitchButton
+      on={manual}
+      text={`Approval: ${manual ? "Manual" : "Auto"}`}
+      title={`Approval mode of ${project}`}
+      error={toggle.isError ? toggle.error.message : null}
+      disabled={!state.isSuccess || toggle.isPending}
+      onToggle={() => toggle.mutate(manual ? "auto" : "manual")}
+    />
   );
 }

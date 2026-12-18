@@ -1,4 +1,5 @@
 import json
+import logging
 import re
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -22,7 +23,16 @@ from limo.agents.build_windows import Window, plan_steps, progress_rel, window_p
 from limo.agents.cli_runner import CliRunner
 from limo.agents.context_pack import doc_files, parse_context_pack, step_files
 from limo.agents.guide_context import guide_preloads, guide_scope, guide_task
-from limo.agents.models import PlanStep, Run, RunActivityView, RunIn, StepState, ToolCall, call_summary
+from limo.agents.models import (
+    PlanStep,
+    Run,
+    RunActivityView,
+    RunGit,
+    RunIn,
+    StepState,
+    ToolCall,
+    call_summary,
+)
 from limo.agents.plan_context import BATCH, batch_preloads, batch_task, plan_preloads, view_task
 from limo.agents.ports import StageGate
 from limo.agents.preload import Preload, preload_task
@@ -51,8 +61,9 @@ from limo.projects.models import Project
 from limo.projects.repo import ProjectRepo
 from limo.projects.ticket_repos import ProjectRepos
 from limo.requirements.paths import plan_rel
+from limo.vcs.git import GitError, GitOps
 from limo.vcs.views import VIEW_MARKER
-from limo.vcs.worktrees import architecture_workspace, stage_workspace
+from limo.vcs.worktrees import LINKED, architecture_workspace, stage_workspace
 
 # Runs after a run of that agent succeeded; returns an error that fails the run, or None.
 AfterRun = Callable[[Run], str | None]
@@ -71,6 +82,8 @@ def view_repos(workspace: Path) -> list[str] | None:
 
 # `claude --max-budget-usd` takes cents and rejects 0.00: with under a cent left no session can start,
 # so the ticket is held for budget like a spent one (a $0.004 leftover crashed the CLI's option parsing).
+log = logging.getLogger(__name__)
+GIT_FILES = 50  # uncommitted paths kept per run (the count is the whole number)
 MIN_CLI_BUDGET_USD = 0.01
 # The CLI's result subtype when a session stops on `--max-budget-usd`.
 CLI_BUDGET_SPENT = "error_max_budget_usd"
@@ -154,6 +167,7 @@ class RunStores:
     audit: ContextAudit = field(default_factory=lambda: ContextAudit(Path(), enabled=False))
     repos: ProjectRepos | None = None  # a project's repos: an architecture run may work on any of them
     build_models: BuildModels | None = None  # a ticket's build model; None: the agent's
+    git: GitOps | None = None  # records a build run's git state when it ends; None: not recorded
 
 
 @dataclass(frozen=True)
@@ -313,7 +327,8 @@ class RunService:
             raise NotFound("run_not_found", f"run {run_id} not found")
         tokens, cost = self._stores.cost.run_summary(run_id)
         calls = self._stores.runs.tool_call_count(run_id)
-        return run.model_copy(update={"tokens": tokens, "cost": cost, "tool_calls": calls})
+        git = self._stores.runs.git(run_id)
+        return run.model_copy(update={"tokens": tokens, "cost": cost, "tool_calls": calls, "git": git})
 
     def activity(self, run_id: str) -> RunActivityView:
         """What the run is doing now: its live session's latest events, tool calls in flight, processes,
@@ -409,14 +424,44 @@ class RunService:
         }
         agent_dir = self._config.skills_dir / run.agent
         ctx = ToolContext(run.agent, setup.workspace, agent_dir, setup.readable, env=env, scope=setup.scope)
+        start = self._git_start(run, setup.workspace)
         if setup.wins and run.ticket is not None:
             outcome = self._windowed(run, ctx, ref, setup.task, setup.wins)
         else:
             outcome = self._session(run, ctx, ref, setup.task, 1)
+        self._record_git(run, setup.workspace, start)
         if outcome.ok:
             self._finish(run, True, outcome.text, None)
         else:
             self._stores.runs.finish(run.id, "failed", outcome.text, outcome.error)
+
+    def _git_start(self, run: Run, workspace: Path) -> str | None:
+        """The commit a build run starts from (after the engine's merges); None: not recorded."""
+        if self._stores.git is None or run.agent != "build" or run.ticket is None:
+            return None
+        try:
+            return self._stores.git.head(workspace)
+        except GitError:
+            return None
+
+    def _record_git(self, run: Run, workspace: Path, start: str | None) -> None:
+        """A build run's worktree as it ended: files left uncommitted, commits made since `start`, and the
+        branch's commits not on origin yet."""
+        git = self._stores.git
+        if git is None or start is None:
+            return
+        try:
+            files = [f for f in git.dirty_paths(workspace) if f.rstrip("/") not in LINKED]
+            state = RunGit(
+                uncommitted=len(files),
+                files=files[:GIT_FILES],
+                commits=git.count_since(workspace, start),
+                unpushed=git.ahead_of_origin(workspace),
+            )
+        except GitError as e:
+            log.warning("run %s: git state not recorded: %s", run.id, e)
+            return
+        self._stores.runs.set_git(run.id, state)
 
     def _setup(self, run: Run, project: Project) -> "_Setup | str":
         """Where the run works, what it may touch and its task; or why it cannot start."""

@@ -342,6 +342,24 @@ class GitOps:
             raise GitError(listed.stderr)
         return listed.code == 0
 
+    def head(self, workspace: Path) -> str | None:
+        """The commit checked out; None in a repo with no commits yet."""
+        result = self._git(workspace, "rev-parse", "--verify", "-q", "HEAD")
+        return result.stdout.strip() if result.code == 0 and result.stdout.strip() else None
+
+    def count_since(self, workspace: Path, start: str) -> int:
+        """Commits on HEAD since `start` (0 when HEAD is `start` or `start` is unknown)."""
+        result = self._git(workspace, "rev-list", "--count", f"{start}..HEAD")
+        return int(result.stdout.strip()) if result.code == 0 and result.stdout.strip() else 0
+
+    def ahead_of_origin(self, workspace: Path) -> int | None:
+        """Local commits of the checked-out branch not on origin; None when origin has no such branch."""
+        branch = self.current_branch(workspace)
+        if branch == "HEAD" or not self._has_ref(workspace, f"refs/remotes/origin/{branch}"):
+            return None
+        result = self._git(workspace, "rev-list", "--count", f"origin/{branch}..HEAD")
+        return int(result.stdout.strip()) if result.code == 0 and result.stdout.strip() else None
+
     def current_branch(self, workspace: Path) -> str:
         result = self._git(workspace, "rev-parse", "--abbrev-ref", "HEAD")
         if result.code != 0:

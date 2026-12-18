@@ -2928,6 +2928,7 @@ export interface components {
             attempt: number;
             /** Tool Calls */
             tool_calls?: number | null;
+            git?: components["schemas"]["RunGit"] | null;
         };
         /**
          * RunActivityView
@@ -3015,6 +3016,21 @@ export interface components {
             tools: components["schemas"]["ToolShare"][];
             /** Turn Rows */
             turn_rows: components["schemas"]["AuditTurn"][];
+        };
+        /**
+         * RunGit
+         * @description A build run's worktree when it ended: what it left uncommitted, the commits it made and the branch's
+         *     local commits not on origin (None: origin has no such branch yet).
+         */
+        RunGit: {
+            /** Uncommitted */
+            uncommitted: number;
+            /** Files */
+            files: string[];
+            /** Commits */
+            commits: number;
+            /** Unpushed */
+            unpushed: number | null;
         };
         /** RunIn */
         RunIn: {

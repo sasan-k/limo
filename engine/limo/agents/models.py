@@ -49,6 +49,16 @@ class RunIn(BaseModel):
     note: str | None = Field(default=None, max_length=NOTE_LIMIT)
 
 
+class RunGit(BaseModel):
+    """A build run's worktree when it ended: what it left uncommitted, the commits it made and the branch's
+    local commits not on origin (None: origin has no such branch yet)."""
+
+    uncommitted: int
+    files: list[str]
+    commits: int
+    unpushed: int | None
+
+
 class Run(BaseModel):
     id: str
     project: str
@@ -69,6 +79,7 @@ class Run(BaseModel):
     note: str | None = None
     attempt: int = 1
     tool_calls: int | None = None  # tools the agent called in this run
+    git: RunGit | None = None  # build runs: the worktree's git state when the run ended
 
 
 class ToolCall(BaseModel):

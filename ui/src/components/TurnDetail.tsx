@@ -5,6 +5,7 @@ import type { RunActivityView } from "@/api/types";
 import { Fold } from "@/components/Fold";
 import { RichText } from "@/components/RichText";
 import { RunLive } from "@/components/RunActivity";
+import { RunGitState } from "@/components/RunGitState";
 import { RunContext } from "@/components/RunContext";
 import { StepList, StoryList } from "@/components/RunStory";
 import { DocBody } from "@/components/TicketDocs";
@@ -209,6 +210,7 @@ export function TurnDetail({ project, ticket, turn }: { project: string; ticket:
         <>
           <Result turn={turn} />
           {(run.agent === "build" || run.agent === "verify") && <ReportParts run={run} />}
+          <RunGitState run={run} />
           <WhatHappened runId={run.id} />
         </>
       )}
