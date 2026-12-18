@@ -261,3 +261,55 @@ def test_a_build_sent_with_no_fix_marked_due_still_pushes_what_it_finished(
         check=True,
     )
     assert "return 7" in pushed.stdout
+
+
+@NO_VERIFY
+def test_a_retry_that_ended_red_while_a_reviewer_asked_for_changes_never_holds_the_ticket_from_build(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    """TKT-274: the failed jobs ran again on a head that never moved, a reviewer's comment came in, and the
+    retry's mark outlived its pipeline: the ticket sat in Build with no fix pass for 9 h."""
+    _red(client, llm, settings, host, tmp_path)
+    _noop_fix_pass(client, llm)
+    assert client.post(POLL).json()["retried"] == ["TKT-1"]
+    host.mrs[1].ci = "failed"
+    host.mrs[1].comments.append(ReviewComment("c1", "fix these sonar issues", "proxima"))
+    assert client.post(POLL).json()["commented"] == ["TKT-1"]
+    llm.script = [  # the fix pass makes the Sonar fix, then stops before committing it
+        tool_use("write_file", {"path": "src/cart.py", "content": "def total() -> int:\n    return 2\n"}),
+        final("Stopped: the build fails."),
+    ]
+    run = client.post(STEP).json()["run"]
+    assert (run["agent"], run["args"]) == ("build", "review=2")
+    wait_run(client, run["id"])
+    project = ProjectRepo(settings.db_path).get_by_name("shop")
+    assert project is not None
+    mrs = MergeRequestRepo(settings.db_path)
+    mr = mrs.open_for(project.id)[0]
+    mrs.set_retried(mr.id, mr.checked_sha)  # the resolver ran the failed jobs again; they failed again
+    assert client.post(POLL).json()["retried"] == []  # the retry is over: red again
+    assert mrs.open_for(project.id)[0].retried_sha == f"failed:{mr.checked_sha}"
+    assert get_status(settings, "shop", "TKT-1") == "planned"
+    llm.script = [final()]
+    tkt1 = []
+    for _ in range(3):
+        run = client.post(STEP).json()["run"]
+        if run is None:
+            break
+        tkt1 += [run["agent"]] if run["ticket"] == "TKT-1" else []
+        wait_run(client, run["id"])
+    assert tkt1  # a fix pass, or the resolver on its incident, takes it up: never held with no run
+
+
+@NO_VERIFY
+def test_a_reviewer_comment_with_no_known_author_still_keeps_the_ticket_in_build_however_green(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    """TKT-274: a person's MR comment recorded with no author read as the engine's own finding, and a
+    green check sent the ticket back to review with the change request dropped."""
+    _red(client, llm, settings, host, tmp_path)
+    host.mrs[1].comments.append(ReviewComment("c1", "fix these sonar issues", ""))
+    assert client.post(POLL).json()["commented"] == ["TKT-1"]
+    host.mrs[1].ci = "success"
+    assert client.post(POLL).json()["unparked"] == []
+    assert get_status(settings, "shop", "TKT-1") == "planned"

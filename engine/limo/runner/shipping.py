@@ -3,7 +3,7 @@ import json
 import logging
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Protocol
@@ -42,12 +42,19 @@ REVIEW_AUTHOR = re.compile(r"^- @([\w.-]+): ", re.M)
 
 def _write_review(workspace: Path, ticket: str, comments: list[ReviewComment], carried: str = "") -> None:
     """`work/reports/TKT-n-review-<k>.md`: one `- @author: body` line per new MR comment, after `carried`
-    (the lines of a review whose fix was not pushed yet: the next fix pass answers both)."""
+    (the lines of a review whose fix was not pushed yet: the next fix pass answers both). A person's
+    comment (it has an id: on the host, or typed in Limo) always gets an `@` line, `@reviewer` when its
+    author is unknown; only the engine's own findings (no id) are bare `- body` lines."""
     reports = reports_dir(workspace)
     reports.mkdir(parents=True, exist_ok=True)
     k = len(list(reports.glob(f"{ticket}-review-*.md"))) + 1
-    lines = "".join(f"- @{c.author}: {c.body}\n" if c.author else f"- {c.body}\n" for c in comments)
+    lines = "".join(f"- @{_who(c)}: {c.body}\n" if _who(c) else f"- {c.body}\n" for c in comments)
     (reports / f"{ticket}-review-{k}.md").write_text(carried + lines)
+
+
+def _who(comment: ReviewComment) -> str:
+    """The `@` handle of a comment's line in a review report; '' for the engine's own finding."""
+    return comment.author or ("reviewer" if comment.id else "")
 
 
 def latest_review(workspace: Path, ticket: str) -> tuple[int, str] | None:
@@ -1040,6 +1047,7 @@ class ShippingService:
         Build (None: nothing more to check this time), a green MR's ticket back to review or its failed
         jobs run again. Returns the MR as it now stands."""
         statuses, result = poll.statuses, poll.result
+        mr = self._settle_retry(mr, status)
         self._push_stranded(project, mr, statuses.get(mr.ticket))
         if self._resume_uncommitted(project, mr, statuses.get(mr.ticket)):
             statuses[mr.ticket] = "planned"
@@ -1053,6 +1061,26 @@ class ShippingService:
             statuses[mr.ticket] = "review"
             return self._mrs.open_for_ticket(project.id, mr.ticket) or mr
         return mr
+
+    def _settle_retry(self, mr: MrRecord, status: MrStatus) -> MrRecord:
+        """A run of the failed jobs again (the engine's or the resolver's) holds its ticket from builds only
+        while it runs: once the head's pipeline ended, or the head moved on, the mark goes, whatever path
+        the ticket takes next (TKT-274: a resolver rerun's mark outlived its pipeline and held the ticket
+        in Build with no run for 9 h). A red end stays marked so the jobs are not run a third time."""
+        head = status.head_sha
+        if not mr.retried_sha or mr.retried_sha != mr.checked_sha or status.ci == "running":
+            return mr
+        if head != mr.retried_sha:
+            value = ""
+        elif status.ci == "failed":
+            value = f"failed:{head}"
+            self._mrs.log(
+                mr.id, f"The pipeline failed again on {head[:8]} after the retry: the resolver decides"
+            )
+        else:
+            value = f"ended:{head}"
+        self._mrs.set_retried(mr.id, value)
+        return replace(mr, retried_sha=value)
 
     def _resume_uncommitted(self, project: Project, mr: MrRecord, ticket_status: str | None) -> bool:
         """A ticket in review with no push due whose worktree holds uncommitted edits (a fix pass that
@@ -1129,13 +1157,7 @@ class ShippingService:
 
     def _retry_failed(self, project: Project, mr: MrRecord, status: MrStatus, tried: bool) -> bool:
         """The pipeline is red on the head the fix pass left as it was: run its failed jobs again, once."""
-        head = status.head_sha
-        if mr.retried_sha == head:  # the retry failed too
-            self._mrs.set_retried(mr.id, f"failed:{head}")
-            self._mrs.log(
-                mr.id, f"The pipeline failed again on {head[:8]} after the retry: the resolver decides"
-            )
-            return False
+        head = status.head_sha  # a retry that ended red is marked failed:<head> by _settle_retry
         if not tried or mr.retried_sha == f"failed:{head}":
             return False
         host_project, _ = self._host_project(project, mr.ticket)
