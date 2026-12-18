@@ -185,3 +185,79 @@ def test_an_incident_two_engines_open_at_once_is_added_once(
 
 def test_the_resolver_audit_names_a_fix_pass() -> None:
     assert describe({"type": "fix", "note": "Raise the timeout"}) == "fix pass on the MR: Raise the timeout"
+
+
+@NO_VERIFY
+def test_a_resolver_decision_holds_the_ticket_in_build_however_green(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    """TKT-274: the resolver sent it to Build and two minutes later a green check put it back in review."""
+    _red(client, llm, settings, host, tmp_path)
+    project = ProjectRepo(settings.db_path).get_by_name("shop")
+    assert project is not None
+    repo = IncidentRepo(settings.db_path)
+    row = IncidentRow(uuid.uuid4().hex, "TKT-1", 1, "no-transition", "open", "run-1", None, None)
+    repo.add(project.id, row)
+    repo.close(row.id, "resolved", '{"type": "retry", "stage": "build"}')
+    repo.set_note_pending(row.id, True)  # what a retry of build leaves until the build starts
+    host.mrs[1].ci = "success"
+    assert client.post(POLL).json()["unparked"] == []
+    assert get_status(settings, "shop", "TKT-1") == "planned"
+    llm.script = [final("Nothing to change.")]
+    run = client.post(STEP).json()["run"]
+    assert run["agent"] == "build"  # the decision is carried out: its build runs
+    wait_run(client, run["id"])
+    assert repo.pending_note(project.id, "TKT-1") is None
+
+
+@NO_VERIFY
+def test_the_resolver_looks_with_git_fx_the_database_and_the_mr_but_changes_nothing_itself(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    _red(client, llm, settings, host, tmp_path)
+    _noop_fix_pass(client, llm)
+    client.post(POLL)
+    host.mrs[1].ci = "failed"
+    client.post(POLL)
+    looks = [
+        ("run_command", {"argv": ["git", "status", "--short"]}),
+        ("run_command", {"argv": ["fx", "status", "work", "TKT-1"]}),
+        ("db_query", {"sql": "SELECT agent, status FROM runs"}),
+        ("host_query", {"query": "mr"}),
+        ("host_query", {"query": "comments"}),
+        ("run_command", {"argv": ["fx", "set", "work", "TKT-1", "status=review"]}),
+        ("run_command", {"argv": ["git", "commit", "-am", "x"]}),
+    ]
+    llm.script = [tool_use(name, args, f"tu_{i}") for i, (name, args) in enumerate(looks)] + [final()]
+    run = client.post(STEP).json()["run"]
+    assert run["agent"] == "resolver"
+    wait_run(client, run["id"])
+    calls = client.get(f"/api/runs/{run['id']}/tool-calls").json()
+    assert [c["status"] for c in calls] == ["ok", "ok", "ok", "ok", "ok", "rejected", "rejected"]
+    sent = str(llm.requests[-1].messages)
+    assert "MR !1" in sent and "- worktree: 0 uncommitted file(s)" in sent
+    assert get_status(settings, "shop", "TKT-1") == "planned"
+
+
+@NO_VERIFY
+def test_a_build_sent_with_no_fix_marked_due_still_pushes_what_it_finished(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    """A resolver retry of Build on a ticket whose MR had nothing due: its finished work goes out anyway."""
+    _red(client, llm, settings, host, tmp_path)
+    host.mrs[1].ci = "success"
+    assert client.post(POLL).json()["unparked"] == ["TKT-1"]
+    set_status(settings, "shop", "TKT-1", "planned")  # sent back to Build, no review report, no push due
+    # the build it ran edited the code and finished
+    (settings.tickets_dir / "shop" / "TKT-1" / "src" / "cart.py").write_text(
+        "def total() -> int:\n    return 7\n"
+    )
+    set_status(settings, "shop", "TKT-1", "built")
+    assert client.post(STEP).json()["reason"] == "shipped"
+    pushed = subprocess.run(
+        ["git", "-C", str(tmp_path / "shop.git"), "show", "limo/TKT-1:src/cart.py"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "return 7" in pushed.stdout

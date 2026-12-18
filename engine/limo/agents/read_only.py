@@ -91,3 +91,15 @@ def read_only_git(argv: list[str]) -> str | None:
     if any(a.startswith(_GIT_NEVER) or a == "-c" or a == "-o" for a in args[1:]):
         return "no options that write files, run programs or point git elsewhere"
     return None
+
+
+FX_LOOK = frozenset({"status", "tickets", "board", "ready", "trace-check", "map-check"})
+
+
+def read_only_look(argv: list[str]) -> str | None:
+    """Why a resolver command is refused, or None: git's looking subcommands, and fx's reading ones."""
+    if argv[:1] == ["fx"]:
+        if len(argv) < 2 or argv[1] not in FX_LOOK:
+            return f"only fx {', '.join(sorted(FX_LOOK))}: your action moves the ticket, not fx set"
+        return None
+    return read_only_git(argv)

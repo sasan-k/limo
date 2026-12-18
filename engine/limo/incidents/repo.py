@@ -250,6 +250,13 @@ class IncidentRepo:
         finally:
             conn.close()
 
+    def decision_pending(self, project_id: str, ticket: str) -> bool:
+        """The resolver is deciding about the ticket (an open incident) or decided and its stage run has not
+        started yet (a pending note): nothing else may move the ticket meanwhile."""
+        if ticket in self.blocking_tickets(project_id):
+            return True
+        return self.pending_note(project_id, ticket) is not None
+
     def pending_note(self, project_id: str, ticket: str) -> tuple[str, dict[str, Any]] | None:
         """The newest incident of the ticket whose note waits for the next stage run: (id, its action)."""
         conn = connect(self._db_path)

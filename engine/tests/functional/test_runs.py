@@ -29,13 +29,14 @@ def test_ft_2_1_run_gets_only_prompt_task_and_tools(client: TestClient, llm: Fak
     assert "sk-canary-123" not in dumped
 
 
-def test_ft_2_5_resolver_tools_are_read_only_plus_host_query(
+def test_ft_2_5_resolver_tools_look_and_change_nothing(
     client: TestClient, llm: FakeLlm, tmp_path: Path
 ) -> None:
     """FT-2.5 `resolver` run offers exactly the resolver allowlist in order."""
     add_cart_project(client, tmp_path)
     start_and_wait(client, "resolver")
-    assert [t["name"] for t in llm.requests[0].tools] == ["read_file", "list_files", "grep", "host_query"]
+    names = [t["name"] for t in llm.requests[0].tools]
+    assert names == ["read_file", "list_files", "grep", "run_command", "db_query", "host_query"]
 
 
 def test_ft_2_6_invalid_run_bodies_are_rejected(client: TestClient, llm: FakeLlm, tmp_path: Path) -> None:

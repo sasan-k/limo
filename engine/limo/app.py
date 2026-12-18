@@ -263,10 +263,18 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             settings.review_round_limit,
             settings.review_after_pipeline,
             review_todos,
+            MoveRepo(settings.db_path),
         ),
         board,
         worktrees,
     )
+    project_names = ProjectRepo(settings.db_path)
+
+    def host_view(name: str, ticket: str, query: str) -> str:
+        project = project_names.get_by_name(name)
+        return shipping.host_view(project, ticket, query) if project else f"no project {name}"
+
+    tools.set_host_view(host_view)
     incident_repo = IncidentRepo(settings.db_path)
     artifact_branches = ArtifactBranchRepo(settings.db_path)
     review_stores = ReviewStores(artifact_branches, review_todos, reviewers)

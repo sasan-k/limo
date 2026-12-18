@@ -40,7 +40,7 @@ flowchart LR
     H2 -->|Re-plan / Retry build /<br/>Accept as is| S2
     S4 -->|spec failure<br/>blocked| R
     S4 -->|blocked, resolver tried 3×<br/>since last plan revision / reply:<br/>inbox with report digest| H2
-    R{{Resolver<br/>high model}}
+    R{{Resolver<br/>high model<br/>investigates itself: git · fx read · Limo DB · MR on host<br/>its decision holds until its run starts}}
     ASK([Ask the resolver<br/>ticket details, any time]) -->|human-request:<br/>open incidents close| R
     R -->|fix: note → fix pass<br/>on the open MR ·<br/>retry build + note:<br/>one extra change, then the plan<br/>note = change + why · evidence · human asked<br/>either may set the build model (over a human's pick)| S3
     R -->|high confidence, no approval:<br/>retry / rebuild fresh / answer Q /<br/>edit ticket / re-plan (built too)<br/>re-plan note = fix + why · evidence ·<br/>human asked · reports| S2

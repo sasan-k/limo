@@ -505,9 +505,11 @@ class IncidentService:
             key = "note" if agent == "build" else None
         else:
             key = "fix" if agent == "plan" else None
-        if key is None or not action.get(key):
+        if key is None:
             return None
         self._repo.clear_notes(project.id, ticket)  # older notes are out of date: never sent later
+        if not action.get(key):
+            return None  # a retry with no note: its run has started, the decision is carried out
         row = self._repo.get(incident_id)
         return (
             str(action[key])

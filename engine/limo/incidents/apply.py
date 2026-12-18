@@ -230,7 +230,8 @@ class ActionApplier:
             reason += f" on {action['model']}"
         if note is not None:
             reason += " with a note for Build"
-            self._repo.set_note_pending(ctx.incident.id, True)  # the next build run gets it (consume_note)
+        if stage == "build":  # held until the next build run starts (consume_note): the engine moves nothing
+            self._repo.set_note_pending(ctx.incident.id, True)
         self._board.set_status(self._ref(ctx), RETRY_STATUS[stage], reason, ctx.incident.resolver_run_id)
         return True
 

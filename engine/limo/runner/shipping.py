@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Protocol
 
 from limo.artifacts.todos import ReviewTodoRepo, TodoSubject
+from limo.board.moves import MoveRepo
 from limo.common.errors import Conflict, ExternalError
 from limo.hosts.issue_repo import IssueRepo
 from limo.hosts.ports import (
@@ -251,6 +252,10 @@ class ReviewRounds(Protocol):
         """(review-round escalations of the ticket so far, whether one is still open)."""
         ...
 
+    def decision_pending(self, project_id: str, ticket: str) -> bool:
+        """The resolver is deciding about the ticket, or decided and its stage run has not started yet."""
+        ...
+
 
 @dataclass(frozen=True)
 class ShipStores:
@@ -263,6 +268,7 @@ class ShipStores:
     round_limit: int = 0  # review rounds before a person decides (0: no limit)
     after_pipeline: bool = False  # ask reviewers only once the MR's pipeline passed (repos with CI)
     todos: ReviewTodoRepo | None = None  # a fix pass's ❓ items wait in the Inbox as to-dos of the ticket
+    moves: MoveRepo | None = None  # ticket moves: the engine undoes only its own parks, never a decision
 
 
 # Hands a fix pass's ❓ items to the resolver before any person (IncidentService.questions): True when it
@@ -288,6 +294,7 @@ class ShippingService:
     ) -> None:
         self._git = git
         self._rounds = stores.rounds
+        self._moves = stores.moves
         self._round_limit = stores.round_limit
         self._after_pipeline = stores.after_pipeline
         self._todos = stores.todos
@@ -314,6 +321,24 @@ class ShippingService:
     def needs_ship(self, project_id: str, ticket: str) -> bool:
         mr = self._mrs.open_for_ticket(project_id, ticket)
         return mr is None or mr.needs_push
+
+    def mark_push(self, project_id: str, ticket: str) -> None:
+        """The ticket's open MR gets the worktree's work on the next ship."""
+        mr = self._mrs.open_for_ticket(project_id, ticket)
+        if mr is not None:
+            self._mrs.set_needs_push(mr.id, True)
+
+    def has_local_work(self, project: Project, ticket: str) -> bool:
+        """The ticket's worktree holds edits or commits that are on no MR yet."""
+        mr = self._mrs.open_for_ticket(project.id, ticket)
+        workspace = self._worktrees.path(project, ticket)
+        if mr is None or not workspace.is_dir():
+            return False
+        try:
+            edits = _edits(self._git.dirty_paths(workspace))
+            return bool(edits) or self._git.ahead(workspace, mr.branch) > 0
+        except GitError:
+            return False
 
     def merged_mr(self, project_id: str, ticket: str) -> MrRecord | None:
         """The ticket's latest MR when it is merged (none open): the ticket is done for good."""
@@ -415,6 +440,9 @@ class ShippingService:
         mr = self._mrs.open_for_ticket(project.id, ticket)
         if mr is None:
             return False
+        if self.has_local_work(project, ticket):
+            self._mrs.log(mr.id, "Approval not asked: the worktree has work that is on no MR yet")
+            return False
         host_project, _ = self._host_project(project, ticket)
         try:
             status = self._host.merge_request_status(host_project, mr.number)
@@ -488,6 +516,19 @@ class ShippingService:
         """The ticket's repo on its host, and that repo's default branch (the MR/PR base)."""
         repo = self._worktrees.repo(project, ticket)
         return HostProject(project.name, repo.git_url, repo.host), repo.default_branch
+
+    def host_view(self, project: Project, ticket: str, query: str) -> str:
+        """The resolver's host_query: `mr` → host_snapshot; `comments` → every comment on the ticket's
+        newest MR, oldest first."""
+        if query == "mr":
+            return "\n".join(self.host_snapshot(project, ticket))
+        records = self._mrs.all_for_ticket(project.id, ticket)
+        if not records:
+            return "No MR/PR yet."
+        host_project, _ = self._host_project(project, ticket)
+        comments = self._host.merge_request_comments(host_project, records[-1].number)
+        lines = [f"- {c.id} @{c.author or '?'}: {c.body[:2000]}" for c in comments[-60:]]
+        return "\n".join(lines) or "No comments."
 
     def host_snapshot(self, project: Project, ticket: str) -> list[str]:
         """The ticket's newest MR as the code host shows it now (state, approval, pipeline and its failed
@@ -623,10 +664,11 @@ class ShippingService:
             f"origin/{branch} has commits this branch lacks that conflict with it in {', '.join(files)}:"
             f" merge origin/{branch}, keep both sides' intent, and resolve the conflicts."
         )
-        _write_review(workspace, ticket, [ReviewComment("", note)])
+        mr = self._mrs.open_for_ticket(project.id, ticket)
+        pending = latest_review(workspace, ticket) if mr is not None and mr.needs_push else None
+        _write_review(workspace, ticket, [ReviewComment("", note)], pending[1] if pending else "")
         reason = f"origin/{branch} has new commits that conflict: Build merges them"
         self._board.set_status(TicketRef(workspace, project.name, ticket), "planned", reason)
-        mr = self._mrs.open_for_ticket(project.id, ticket)
         if mr is not None:
             self._mrs.set_needs_push(mr.id, True)
 
@@ -1057,6 +1099,10 @@ class ShippingService:
         resolver take it from there."""
         if ticket_status != "planned" or not mr.needs_push or not self._engine_findings_only(project, mr):
             return ""
+        if not self._parked_by_engine(project, mr.ticket) or (
+            self._rounds is not None and self._rounds.decision_pending(project.id, mr.ticket)
+        ):
+            return ""  # the resolver or a person sent it to Build: that decision holds until its run
         workspace = self._worktrees.path(project, mr.ticket)
         try:
             if workspace.is_dir() and self._git.ahead(workspace, mr.branch) > 0:
@@ -1103,6 +1149,14 @@ class ShippingService:
         self._mrs.set_retried(mr.id, head)
         self._mrs.log(mr.id, f"The fix pass found nothing to change on {head[:8]}: ran the failed jobs again")
         return True
+
+    def _parked_by_engine(self, project: Project, ticket: str) -> bool:
+        """The ticket's latest move was the engine's own (a check that found a red pipeline or a conflict),
+        not a run's decision (the resolver's, or a person's pick of it) nor a person's."""
+        if self._moves is None:
+            return True
+        moves = self._moves.for_ticket(project.name, ticket)
+        return bool(moves) and moves[0].by == "limo" and not moves[0].run_id
 
     def _engine_findings_only(self, project: Project, mr: MrRecord) -> bool:
         """The fix due answers only what the engine found (a red pipeline, a conflict), no reviewer's
@@ -1172,7 +1226,9 @@ class ShippingService:
             return ""  # back in Build or Verify: conflicts and CI are checked once its fix is pushed
         problems, reason = self._problems(project, mr, status)
         if problems:
-            _write_review(workspace, mr.ticket, [ReviewComment("", p) for p in problems])
+            pending = latest_review(workspace, mr.ticket) if mr.needs_push else None  # asks not pushed yet
+            carried = pending[1] if pending else ""
+            _write_review(workspace, mr.ticket, [ReviewComment("", p) for p in problems], carried)
             self._board.set_status(ref, "planned", f"MR !{mr.number}: {reason}: Build fixes it")
             self._mrs.set_needs_push(mr.id, True)
             self._mrs.set_checked(mr.id, status.head_sha)

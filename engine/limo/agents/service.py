@@ -36,6 +36,7 @@ from limo.agents.models import (
 from limo.agents.plan_context import BATCH, batch_preloads, batch_task, plan_preloads, view_task
 from limo.agents.ports import StageGate
 from limo.agents.preload import Preload, preload_task
+from limo.agents.read_only import read_only_look
 from limo.agents.repo import RunRepo
 from limo.agents.review_context import review_preloads
 from limo.agents.settings_repo import AgentSettingsRepo
@@ -70,6 +71,11 @@ AfterRun = Callable[[Run], str | None]
 
 
 # A multi-repo plan reads every repo through its view but writes only plans, map splits and ADRs under work/.
+# the resolver looks at everything (no secrets) and changes nothing itself: its action does
+RESOLVER_SCOPE = AccessScope(
+    read=None, write=(), commands=("git", "fx"), hide_secrets=True, command_rule=read_only_look
+)
+FIXED_SCOPES = {"resolver": RESOLVER_SCOPE}
 PLAN_VIEW_SCOPE = AccessScope(read=None, write=("work/",), commands=None)
 
 
@@ -423,7 +429,16 @@ class RunService:
             "FX_MOVE_RUN": run.id,
         }
         agent_dir = self._config.skills_dir / run.agent
-        ctx = ToolContext(run.agent, setup.workspace, agent_dir, setup.readable, env=env, scope=setup.scope)
+        ctx = ToolContext(
+            run.agent,
+            setup.workspace,
+            agent_dir,
+            setup.readable,
+            env=env,
+            scope=setup.scope,
+            project=project.name,
+            ticket=run.ticket,
+        )
         start = self._git_start(run, setup.workspace)
         if setup.wins and run.ticket is not None:
             outcome = self._windowed(run, ctx, ref, setup.task, setup.wins)
@@ -503,7 +518,7 @@ class RunService:
             self._record_preloads(run, preloads)
             task = architecture_task(run_mode(run.args), run.note, preloads)
             return _Setup(workspace, task, scope=architecture_scope(run_mode(run.args)))
-        return setup
+        return replace(setup, scope=FIXED_SCOPES.get(run.agent))
 
     def _troubleshoot_setup(self, run: Run, project: Project) -> "_Setup | str":
         """Its view of links (made just before the run) and the records written for it."""

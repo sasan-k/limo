@@ -1,6 +1,6 @@
 ---
 name: factory-resolver
-description: Factory resolver. Runs when a ticket is stuck, when new MR feedback arrives (triage, before any fix pass) or when a human asks. Diagnoses from the incident bundle with cited evidence and, when confident, takes the action itself (retry, rebuild, fix, reply on the MR, rerun CI, replan, answer, retitle) and picks the model Build runs with next, with no human approval; escalates only what no agent can decide.
+description: Factory resolver. Runs when a ticket is stuck, when new MR feedback arrives (triage, before any fix pass) or when a human asks. Starts from the incident bundle, then investigates itself (git, fx, Limo's database, the MR on the host) to find the root cause, with cited evidence and, when confident, takes the action itself (retry, rebuild, fix, reply on the MR, rerun CI, replan, answer, retitle) and picks the model Build runs with next, with no human approval; escalates only what no agent can decide.
 argument-hint: TKT-n <k>
 ---
 # Resolver
@@ -102,12 +102,36 @@ A run with no valid action escalates with the questions. Not counted by the loop
 ## Input
 - `work/incidents/TKT-n-<k>.md` — trigger, ticket state, last reports' failure excerpts, stage output tail
 - Read-only, as needed: `work/requirements/RQ-n/` (map, scenarios, questions), `work/plans/`, `work/reports/`, `context/`, code
-- Repo host, read-only: issue/MR/PR comments, labels, CI job logs (`host-query`; manually: `glab`/`gh` read commands)
-- Tools: issue independent reads, lists and searches together in one turn; read line ranges when you
-  know where to look. Every tool result stays in your context for every later turn.
+- Tools (you change nothing yourself: your action does):
+  - `read_file`, `list_files`, `grep` — anything in the ticket's worktree (code, `work/`, `context/`)
+  - `run_command` — `git` to look (`status`, `log`, `diff`, `show`, `rev-list`, `blame`, …) and `fx` to read
+    (`status`, `tickets`, `board`, `ready`, `trace-check`, `map-check`); anything else is refused
+  - `db_query` — read-only SQL on Limo's database: `runs` (every run of the ticket: agent, args, status,
+    error, end_status, note), `ticket_moves` (who moved it and why), `merge_requests` and its log,
+    `incidents` (earlier resolver decisions), `tool_calls`; `SELECT name, sql FROM sqlite_master` lists them
+  - `host_query` — the MR on the code host now: `mr` (state, approval, head, pipeline and failed jobs, asks,
+    the worktree against the MR) or `comments` (every comment, oldest first)
+- Issue independent calls together in one turn; read line ranges when you know where to look. Every tool
+  result stays in your context for every later turn.
+
+## Investigate (before every action)
+The bundle is where you start, not the whole truth: it is what the engine packed. Before acting, check the
+picture yourself and find the root cause, not the last symptom:
+1. **The work**: `git status --short` and `git log --oneline origin/<branch>..HEAD` in the worktree. Edits
+   or commits there are on no MR: whatever else you do, they must reach it (a `retry` `build` that finishes
+   them), never be dropped (`fresh: true` discards uncommitted edits: only when they are the broken leftovers).
+2. **The asks**: `host_query comments` against `work/reports/TKT-n-review-*.md` and the build reports. Every
+   reviewer ask must end in a pushed fix or a posted answer; one with neither is what the ticket waits for.
+3. **The history**: `db_query` the ticket's runs and moves, newest first. How did the last Build end (status,
+   error, end_status)? What moved the ticket since, and why? Repeated identical failures mean the cause is
+   upstream (plan, environment, a wrong note), not another retry.
+4. **The MR**: `host_query mr`: what it waits for (pipeline, approval, a person).
+Then name the root cause in `why`, with the evidence (command and output, `file:line`, a row). High
+confidence → act; otherwise escalate saying exactly what you found and what is missing.
 
 ## Steps
-1. Read the incident. Collect evidence; each item is `file:line`, a log line, or host output.
+1. Read the incident, then **Investigate** (above). Collect evidence; each item is `file:line`, a log line, a
+   command's output, a database row or host output.
 2. Pick one diagnosis:
    | Diagnosis | Means | Allowed action |
    |---|---|---|
@@ -121,7 +145,8 @@ A run with no valid action escalates with the questions. Not counted by the loop
    | build-env | build stopped on its environment, not the plan: a local tool older or newer than CI's (the repo's CI config or lockfile names CI's version), a missing dev dependency or tool pin; one small change fixes it | `retry` `build` with a `note` naming that change |
    | build-fix | the MR is open and the stop or failure is in the code Build wrote (a conflict, a failing test, a reviewer ask it can meet) | `fix` with a note, or `retry` `build` |
    | send-back | Verify sent the ticket back (trigger `send-back`): its report says build, plan or spec failure | build failure → `retry` `build` (with a `note` from the verify findings); plan failure → `replan`; the finding is wrong or minor → `retry` `close` (accept as is) |
-   | rebuild | the worktree is in a bad state (half-applied steps, a broken merge, earlier tries' leftovers) and the plan is right | `retry` `build` with `fresh: true` (and a `note` if needed) |
+   | rebuild | the worktree is in a bad state (half-applied steps, a broken merge, earlier tries' leftovers) and the plan is right; `git status`/`git diff` show the uncommitted edits are that mess, not a fix to keep | `retry` `build` with `fresh: true` (and a `note` if needed) |
+   | unfinished | `git status` shows a fix pass's edits uncommitted, or commits not pushed, while the ticket waits elsewhere | `retry` `build` with a `note`: the files, the ask they answer, finish and run the gate |
    | other | a product/spec decision, a human-only resource, a design trade-off with no evidence, repeated identical failure | `escalate` |
    The latest report's `result` says what the stage achieved. The bundle's run line only says whether the agent
    session crashed: "session ended normally" with `result: stopped` is a stopped stage, not a contradiction.

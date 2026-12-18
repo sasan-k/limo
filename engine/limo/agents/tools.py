@@ -71,7 +71,14 @@ TOOL_SPECS: dict[str, dict[str, Any]] = {
         {"argv": {"type": "array", "items": _STR}},
         ["argv"],
     ),
-    "host_query": _tool("host_query", "Query the code host.", {"query": _STR}, ["query"]),
+    "host_query": _tool(
+        "host_query",
+        "Read the ticket's MR on the code host now: `mr` (state, approval, head, pipeline and its failed"
+        " jobs, auto-merge, comments asking for changes, and the worktree against the MR) or `comments`"
+        " (every comment on the MR, oldest first, with its author and the line it points to).",
+        {"query": {"type": "string", "enum": ["mr", "comments"]}},
+        ["query"],
+    ),
     "db_query": _tool(
         "db_query",
         "Run one read-only SQL query (SQLite) on Limo's own database and get the rows as tab-separated"
@@ -81,6 +88,9 @@ TOOL_SPECS: dict[str, dict[str, Any]] = {
     ),
 }
 
+
+# (project, ticket, query) → the ticket's MR as the code host shows it now, as text
+HostView = Callable[[str, str, str], str]
 
 PYTHONS = frozenset({"python", "python3"})
 
@@ -137,6 +147,8 @@ class ToolContext:
     readable: dict[str, tuple[int, int] | None] | None
     env: dict[str, str]
     scope: AccessScope | None = None
+    project: str = ""  # the run's project name (host_query reads its ticket's MR)
+    ticket: str | None = None
 
 
 @dataclass(frozen=True)
@@ -280,6 +292,7 @@ class ToolBox:
         bind fixed ports, e2e servers, and would collide when tickets build side by side)."""
         self._executor = executor
         self._db_path = db_path
+        self._host_view: HostView | None = None
         self._timeout_s = timeout_s
         self._exclusive = re.compile(exclusive) if exclusive else None
         self._exclusive_lock = threading.Lock()
@@ -294,6 +307,10 @@ class ToolBox:
             "host_query": self._host_query,
             "db_query": self._db_query,
         }
+
+    def set_host_view(self, view: "HostView") -> None:
+        """What host_query answers with (wired once the shipping service exists)."""
+        self._host_view = view
 
     def specs(self, agent: str) -> list[dict[str, Any]]:
         return [TOOL_SPECS[name] for name in ALLOWLISTS[agent]]
@@ -458,7 +475,14 @@ class ToolBox:
 
     def _host_query(self, ctx: ToolContext, tool_input: dict[str, Any]) -> ToolOutcome:
         query = _str(tool_input, "query")
-        return ToolOutcome("host_query is not available yet", "error", query)
+        if self._host_view is None or ctx.ticket is None:
+            return ToolOutcome("no code host here (no ticket, or the engine has none)", "error", query)
+        if query not in ("mr", "comments"):
+            return ToolOutcome("query is `mr` or `comments`", "error", query)
+        try:
+            return ToolOutcome(self._host_view(ctx.project, ctx.ticket, query), "ok", query)
+        except Exception as e:  # a host or git failure is the agent's to read, never a crashed run
+            return ToolOutcome(f"the code host could not be read: {str(e)[:300]}", "error", query)
 
     def _db_query(self, ctx: ToolContext, tool_input: dict[str, Any]) -> ToolOutcome:
         sql = _str(tool_input, "sql")

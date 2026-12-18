@@ -487,6 +487,9 @@ class RunnerService:
                     return True
                 self._board.set_status(ref, "review", "Build finished; its MR opens for review")
                 state = replace(state, status="review")
+                # a finished build's work always goes out, also when no fix was marked due (a resolver retry)
+                if self._shipping.has_local_work(project, state.id):
+                    self._shipping.mark_push(project.id, state.id)
             if state.status == "review" and self._shipping.needs_ship(project.id, state.id):
                 waiting = bool(set(state.depends_on) - done)
                 self._shipping.ship(project, state.id, waiting=waiting)

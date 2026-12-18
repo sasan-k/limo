@@ -7,7 +7,8 @@ ALLOWLISTS: dict[str, tuple[str, ...]] = {
     "close": WRITE_AGENT,
     "build": WRITE_AGENT,  # the plan leads; reads and searches outside it when Build must (own judgment)
     "verify": ("read_file", "list_files", "grep", "read_ref", "run_command"),
-    "resolver": ("read_file", "list_files", "grep", "host_query"),
+    # finds the root cause itself: reads anything, git and fx only to look, Limo's database, the MR
+    "resolver": ("read_file", "list_files", "grep", "run_command", "db_query", "host_query"),
     "guide": ("read_file", "list_files", "grep", "write_file", "edit_file"),
     "auditor": ("read_file", "list_files", "grep", "write_file", "edit_file"),
     "triage": (),  # one-shot judge of new MR feedback: everything it needs is in its task, no tools
