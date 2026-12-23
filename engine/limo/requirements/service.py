@@ -23,6 +23,7 @@ from limo.projects.models import Project
 from limo.projects.repo import ProjectRepo
 from limo.requirements.archive import RequirementArchive
 from limo.requirements.cancel import RequirementCancel
+from limo.requirements.images import IMAGES, decode_images, image_file, save_images, saved_images
 from limo.requirements.importing import (
     DIGEST_LIMIT,
     STARTED_FILE,
@@ -123,8 +124,9 @@ class RequirementService:
     def create(self, project_name: str, data: RequirementIn) -> Requirement:
         project = self._project(project_name)
         _check_body(data.body)
+        images = decode_images(data.images)
         with self._lock:
-            requirement = self._add(project, data.body, None)
+            requirement = self._add(project, data.body, None, images=images)
         self._changed(project, requirement)
         return self._summary(project, self._row(project, requirement))
 
@@ -183,7 +185,12 @@ class RequirementService:
         return bare, ""
 
     def _add(
-        self, project: Project, body: str, source: IssueSource | None, files: dict[str, str] | None = None
+        self,
+        project: Project,
+        body: str,
+        source: IssueSource | None,
+        files: dict[str, str] | None = None,
+        images: dict[str, bytes] | None = None,
     ) -> str:
         requirement = self._next_id(project)
         created_at = datetime.now(UTC).isoformat()
@@ -191,6 +198,7 @@ class RequirementService:
         folder.mkdir(parents=True)
         for name, text in (files or {}).items():
             (folder / name).write_text(text)
+        save_images(folder, body, images or {})
         self._write_request(folder, requirement, created_at, body, source)
         self._repo.add(project.id, requirement, created_at)
         self._publisher.publish(project, requirement, "request")
@@ -211,8 +219,10 @@ class RequirementService:
     def update(self, project_name: str, requirement: str, data: RequirementIn) -> Requirement:
         project = self._project(project_name)
         _check_body(data.body)
+        images = decode_images(data.images)
         with self._lock:
             row = self._editable(project, requirement)
+            save_images(rq_dir(Path(project.workspace), requirement), data.body, images)
             self._write_request(
                 rq_dir(Path(project.workspace), requirement),
                 requirement,
@@ -274,7 +284,7 @@ class RequirementService:
         files = [
             RequirementFile(path=p.relative_to(folder).as_posix(), content=p.read_text())
             for p in sorted(folder.rglob("*"))
-            if p.is_file() and p != request
+            if p.is_file() and p != request and p.parent.name != IMAGES
         ]
         runs = [
             SpecRun(run=self._runs.get(run.id), calls=self._runs.tool_calls(run.id))
@@ -297,7 +307,17 @@ class RequirementService:
             source_change=None if row.archived_at else self._source_change(project, row),
             archive_blocker=self._archive_blocker(project, row) or "",
             tickets=self._tickets(project, requirement),
+            images=saved_images(folder),
         )
+
+    def image(self, project_name: str, requirement: str, name: str) -> Path:
+        """A picture pasted into the request (404 when there is none by that name)."""
+        project = self._project(project_name)
+        self._row(project, requirement)
+        path = image_file(rq_dir(Path(project.workspace), requirement), name)
+        if path is None:
+            raise NotFound("image_not_found", f"{requirement} has no image {name}")
+        return path
 
     def _tickets(self, project: Project, requirement: str) -> list[RequirementTicket]:
         rows = json.loads(self._board.board_json(Path(project.workspace), project.name, "all"))

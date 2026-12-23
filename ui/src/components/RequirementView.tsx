@@ -32,7 +32,7 @@ import { RichText } from "@/components/RichText";
 import { SpecRunLog } from "@/components/SpecRunLog";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
+import { RequestEditor, RequestImages, usePastedImages, type RequestDraft } from "@/components/RequestEditor";
 
 function useRequirementActions(base: string, onDeleted: () => void) {
   const queryClient = useQueryClient();
@@ -44,7 +44,10 @@ function useRequirementActions(base: string, onDeleted: () => void) {
     spec: useMutation({ mutationFn: () => postJson(`${base}/spec`, {}), onSuccess: refresh }),
     push: useMutation({ mutationFn: () => postJson(`${base}/push`, {}), onSuccess: refresh }),
     createMr: useMutation({ mutationFn: () => postJson(`${base}/mr`, {}), onSuccess: refresh }),
-    save: useMutation({ mutationFn: (body: string) => putJson(base, { body }), onSuccess: refresh }),
+    save: useMutation({
+      mutationFn: (draft: RequestDraft) => putJson(base, draft),
+      onSuccess: refresh,
+    }),
     remove: useMutation({
       mutationFn: () => deleteResource(base),
       onSuccess: () => {
@@ -57,19 +60,30 @@ function useRequirementActions(base: string, onDeleted: () => void) {
 
 type Actions = ReturnType<typeof useRequirementActions>;
 
-function EditBox(props: { draft: string; setDraft: (d: string | null) => void; actions: Actions }) {
+const imageUrl = (base: string) => (name: string) => `${base}/images/${encodeURIComponent(name)}`;
+
+function EditBox(props: {
+  draft: string;
+  setDraft: (d: string | null) => void;
+  actions: Actions;
+  base: string;
+}) {
   const { draft, setDraft, actions } = props;
+  const images = usePastedImages();
   return (
     <>
-      <label className="flex flex-col gap-1.5 text-sm font-medium">
-        Request
-        <Textarea className="min-h-56" value={draft} onChange={(e) => setDraft(e.target.value)} />
-      </label>
+      <RequestEditor
+        label="Request"
+        value={draft}
+        onChange={setDraft}
+        images={images}
+        savedUrl={imageUrl(props.base)}
+      />
       <div className="flex gap-2">
         <Button
           size="sm"
           disabled={draft.trim() === "" || actions.save.isPending}
-          onClick={() => actions.save.mutate(draft, { onSuccess: () => setDraft(null) })}
+          onClick={() => actions.save.mutate(images.payload(draft), { onSuccess: () => setDraft(null) })}
         >
           Save
         </Button>
@@ -132,7 +146,7 @@ function RequestBody(props: { detail: RequirementDetail; base: string; onDeleted
   if (draft !== null) {
     return (
       <div className="flex flex-col gap-3">
-        <EditBox draft={draft} setDraft={setDraft} actions={actions} />
+        <EditBox draft={draft} setDraft={setDraft} actions={actions} base={props.base} />
       </div>
     );
   }
@@ -144,6 +158,7 @@ function RequestBody(props: { detail: RequirementDetail; base: string; onDeleted
         text={props.detail.body}
         className="bg-muted max-h-96 overflow-auto rounded-md p-4 font-sans text-sm leading-relaxed"
       />
+      <RequestImages names={props.detail.images} url={imageUrl(props.base)} />
       {live && (
         <ActionBar detail={props.detail} actions={actions} onEdit={() => setDraft(props.detail.body)} />
       )}

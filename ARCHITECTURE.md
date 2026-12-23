@@ -69,7 +69,7 @@ flowchart TB
     end
     ADR[(context/adr/ADR-n.md<br/>why, for humans<br/>only Build reads)]
     subgraph WORK["work/"]
-        RQD[requirements/RQ-n/request.md<br/>from intake]
+        RQD[requirements/RQ-n/request.md<br/>+ images/ pasted pictures<br/>from intake]
         REQ[RQ-n/ reqs.md · scenarios/*.feature<br/>nfr.md · questions.md]
         MAP[RQ-n/map.yaml<br/>ticket definitions + DAG]
         PLAN[plans/TKT-n.md<br/>design · quality · op matrix · FTs<br/>context pack · steps · doc updates]

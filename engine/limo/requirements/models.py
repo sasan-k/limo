@@ -9,10 +9,23 @@ from limo.requirements.importing import IssueSource
 RequirementStatus = Literal["new", "specifying", "questions", "ticketed", "done", "failed"]
 
 
+IMAGE_NAME = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}\.(png|jpg|jpeg|gif|webp)$"
+
+
+class RequirementImage(BaseModel):
+    """A picture pasted into the request: saved as `images/<name>`, which the body links to."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(pattern=IMAGE_NAME)
+    data: str = Field(min_length=1, max_length=14_000_000)  # base64 (no data: prefix), at most 10 MB
+
+
 class RequirementIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     body: str = Field(min_length=1, max_length=200_000)
+    images: list[RequirementImage] = Field(default=[], max_length=30)  # new pictures; kept ones need none
 
 
 class ImportIssueIn(BaseModel):
@@ -69,6 +82,7 @@ class RequirementDetail(Requirement):
     source_change: SourceChange | None = None  # its issue changed since import (checked on open)
     archive_blocker: str = ""  # why Archive is refused now ('' : it can be archived)
     tickets: list[RequirementTicket] = []  # its tickets, archived ones too
+    images: list[str] = []  # the pictures in images/ (served at images/<name>)
 
 
 class ArchiveIn(BaseModel):

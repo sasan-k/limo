@@ -113,4 +113,7 @@ class McpGateway:
             summary=call_summary(outcome.text, outcome.status),
         )
         self._runs.add_tool_call(run_id, call)
-        return {"content": [{"type": "text", "text": outcome.text}], "isError": outcome.status != "ok"}
+        content: list[dict[str, Any]] = [{"type": "text", "text": outcome.text}]
+        if outcome.image is not None:
+            content.append({"type": "image", "mimeType": outcome.image[0], "data": outcome.image[1]})
+        return {"content": content, "isError": outcome.status != "ok"}

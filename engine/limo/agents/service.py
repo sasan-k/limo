@@ -724,9 +724,13 @@ class RunService:
             summary=call_summary(outcome.text, outcome.status),
         )
         self._stores.runs.add_tool_call(run.id, call)
+        content: str | list[dict[str, Any]] = outcome.text
+        if outcome.image is not None:
+            source = {"type": "base64", "media_type": outcome.image[0], "data": outcome.image[1]}
+            content = [{"type": "text", "text": outcome.text}, {"type": "image", "source": source}]
         return {
             "type": "tool_result",
             "tool_use_id": use["id"],
-            "content": outcome.text,
+            "content": content,
             "is_error": outcome.status != "ok",
         }

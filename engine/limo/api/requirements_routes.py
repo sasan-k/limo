@@ -1,8 +1,10 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Path, Query, Response
+from fastapi.responses import FileResponse
 
 from limo.agents.models import Run
+from limo.requirements.images import image_type
 from limo.requirements.models import (
     ArchiveIn,
     ArchiveResult,
@@ -62,10 +64,19 @@ def requirements_router(service: RequirementService) -> APIRouter:
     def open_requirement_mr(name: str, rq: Annotated[str, Path(pattern=RQ)]) -> Requirement:
         return service.open_mr(name, rq)
 
+    _image_routes(router, service)
     _guide_routes(router, service)
     _cancel_routes(router, service)
     _archive_routes(router, service)
     return router
+
+
+def _image_routes(router: APIRouter, service: RequirementService) -> None:
+    """The pictures pasted into a request (images/<name>), for the Plan page."""
+
+    @router.get("/{rq}/images/{image}", response_class=FileResponse)
+    def get_requirement_image(name: str, rq: Annotated[str, Path(pattern=RQ)], image: str) -> FileResponse:
+        return FileResponse(service.image(name, rq, image), media_type=image_type(image))
 
 
 def _archive_routes(router: APIRouter, service: RequirementService) -> None:

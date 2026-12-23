@@ -1,3 +1,4 @@
+import base64
 import re
 import threading
 import time
@@ -40,7 +41,8 @@ _INT = {"type": "integer"}
 TOOL_SPECS: dict[str, dict[str, Any]] = {
     "read_file": _tool(
         "read_file",
-        "Read a text file in the workspace. A partial read starts with a `[path: lines a-b of n]` line.",
+        "Read a text file in the workspace (an image file - png, jpg, gif, webp - is shown to you as the"
+        " picture). A partial read starts with a `[path: lines a-b of n]` line.",
         {"path": _STR, "start_line": _INT, "end_line": _INT},
         ["path"],
     ),
@@ -156,6 +158,24 @@ class ToolOutcome:
     text: str
     status: Literal["ok", "error", "rejected"]
     target: str
+    image: tuple[str, str] | None = None  # (media type, base64) when read_file opened a picture
+
+
+IMAGE_TYPES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+}
+MAX_IMAGE = 5_000_000  # the model's limit per picture
+
+
+def _image_outcome(rel: str, path: Path, media: str) -> ToolOutcome:
+    data = path.read_bytes()
+    if len(data) > MAX_IMAGE:
+        return ToolOutcome(f"image too large to view ({len(data)} bytes): {rel}", "error", rel)
+    return ToolOutcome(f"[image {rel}]", "ok", rel, (media, base64.b64encode(data).decode()))
 
 
 SECRET_NAMES = frozenset({".env", ".netrc", ".git-credentials", ".pgpass", "id_rsa", "id_ed25519"})
@@ -336,6 +356,8 @@ class ToolBox:
             return _out_of_scope(ctx.scope, rel, "read")
         if not path.is_file():
             return ToolOutcome(f"file not found: {rel}", "error", rel)
+        if (media := IMAGE_TYPES.get(path.suffix.lower())) is not None:
+            return _image_outcome(rel, path, media)
         lines = path.read_text().splitlines(keepends=True)
         pack = ctx.readable.get(rel) if ctx.readable is not None else None
         start, end = _read_span(tool_input, pack, len(lines))

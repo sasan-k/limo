@@ -202,3 +202,23 @@ def test_less_than_a_cent_left_holds_the_ticket_without_starting_a_session(
     assert second["error"] == "budget: budget reached: $0.0040 left, under the $0.01 a session needs"
     holds = [i for i in client.get("/api/inbox").json() if i["kind"] == "budget"]
     assert [h["ticket"] for h in holds] == ["TKT-1"]
+
+
+def test_mcp_read_file_returns_an_image(
+    client: TestClient, cli: FakeCli, settings: Settings, tmp_path: Path
+) -> None:
+    """Over MCP a picture comes back as an image content item, so the CLI model sees it."""
+    add_cart_project(client, tmp_path)
+    shot = settings.workspaces_dir / "shop/work/requirements/RQ-1/images/shot.png"
+    shot.parent.mkdir(parents=True)
+    shot.write_bytes(b"\x89PNG\r\n\x1a\nxx")
+    cli.hold = True
+    r = client.post("/api/projects/shop/runs", json={"agent": "build", "ticket": "TKT-1"})
+    assert cli.started.wait(5)
+    seen = cli.seen[0]
+    got = _call(client, seen, "read_file", {"path": "work/requirements/RQ-1/images/shot.png"})
+    cli.release.set()
+    wait_run(client, r.json()["id"])
+    assert got["isError"] is False
+    assert got["content"][1]["type"] == "image"
+    assert got["content"][1]["mimeType"] == "image/png"

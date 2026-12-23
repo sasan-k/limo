@@ -6,7 +6,7 @@ import { postJson } from "@/api/client";
 import type { Requirement } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import { RequestEditor, usePastedImages, type RequestDraft } from "@/components/RequestEditor";
 
 function IntakeHeading() {
   return (
@@ -17,11 +17,11 @@ function IntakeHeading() {
   );
 }
 
-function useSaveRequirement(project: string, body: string, onSaved: (id: string) => void) {
+function useSaveRequirement(project: string, draft: () => RequestDraft, onSaved: (id: string) => void) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: () =>
-      postJson<Requirement>(`/api/projects/${encodeURIComponent(project)}/requirements`, { body }),
+      postJson<Requirement>(`/api/projects/${encodeURIComponent(project)}/requirements`, draft()),
     onSuccess: (saved) => {
       void queryClient.invalidateQueries({ queryKey: ["requirements"] });
       onSaved(saved.id);
@@ -83,13 +83,25 @@ function ImportIssueForm({ project, onSaved }: { project: string; onSaved: (id: 
   );
 }
 
+/** The intake draft (text and pasted pictures) and its Save, which clears it. */
+function useIntake(project: string, onSaved: (id: string) => void) {
+  const [body, setBody] = useState("");
+  const images = usePastedImages();
+  const save = useSaveRequirement(
+    project,
+    () => images.payload(body),
+    (id) => {
+      setBody("");
+      images.clear();
+      onSaved(id);
+    },
+  );
+  return { body, setBody, images, save };
+}
+
 /** Paste new requirements, changes or bugs; saving makes a new requirement document with status new. */
 export function IntakeForm({ project, onSaved }: { project: string; onSaved: (id: string) => void }) {
-  const [body, setBody] = useState("");
-  const save = useSaveRequirement(project, body, (id) => {
-    setBody("");
-    onSaved(id);
-  });
+  const { body, setBody, images, save } = useIntake(project, onSaved);
   return (
     <div className="flex flex-col gap-5">
       <form
@@ -100,16 +112,13 @@ export function IntakeForm({ project, onSaved }: { project: string; onSaved: (id
         }}
       >
         <IntakeHeading />
-        <label className="flex flex-col gap-1.5 text-sm font-medium">
-          New requirements
-          <Textarea
-            className="min-h-56"
-            placeholder="Paste new features, changes or bugs…"
-            value={body}
-            maxLength={200_000}
-            onChange={(e) => setBody(e.target.value)}
-          />
-        </label>
+        <RequestEditor
+          label="New requirements"
+          value={body}
+          onChange={setBody}
+          images={images}
+          placeholder="Paste new features, changes, bugs or screenshots…"
+        />
         <div className="flex items-center gap-3">
           <Button type="submit" size="sm" disabled={save.isPending || body.trim() === ""}>
             <Save aria-hidden />

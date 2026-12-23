@@ -21,6 +21,8 @@ Already in your task (do not read them again): the context docs of 2 and `layout
 4b. Ticket with `continues: <branch>` in map.yaml: `work/requirements/RQ-n/started.md` (the branch's commits and
    diff). That code is already on the branch Build works on: plan only what is still missing, keep what fits,
    and name in Design what you keep and what you change.
+4c. Pictures: `grep -n "^Picture:" work/requirements/RQ-n/tickets/TKT-n.md` → open each with `read_file` (you see
+   it) and list each in the Context pack as `read`, so Build sees it too.
 5. Code: reference files from layout.md first; grep + line ranges; ≤ 15 code files. Count them: past 15, stop
    reading and plan from what you have; a file you only need for one signature is a grep, not a read.
 Revision (plan exists): read the latest `work/reports/TKT-n-verify-*.md` or `TKT-n-build-*.md`; change only what it

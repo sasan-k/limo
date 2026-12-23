@@ -13,6 +13,9 @@ argument-hint: RQ-n
 - You may read only `context/` and `work/requirements/RQ-n/`; never code or other requirement documents
   (Plan reads code). Reads are cheap only when targeted: line ranges, no browsing.
 - The request may mix new features, changes and bugs: you decide what each part is.
+- Pictures: the request may link screenshots as `![…](images/<name>)` (files in `work/requirements/RQ-n/images/`).
+  Open each with `read_file` (you see the picture) and use what it shows. In the brief of each ticket a picture
+  is about, add a line `Picture: work/requirements/RQ-n/images/<name>` so Plan and Build open it too.
 
 ## Output — `work/requirements/RQ-n/` (templates: `templates/`)
 `summary.md` · `reqs.md` · `questions.md` · `nfr.md` · `scenarios/*.feature` · `map.yaml` · `tickets/TKT-n.md`

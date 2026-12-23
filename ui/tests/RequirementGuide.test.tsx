@@ -54,6 +54,7 @@ function detail(overrides: Partial<RequirementDetail> = {}): RequirementDetail {
     cancel_blocker: "",
     archive_blocker: "",
     tickets: [],
+    images: [],
     ...overrides,
   };
 }

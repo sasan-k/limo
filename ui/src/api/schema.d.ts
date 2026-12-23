@@ -1179,6 +1179,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{name}/requirements/{rq}/images/{image}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Requirement Image */
+        get: operations["get_requirement_image_api_projects__name__requirements__rq__images__image__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{name}/requirements/{rq}/guide": {
         parameters: {
             query?: never;
@@ -2759,6 +2776,11 @@ export interface components {
              * @default []
              */
             tickets: components["schemas"]["RequirementTicket"][];
+            /**
+             * Images
+             * @default []
+             */
+            images: string[];
         };
         /** RequirementFile */
         RequirementFile: {
@@ -2767,10 +2789,25 @@ export interface components {
             /** Content */
             content: string;
         };
+        /**
+         * RequirementImage
+         * @description A picture pasted into the request: saved as `images/<name>`, which the body links to.
+         */
+        RequirementImage: {
+            /** Name */
+            name: string;
+            /** Data */
+            data: string;
+        };
         /** RequirementIn */
         RequirementIn: {
             /** Body */
             body: string;
+            /**
+             * Images
+             * @default []
+             */
+            images: components["schemas"]["RequirementImage"][];
         };
         /** RequirementTicket */
         RequirementTicket: {
@@ -6117,6 +6154,37 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Requirement"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_requirement_image_api_projects__name__requirements__rq__images__image__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                rq: string;
+                image: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
