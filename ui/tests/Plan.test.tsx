@@ -73,6 +73,7 @@ function detail(overrides: Partial<RequirementDetail> = {}): RequirementDetail {
 beforeEach(() => {
   vi.unstubAllGlobals();
   window.matchMedia = vi.fn().mockReturnValue({ matches: false });
+  localStorage.clear();
 });
 
 async function openPlan(): Promise<void> {
@@ -104,6 +105,31 @@ test("Plan lists requirement documents and shows what spec loaded for one", asyn
   expect(view.getByText("rejected")).toBeInTheDocument();
   expect(view.getByText("1,200 tokens")).toBeInTheDocument();
   expect(view.getByText("$0.01")).toBeInTheDocument();
+});
+
+test("Plan hides done requirements by default; a status chip shows or hides its requirements", async () => {
+  serveApi({
+    current: {
+      "/api/projects": [{ name: "shop" }],
+      [BASE]: [
+        requirement({ id: "RQ-1", title: "Old login", status: "done" }),
+        requirement(),
+        requirement({ id: "RQ-3", title: "Dark mode", status: "new" }),
+      ],
+    },
+  });
+  await openPlan();
+  const list = within(await screen.findByRole("list", { name: "requirements" }));
+  expect(list.getByText("Dark mode")).toBeInTheDocument();
+  expect(list.queryByText("Old login")).toBeNull();
+  const filter = within(screen.getByRole("group", { name: "Status filter" }));
+  const done = filter.getByRole("button", { name: "done (1)" });
+  expect(done).toHaveAttribute("aria-pressed", "false");
+  fireEvent.click(done);
+  expect(await screen.findByText("Old login")).toBeInTheDocument();
+  fireEvent.click(filter.getByRole("button", { name: "new (1)" }));
+  expect(screen.queryByText("Dark mode")).toBeNull();
+  expect(JSON.parse(localStorage.getItem("limo-plan-hidden-statuses") ?? "[]")).toEqual(["new"]);
 });
 
 test("Intake saves the pasted body as a new requirement and opens it", async () => {

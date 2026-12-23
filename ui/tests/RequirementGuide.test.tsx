@@ -62,6 +62,7 @@ function detail(overrides: Partial<RequirementDetail> = {}): RequirementDetail {
 beforeEach(() => {
   vi.unstubAllGlobals();
   window.matchMedia = vi.fn().mockReturnValue({ matches: false });
+  localStorage.setItem("limo-plan-hidden-statuses", "[]");
 });
 
 async function openRequirement(d: RequirementDetail, extra: Record<string, unknown> = {}) {

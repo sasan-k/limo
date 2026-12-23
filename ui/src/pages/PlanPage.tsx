@@ -8,6 +8,7 @@ import { IntakeForm } from "@/components/IntakeForm";
 import { ErrorNote } from "@/components/Notice";
 import { PageHeader } from "@/components/PageHeader";
 import { ProjectGate } from "@/components/ProjectGate";
+import { RequirementStatusFilter, useHiddenStatuses } from "@/components/RequirementStatusFilter";
 import { RequirementView } from "@/components/RequirementView";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
@@ -18,11 +19,16 @@ function RequirementList(props: {
   selected: string | null;
   onSelect: (id: string) => void;
   archived: boolean;
+  filtered?: boolean;
 }) {
   if (props.items.length === 0)
     return (
       <p className="text-muted-foreground px-3 py-4 text-sm">
-        {props.archived ? "No archived requirements." : "No requirements yet."}
+        {props.archived
+          ? "No archived requirements."
+          : props.filtered
+            ? "No requirements with the shown statuses."
+            : "No requirements yet."}
       </p>
     );
   return (
@@ -107,6 +113,30 @@ function useRequirements(project: string, archived: boolean) {
   });
 }
 
+/** The live list behind the status filter (done hidden by default); the archive unfiltered, newest first. */
+function FilteredList(props: {
+  items: Requirement[];
+  selected: string | null;
+  onSelect: (id: string) => void;
+  archived: boolean;
+}) {
+  const { hidden, toggle } = useHiddenStatuses();
+  const { items, selected, archived } = props;
+  const shown = archived ? items : items.filter((r) => !hidden.includes(r.status) || r.id === selected);
+  return (
+    <>
+      {!archived && <RequirementStatusFilter items={items} hidden={hidden} onToggle={toggle} />}
+      <RequirementList
+        items={[...shown].reverse()}
+        selected={selected}
+        onSelect={props.onSelect}
+        archived={archived}
+        filtered={shown.length < items.length}
+      />
+    </>
+  );
+}
+
 function PlanBody({ project }: { project: string }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [archived, setArchived] = useState(false);
@@ -125,12 +155,7 @@ function PlanBody({ project }: { project: string }) {
         />
         {list.isError && <ErrorNote message={list.error.message} onRetry={() => void list.refetch()} />}
         {list.data && (
-          <RequirementList
-            items={[...list.data].reverse()}
-            selected={current}
-            onSelect={setSelected}
-            archived={archived}
-          />
+          <FilteredList items={list.data} selected={current} onSelect={setSelected} archived={archived} />
         )}
       </section>
       <div className="bg-card min-w-0 rounded-lg shadow-xs p-5">
