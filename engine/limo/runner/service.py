@@ -127,11 +127,17 @@ class RunnerService:
             project = self._projects.get_by_name(project_name)
             return None if project is None else self._incidents.apply_finished(project)
 
+    def _deliver_queued(self, project: Project) -> None:
+        """Feedback typed while a ticket's run was under way goes to Build once that run has ended."""
+        for ticket in self._shipping.deliver_queued(project, self._runs.active_tickets(project.id)):
+            self._incidents.close_for_ticket(project.id, ticket, "feedback sent to Build")
+
     def _step(self, project_name: str) -> StepResult:
         project = self._projects.get_by_name(project_name)
         if project is None:
             raise NotFound("project_not_found", f"project {project_name} not found")
         self._incidents.sweep_timeouts(project)
+        self._deliver_queued(project)
         if self._runs.active_count() >= self._max_concurrent:
             return StepResult(run=None, reason="run_active")
         states, ready = self._board.read(Path(project.workspace), project.name)
@@ -395,11 +401,19 @@ class RunnerService:
             project = self._projects.get_by_name(project_name)
             if project is None:
                 raise NotFound("project_not_found", f"project {project_name} not found")
-            if ticket in self._runs.active_tickets(project.id):
-                raise Conflict("run_active", f"{ticket} has a run under way; send it once that finishes")
+            if ticket in self._runs.active_tickets(project.id):  # held: the first step after the run sends it
+                self._shipping.queue_review(project, ticket, text)
+                return StepResult(run=None, reason="queued")
             self._shipping.add_review(project, ticket, text)
             self._incidents.close_for_ticket(project.id, ticket, "feedback sent to Build")
             return self._step(project_name)
+
+    def queued_reviews(self, project_name: str, ticket: str) -> list[str]:
+        """Feedback typed in Limo held until the ticket's run under way ends."""
+        project = self._projects.get_by_name(project_name)
+        if project is None:
+            raise NotFound("project_not_found", f"project {project_name} not found")
+        return self._shipping.queued_reviews(project, ticket)
 
     def ask_resolver(self, project_name: str, ticket: str, text: str) -> StepResult:
         """Ask the resolver, any time: a resolver run on the ticket with the request as human input; it

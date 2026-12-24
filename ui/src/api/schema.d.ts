@@ -725,11 +725,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Queued Reviews
+         * @description Feedback typed while a run of the ticket was under way, held until that run ends.
+         */
+        get: operations["queued_reviews_api_projects__name__tickets__ticket__review_get"];
         put?: never;
         /**
          * Add Review
-         * @description Feedback for a ticket in review, typed in Limo: Build fixes it on the same MR.
+         * @description Feedback for a ticket in review, typed in Limo: Build fixes it on the same MR; while a run of the
+         *     ticket is under way it is held (reason queued) and sent once that run ends.
          */
         post: operations["add_review_api_projects__name__tickets__ticket__review_post"];
         delete?: never;
@@ -3161,7 +3166,7 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "started" | "run_active" | "no_ready_ticket" | "requirement_unmerged" | "ticket_limit" | "shipped" | "resolving" | "resolved" | "needs_human" | "answered" | "done";
+            reason: "started" | "run_active" | "no_ready_ticket" | "requirement_unmerged" | "ticket_limit" | "shipped" | "resolving" | "resolved" | "needs_human" | "answered" | "done" | "queued";
         };
         /**
          * StoryItem
@@ -5134,6 +5139,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Run"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    queued_reviews_api_projects__name__tickets__ticket__review_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                ticket: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
                 };
             };
             /** @description Validation Error */

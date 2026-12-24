@@ -163,8 +163,29 @@ test("Review feedback typed in the details goes to Build for a fix on the same M
   });
   fireEvent.click(panel.getByRole("button", { name: "Send to Build" }));
   expect(await panel.findByText("Sent: Build fixes it on this MR.")).toBeInTheDocument();
-  const post = calls.find((c) => c.path === "/api/projects/shop/tickets/TKT-1/review");
+  const post = calls.find((c) => c.method === "POST" && c.path === "/api/projects/shop/tickets/TKT-1/review");
   expect(post?.body).toEqual({ text: "Use Decimal for money" });
+});
+
+test("Feedback sent while the ticket's run is under way is queued and listed until that run ends", async () => {
+  await openBoard({
+    "POST /api/projects/shop/tickets/TKT-1/review": { status: 200, body: { run: null, reason: "queued" } },
+    "/api/projects/shop/tickets/TKT-1/review": ["Raise coverage to 80%"],
+  });
+  fireEvent.click(await screen.findByTestId("ticket-TKT-1"));
+  const panel = within(await screen.findByRole("dialog", { name: "ticket TKT-1" }));
+  await pickAction(panel, /^Fix on MR/);
+  fireEvent.change(panel.getByLabelText("Tell Build what to fix on this MR"), {
+    target: { value: "Raise coverage to 80%" },
+  });
+  fireEvent.click(panel.getByRole("button", { name: "Send to Build" }));
+  expect(
+    await panel.findByText("Queued: Build gets it once the run under way finishes."),
+  ).toBeInTheDocument();
+  expect(
+    await panel.findByText("Queued for Build, sent once the run under way finishes"),
+  ).toBeInTheDocument();
+  expect(panel.getByText("Raise coverage to 80%")).toBeInTheDocument();
 });
 
 test("an approved MR turns its card green and says approved", async () => {

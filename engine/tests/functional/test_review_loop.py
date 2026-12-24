@@ -3,6 +3,7 @@ comments go back to Build as a fix pass on the same branch, the reviewers are as
 at a time until its MR merges."""
 
 import subprocess
+import threading
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,7 @@ from fastapi.testclient import TestClient
 from limo.agents.context_pack import doc_files
 from limo.config import Settings
 from limo.hosts.ports import LIMO_MARK
+from limo.llm.ports import LlmRequest, LlmResponse
 from tests.builders import add_cart_project, get_status, set_status, wait_run
 from tests.fakes.host import FakeHost
 from tests.fakes.llm import FakeLlm, final, tool_use
@@ -276,6 +278,38 @@ def test_feedback_closes_the_tickets_escalation(
     run = client.post("/api/projects/shop/tickets/TKT-1/review", json={"text": "fix it"}).json()["run"]
     assert run["args"] == "review=2"
     assert not [i for i in client.get("/api/inbox").json() if i["ticket"] == "TKT-1"]
+
+
+@NO_VERIFY
+def test_feedback_typed_while_a_run_is_under_way_is_held_and_sent_once_it_ends(
+    client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
+) -> None:
+    """Send to Build while the ticket's fix pass runs: held (reason queued), then the first step after the run
+    starts a fix pass with it, the unpushed asks of the stopped pass carried along."""
+    _build_and_ship(client, llm, settings, tmp_path)
+    release = threading.Event()
+
+    def respond(request: LlmRequest) -> LlmResponse:
+        release.wait(5)
+        return final()  # the fix pass stops: the ticket stays planned, its fix still due
+
+    llm.responder = respond
+    url = "/api/projects/shop/tickets/TKT-1/review"
+    first = client.post(url, json={"text": "first"}).json()["run"]
+    try:
+        held = client.post(url, json={"text": "raise coverage in src/cart.py"})
+        assert held.status_code == 200, held.text
+        assert held.json() == {"run": None, "reason": "queued"}
+        assert client.get(url).json() == ["raise coverage in src/cart.py"]
+    finally:
+        release.set()
+    wait_run(client, first["id"])
+    llm.responder = None
+    llm.script = _built()
+    run = client.post(STEP).json()["run"]
+    assert (run["agent"], run["args"]) == ("build", "review=2")
+    assert "raise coverage in src/cart.py" in run["note"] and "first" in run["note"]
+    assert client.get(url).json() == []
 
 
 def _push_to_mr_branch(tmp_path: Path, files: dict[str, str], branch: str = "limo/TKT-1") -> None:

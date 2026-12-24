@@ -165,6 +165,44 @@ class MergeRequestRepo:
         finally:
             conn.close()
 
+    def queue_review(self, project_id: str, ticket: str, text: str) -> None:
+        """Hold feedback typed in Limo while a run of the ticket is under way."""
+        conn = connect(self._db_path)
+        try:
+            conn.execute(
+                "INSERT INTO queued_reviews (project_id, ticket, text, created_at) VALUES (?, ?, ?, ?)",
+                (project_id, ticket, text, datetime.now(UTC).isoformat()),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def queued_reviews(self, project_id: str, ticket: str | None = None) -> dict[str, list[str]]:
+        """The held feedback by ticket, oldest first."""
+        conn = connect(self._db_path)
+        try:
+            rows = conn.execute(
+                "SELECT ticket, text FROM queued_reviews WHERE project_id = ? AND (? IS NULL OR ticket = ?)"
+                " ORDER BY id",
+                (project_id, ticket, ticket),
+            ).fetchall()
+        finally:
+            conn.close()
+        found: dict[str, list[str]] = {}
+        for row in rows:
+            found.setdefault(row["ticket"], []).append(row["text"])
+        return found
+
+    def clear_queued_reviews(self, project_id: str, ticket: str) -> None:
+        conn = connect(self._db_path)
+        try:
+            conn.execute(
+                "DELETE FROM queued_reviews WHERE project_id = ? AND ticket = ?", (project_id, ticket)
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
     def set_needs_push(self, mr_id: int, value: bool) -> None:
         conn = connect(self._db_path)
         try:

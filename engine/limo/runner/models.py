@@ -19,6 +19,7 @@ class StepResult(BaseModel):
         "needs_human",
         "answered",
         "done",
+        "queued",
     ]
 
 

@@ -406,10 +406,39 @@ class ShippingService:
         conflict = self._conflict_note(project, ticket)
         if conflict:  # the engine's own finding goes with the typed feedback
             found.append(ReviewComment("", conflict))
-        _write_review(workspace, ticket, found)
+        pending = latest_review(workspace, ticket) if mr.needs_push else None  # asks not pushed yet
+        _write_review(workspace, ticket, found, pending[1] if pending else "")
         reason = "Review feedback typed in Limo: a Build fix pass is due"
         self._board.set_status(TicketRef(workspace, project.name, ticket), "planned", reason)
         self._mrs.set_needs_push(mr.id, True)
+
+    def queue_review(self, project: Project, ticket: str, text: str) -> None:
+        """Feedback typed in Limo while a run of the ticket is under way: held, and sent to Build by
+        `deliver_queued` once that run ends. Conflict without an open MR."""
+        mr = self._mrs.open_for_ticket(project.id, ticket)
+        if mr is None:
+            raise Conflict("no_open_mr", f"{ticket} has no open MR/PR")
+        self._mrs.queue_review(project.id, ticket, text)
+        self._mrs.log(mr.id, "Review feedback typed in Limo: held until the run under way ends")
+
+    def queued_reviews(self, project: Project, ticket: str) -> list[str]:
+        return self._mrs.queued_reviews(project.id, ticket).get(ticket, [])
+
+    def deliver_queued(self, project: Project, busy: frozenset[str] | set[str]) -> list[str]:
+        """Held feedback of tickets with no run under way goes to Build, as if typed now (all of a ticket's
+        notes in one review report); a ticket whose MR closed or merged meanwhile drops it.
+        Returns the tickets sent."""
+        sent: list[str] = []
+        for ticket, texts in self._mrs.queued_reviews(project.id).items():
+            if ticket in busy:
+                continue
+            self._mrs.clear_queued_reviews(project.id, ticket)
+            try:
+                self.add_review(project, ticket, "\n\n".join(texts))
+            except Conflict:
+                continue  # no open MR any more: nothing to fix on
+            sent.append(ticket)
+        return sent
 
     def reply(self, project: Project, ticket: str, body: str) -> None:
         """The resolver judged the newest feedback needs no code change: its answer goes on the MR, the

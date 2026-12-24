@@ -20,8 +20,14 @@ def runner_router(service: RunnerService) -> APIRouter:
 
     @router.post("/api/projects/{name}/tickets/{ticket}/review", response_model=StepResult)
     def add_review(name: str, ticket: str, body: ReviewIn) -> StepResult:
-        """Feedback for a ticket in review, typed in Limo: Build fixes it on the same MR."""
+        """Feedback for a ticket in review, typed in Limo: Build fixes it on the same MR; while a run of the
+        ticket is under way it is held (reason queued) and sent once that run ends."""
         return service.add_review(name, ticket, body.text)
+
+    @router.get("/api/projects/{name}/tickets/{ticket}/review", response_model=list[str])
+    def queued_reviews(name: str, ticket: str) -> list[str]:
+        """Feedback typed while a run of the ticket was under way, held until that run ends."""
+        return service.queued_reviews(name, ticket)
 
     @router.post("/api/projects/{name}/tickets/{ticket}/build", response_model=StepResult)
     def start_build(name: str, ticket: str) -> StepResult:
