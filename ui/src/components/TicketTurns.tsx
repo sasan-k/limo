@@ -22,19 +22,20 @@ import { steps, type Step } from "@/lib/steps";
 import { decides, turns } from "@/lib/turns";
 import { cn } from "@/lib/utils";
 
-const RUN = "oklch(0.88 0.1 145)"; // every run the same fill: its outcome is the dot on its corner
-const RESOLVER = "var(--hue-6-border)"; // the resolver and the triage judge in the resolver's pink (its agent hue), apart from the stage runs
-const PLAN = "var(--hue-3-border)"; // a plan run in the Plan agent's amber (its agent hue)
-const EVENT = "oklch(0.9 0 0)"; // a step that is no run (ticketed, a review, the MR): it spends nothing
+const INK = "rgb(0 0 0 / 0.8)"; // on the fixed light fills
+const RUN = { bg: "oklch(0.88 0.1 145)", fg: INK }; // every run the same fill: its outcome is the dot after its name
+const RESOLVER = { bg: "var(--hue-6-border)", fg: "var(--plum-12)" }; // the resolver and the triage judge in the resolver's pink (its agent hue), apart from the stage runs
+const PLAN = { bg: "var(--hue-3-border)", fg: "var(--amber-12)" }; // a plan run in the Plan agent's amber (its agent hue)
+const EVENT = { bg: "oklch(0.9 0 0)", fg: INK }; // a step that is no run (ticketed, a review, the MR): it spends nothing
 
-function fillOf(step: Step): string {
+function fillOf(step: Step): { bg: string; fg: string } {
   if (step.kind !== "run") return EVENT;
   if (decides(step.turn.run)) return RESOLVER;
   return step.turn.run.agent === "plan" ? PLAN : RUN;
 }
 
 function IconOf({ step }: { step: Step }) {
-  const cls = "size-8";
+  const cls = "size-3.5 shrink-0";
   if (step.kind === "run") return <AgentIcon agent={step.turn.run.agent} className={cls} />;
   if (step.kind === "ticketed") return <Ticket aria-hidden className={cls} />;
   if (step.kind === "feedback") {
@@ -53,30 +54,26 @@ function hover(step: Step): string {
   return `${t.title} · ${t.outcome.text} · ${formatTokens(t.tokens)} tokens · ${formatUsd(String(t.cost))}`;
 }
 
-/** How long ago the step happened, under its name (the exact time on hover). */
-function StepTime({ at, now }: { at: string | null; now: number }) {
+/** How long ago the step happened, and what a run spent, under its badge (the exact time on hover). */
+function StepMeta({ step, now }: { step: Step; now: number }) {
+  const { at } = step;
   return (
-    <time
-      data-testid="step-time"
-      dateTime={at ?? undefined}
-      title={at ? formatTime(at) : undefined}
-      className="text-muted-foreground font-mono text-[11px] leading-none"
-    >
-      {formatAgo(at, now)}
-    </time>
-  );
-}
-
-/** What a run spent, under its time. */
-function StepCost({ cost }: { cost: number }) {
-  return (
-    <span data-testid="step-cost" className="font-mono text-[11px] leading-none font-semibold">
-      {formatUsd(String(cost))}
+    <span className="text-muted-foreground flex items-center gap-1.5 font-mono text-[11px] leading-none">
+      <time data-testid="step-time" dateTime={at ?? undefined} title={at ? formatTime(at) : undefined}>
+        {formatAgo(at, now)}
+      </time>
+      {step.kind === "run" && (
+        <span data-testid="step-cost" className="text-foreground font-semibold">
+          {formatUsd(String(step.turn.cost))}
+        </span>
+      )}
     </span>
   );
 }
 
-function Circle(props: { step: Step; selected: boolean; now: number; onClick: () => void }) {
+/** A step as a badge in its fill (runs green, Plan amber, the resolver pink, events grey): its icon, name and,
+ * for a run, its outcome as a dot. */
+function Badge(props: { step: Step; selected: boolean; now: number; onClick: () => void }) {
   const { step, selected } = props;
   const said = step.kind === "run" ? step.turn.outcome.text : step.headline;
   return (
@@ -86,30 +83,30 @@ function Circle(props: { step: Step; selected: boolean; now: number; onClick: ()
       aria-label={`${step.title} ${said}`}
       title={hover(step)}
       onClick={props.onClick}
-      className="group flex w-24 flex-col items-center gap-1.5 text-center"
+      className="group flex flex-col items-center gap-1 text-center"
     >
       <span
-        data-testid="turn-circle"
-        style={{ backgroundColor: fillOf(step) }}
-        className="relative flex size-18 items-center justify-center rounded-full text-black/80 transition group-hover:brightness-95"
+        data-testid="turn-badge"
+        style={{ backgroundColor: fillOf(step).bg, color: fillOf(step).fg }}
+        className={cn(
+          "flex items-center gap-1.5 rounded-full px-2.5 text-xs leading-7 font-medium whitespace-nowrap transition group-hover:brightness-95",
+          selected && "ring-foreground ring-offset-background ring-2 ring-offset-1",
+        )}
       >
         <IconOf step={step} />
+        {step.title}
         {step.kind === "run" && (
           <span
             aria-hidden
             className={cn(
-              "ring-background absolute top-0.5 right-0.5 size-4 rounded-full ring-2",
+              "size-2 shrink-0 rounded-full",
               TONE_SOLID[step.tone],
               step.tone === "progress" && "motion-safe:animate-pulse",
             )}
           />
         )}
       </span>
-      <span className={cn("text-xs leading-tight", selected ? "font-semibold" : "text-muted-foreground")}>
-        {step.title}
-      </span>
-      <StepTime at={step.at} now={props.now} />
-      {step.kind === "run" && <StepCost cost={step.turn.cost} />}
+      <StepMeta step={step} now={props.now} />
     </button>
   );
 }
@@ -169,11 +166,11 @@ export function TicketTurns(props: { project: string; detail: TicketDetail; now:
           · {runs ? `${runs} run${runs === 1 ? "" : "s"}` : "No runs yet."}
         </span>
       </h3>
-      <ol aria-label="steps in order" className="flex flex-wrap items-start gap-y-3">
+      <ol aria-label="steps in order" className="flex flex-wrap items-start gap-x-1.5 gap-y-3">
         {list.map((s, i) => (
-          <li key={s.key} className="flex items-start">
-            {i > 0 && <ArrowRight aria-hidden className="text-muted-foreground mt-7 size-4" />}
-            <Circle step={s} selected={s === shown} now={now} onClick={() => setPicked(s.key)} />
+          <li key={s.key} className="flex items-start gap-1.5">
+            {i > 0 && <ArrowRight aria-hidden className="text-muted-foreground mt-2 size-3" />}
+            <Badge step={s} selected={s === shown} now={now} onClick={() => setPicked(s.key)} />
           </li>
         ))}
       </ol>
