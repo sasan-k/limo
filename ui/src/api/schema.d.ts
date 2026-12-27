@@ -2162,12 +2162,18 @@ export interface components {
         };
         /**
          * Diagnosis
-         * @description The latest Diagnose run of the ticket and what it wrote (None until it wrote it).
+         * @description The latest audit run of the ticket and what it wrote (None until it wrote it), and why an audit is
+         *     due: too many builds or resolver runs, or the ticket's budget spent (empty: not due).
          */
         Diagnosis: {
             run: components["schemas"]["Run"] | null;
             /** Text */
             text: string | null;
+            /**
+             * Due
+             * @default []
+             */
+            due: string[];
         };
         /**
          * EngineSettings

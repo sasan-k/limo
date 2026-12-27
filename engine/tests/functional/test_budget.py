@@ -201,3 +201,12 @@ def test_ft_17_13_continue_not_found_and_twice(
     r = client.post(f"/api/inbox/{hold_id}/continue")
     assert r.status_code == 409
     assert r.json()["error"]["code"] == "hold_cleared"
+
+
+def test_a_spent_ticket_budget_makes_its_audit_due(
+    client: TestClient, llm: FakeLlm, settings: Settings, tmp_path: Path
+) -> None:
+    """Ticket details › Steps shows Audit once the ticket's whole budget is spent."""
+    due = "/api/projects/shop/board/TKT-1/troubleshoot/diagnosis"
+    _reach_ticket_budget(client, llm, settings, tmp_path)
+    assert client.get(due).json()["due"] == ["budget spent: $5.90 of $5.00"]

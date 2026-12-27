@@ -2,14 +2,17 @@
 starts nothing and calls no host."""
 
 import os
+import time
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from limo.agents.models import Run
 from limo.agents.read_only import read_only_git
 from limo.agents.tools import secret_file
 from limo.config import Settings
+from limo.summary.diagnose import audit_due
 from tests.builders import wait_run
 from tests.fakes.host import FakeHost
 from tests.fakes.llm import FakeLlm, final, tool_use
@@ -75,7 +78,7 @@ def test_diagnose_runs_the_troubleshooter_on_the_records_with_read_only_access(
     _ship(client, llm, settings, tmp_path, CI)
     workspace = settings.workspaces_dir / "shop"
     (workspace / ".env").write_text("SECRET=1\n")
-    assert client.get(DIAGNOSIS).json() == {"run": None, "text": None}
+    assert client.get(DIAGNOSIS).json() == {"run": None, "text": None, "due": []}
     text = "# Diagnosis of TKT-1\n\n**Cause:** the pipeline is red on every push.\n"
     llm.script = [
         tool_use("read_file", {"path": "limo/engine/limo/runner/shipping.py", "end_line": 3}, "t1"),
@@ -97,6 +100,7 @@ def test_diagnose_runs_the_troubleshooter_on_the_records_with_read_only_access(
     assert task.startswith("troubleshoot=TKT-1")
     assert '<file path="work/troubleshoot/TKT-1/records.md">' in task
     assert '<file path="work/troubleshoot/TKT-1/host.md">' in task and "pipeline:" in task
+    assert '<file path="work/troubleshoot/TKT-1/tokens.md">' in task and "# Token audit of TKT-1" in task
     calls = [c for c in client.get(f"/api/runs/{run['id']}/tool-calls").json() if c["name"] != "preload"]
     assert [c["status"] for c in calls] == [
         "ok",
@@ -113,7 +117,7 @@ def test_diagnose_runs_the_troubleshooter_on_the_records_with_read_only_access(
     shown = client.get(DIAGNOSIS).json()
     assert shown["run"]["id"] == run["id"] and shown["text"] == text
     assert client.get("/api/projects/shop/board/TKT-1").json()["ticket"]["status"] == "review"
-    llm.script = [final()]
+    llm.responder = lambda _: (time.sleep(0.5), final())[1]  # still running at the second press
     first = client.post(DIAGNOSE).json()
     assert client.post(DIAGNOSE).json()["error"]["code"] == "diagnose_running"
     wait_run(client, first["id"])
@@ -144,3 +148,21 @@ def test_secret_files_are_never_read() -> None:
     for rel in ("project/.env", "limo/.env.local", "ticket/certs/server.pem", "x/id_rsa", ".netrc"):
         assert secret_file(rel), rel
     assert not secret_file("project/src/env.py") and not secret_file("project/.envrc.md")
+
+
+def _run(agent: str) -> Run:
+    return Run.model_validate(
+        {"id": agent, "project": "p", "agent": agent, "requirement": None, "ticket": "TKT-1"}
+        | {"status": "succeeded", "model": "m", "output": None, "error": None}
+        | {"created_at": "2026-12-27", "finished_at": None}
+    )
+
+
+def test_an_audit_is_due_from_three_builds_three_resolver_runs_or_the_budget_spent() -> None:
+    assert audit_due([_run("build"), _run("build"), _run("resolver"), _run("resolver")], None) == []
+    three = [_run("build")] * 3 + [_run("resolver")] * 3
+    assert audit_due(three, "budget spent: $5.10 of $5.00") == [
+        "3 builds",
+        "3 resolver runs",
+        "budget spent: $5.10 of $5.00",
+    ]

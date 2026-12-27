@@ -5,6 +5,7 @@ import {
   GitMerge,
   GitPullRequest,
   MessageSquare,
+  ScanSearch,
   ThumbsUp,
   Ticket,
 } from "lucide-react";
@@ -12,12 +13,14 @@ import type { ReactNode } from "react";
 import { useState } from "react";
 
 import { useResolverAudit } from "@/api/resolver";
-import type { TicketDetail } from "@/api/types";
+import { useDiagnosis } from "@/api/troubleshoot";
+import type { Diagnosis, TicketDetail } from "@/api/types";
+import { AuditPanel, auditShown, dueText } from "@/components/AuditStep";
 import { EndBody, FeedbackBody, MrBody, TicketedBody } from "@/components/StepEvents";
 import { TurnDetail } from "@/components/TurnDetail";
 import { formatAgo, formatTime, formatTokens, formatUsd } from "@/lib/format";
 import { AgentIcon } from "@/lib/icons";
-import { TONE_SOLID } from "@/lib/status";
+import { statusLook, TONE_SOLID } from "@/lib/status";
 import { steps, type Step } from "@/lib/steps";
 import { decides, turns } from "@/lib/turns";
 import { cn } from "@/lib/utils";
@@ -111,6 +114,67 @@ function Badge(props: { step: Step; selected: boolean; now: number; onClick: () 
   );
 }
 
+const AUDIT = "audit";
+
+/** The Audit step, last in the flow: dashed until an audit ran, then with its run's outcome as a dot. */
+function AuditBadge(props: { diagnosis: Diagnosis | undefined; selected: boolean; onClick: () => void }) {
+  const run = props.diagnosis?.run;
+  const tone = run ? statusLook("run", run.status).tone : null;
+  return (
+    <button
+      type="button"
+      aria-pressed={props.selected}
+      aria-label="Audit"
+      title={dueText(props.diagnosis)}
+      onClick={props.onClick}
+      className="group flex flex-col items-center gap-1 text-center"
+    >
+      <span
+        data-testid="audit-badge"
+        className={cn(
+          "flex items-center gap-1.5 rounded-full border border-dashed border-foreground/40 px-2.5 text-xs leading-[26px] font-medium whitespace-nowrap transition group-hover:bg-muted",
+          run && "border-solid bg-muted",
+          props.selected && "ring-foreground ring-offset-background ring-2 ring-offset-1",
+        )}
+      >
+        <ScanSearch aria-hidden className="size-3.5 shrink-0" />
+        Audit
+        {tone && (
+          <span
+            aria-hidden
+            className={cn(
+              "size-2 shrink-0 rounded-full",
+              TONE_SOLID[tone],
+              tone === "progress" && "motion-safe:animate-pulse",
+            )}
+          />
+        )}
+      </span>
+      <span className="text-muted-foreground text-[11px] leading-none">{run ? "" : "optional"}</span>
+    </button>
+  );
+}
+
+/** The Audit step's place at the end of the flow, when shown. */
+function AuditItem(props: { diagnosis: Diagnosis | undefined; selected: boolean; onClick: () => void }) {
+  return (
+    <li className="flex items-start gap-1.5">
+      <ArrowRight aria-hidden className="text-muted-foreground mt-2 size-3" />
+      <AuditBadge {...props} />
+    </li>
+  );
+}
+
+/** The Audit step opened. */
+function AuditOpen(props: { project: string; ticket: string; diagnosis: Diagnosis | undefined }) {
+  return (
+    <div data-testid="turn-detail" className="flex flex-col gap-3 rounded-xl border border-border p-4">
+      <h4 className="text-sm font-semibold">Audit</h4>
+      <AuditPanel {...props} />
+    </div>
+  );
+}
+
 /** One step opened: its name and time, its headline in one line, then what it holds. */
 function StepPanel(props: { project: string; detail: TicketDetail; step: Step; now: number }) {
   const { project, detail, step } = props;
@@ -144,27 +208,35 @@ function StepPanel(props: { project: string; detail: TicketDetail; step: Step; n
   );
 }
 
-/** The ticket's story as steps in a flow, oldest first, each with its time: Ticketed, every run, each push to
- * its MR, each piece of feedback, the merge and the close.
- * Pressing a step opens it below: a one-line headline, then what it holds (why a run ran, what it did, how
- * it ended), then what to dig into for its kind. The latest step starts selected. */
-export function TicketTurns(props: { project: string; detail: TicketDetail; now: number }) {
-  const { project, detail, now } = props;
+/** The ticket's steps, oldest first: every run, push, feedback and end, from its records. */
+function useSteps(project: string, detail: TicketDetail): Step[] {
   const audits = useResolverAudit(project, detail.ticket.id);
   const all = [...detail.runs, ...(detail.shared_runs ?? [])].sort((a, b) =>
     b.created_at.localeCompare(a.created_at),
   );
-  const list = steps(detail, turns(all, detail.moves, Array.isArray(audits.data) ? audits.data : []));
+  return steps(detail, turns(all, detail.moves, Array.isArray(audits.data) ? audits.data : []));
+}
+
+function runCount(runs: number): string {
+  return runs ? `${runs} run${runs === 1 ? "" : "s"}` : "No runs yet.";
+}
+
+/** The ticket's story as steps in a flow, oldest first, each with its time: Ticketed, every run, each push to
+ * its MR, each piece of feedback, the merge and the close; then Audit, once an audit is due or has run.
+ * Pressing a step opens it below: a one-line headline, then what it holds (why a run ran, what it did, how
+ * it ended), then what to dig into for its kind. The latest step (never Audit) starts selected. */
+export function TicketTurns(props: { project: string; detail: TicketDetail; now: number }) {
+  const { project, detail, now } = props;
+  const list = useSteps(project, detail);
+  const diagnosis = useDiagnosis(project, detail.ticket.id).data;
+  const audit = auditShown(diagnosis);
   const [picked, setPicked] = useState<string | null>(null);
-  const shown = list.find((s) => s.key === picked) ?? list.at(-1);
-  const runs = detail.runs.length;
+  const auditOpen = audit && picked === AUDIT;
+  const shown = auditOpen ? undefined : (list.find((s) => s.key === picked) ?? list.at(-1));
   return (
     <section aria-label="turns" className="flex flex-col gap-3">
       <h3 className="text-sm font-semibold">
-        Steps{" "}
-        <span className="text-muted-foreground font-normal">
-          · {runs ? `${runs} run${runs === 1 ? "" : "s"}` : "No runs yet."}
-        </span>
+        Steps <span className="text-muted-foreground font-normal">· {runCount(detail.runs.length)}</span>
       </h3>
       <ol aria-label="steps in order" className="flex flex-wrap items-start gap-x-1.5 gap-y-3">
         {list.map((s, i) => (
@@ -173,7 +245,9 @@ export function TicketTurns(props: { project: string; detail: TicketDetail; now:
             <Badge step={s} selected={s === shown} now={now} onClick={() => setPicked(s.key)} />
           </li>
         ))}
+        {audit && <AuditItem diagnosis={diagnosis} selected={auditOpen} onClick={() => setPicked(AUDIT)} />}
       </ol>
+      {auditOpen && <AuditOpen project={project} ticket={detail.ticket.id} diagnosis={diagnosis} />}
       {shown && <StepPanel key={shown.key} project={project} detail={detail} step={shown} now={now} />}
     </section>
   );

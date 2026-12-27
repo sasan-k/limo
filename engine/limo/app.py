@@ -50,6 +50,7 @@ from limo.architecture.service import ArchitectureService, ArchitectureStores
 from limo.artifacts.repo import ArtifactBranchRepo
 from limo.artifacts.service import ArtifactReviews, ReviewStores
 from limo.artifacts.todos import ReviewTodoRepo
+from limo.audit.digest import render_digest
 from limo.audit.recorder import ContextAudit
 from limo.audit.service import TokenAuditService
 from limo.board.moves import MoveRepo
@@ -104,7 +105,7 @@ from limo.runner.shipping import ShippingService, ShipStores
 from limo.runner.tickets import TicketBoard
 from limo.store.db import migrate
 from limo.store.switches import SwitchRepo
-from limo.summary.diagnose import DiagnosePaths, TroubleshootAgent
+from limo.summary.diagnose import AuditSources, DiagnosePaths, TroubleshootAgent
 from limo.summary.repo import SummaryRepo
 from limo.summary.service import SummarySources, TicketSummarizer, api_backend, cli_backend
 from limo.summary.troubleshoot import TroubleshootReport, TroubleshootSources
@@ -479,12 +480,23 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             worktrees,
         )
     )
+    token_audit = TokenAuditService(
+        ProjectRepo(settings.db_path),
+        runs,
+        BoardRequirementIndex(board, RequirementRepo(settings.db_path)),
+        audit,
+        settings.skills_dir,
+    )
     diagnose = TroubleshootAgent(
         ProjectRepo(settings.db_path),
         runs,
         troubleshoot,
-        shipping.host_snapshot,
         DiagnosePaths(settings.views_dir, settings.tickets_dir, REPO_ROOT, settings.transcripts_dir),
+        AuditSources(
+            shipping.host_snapshot,
+            lambda name, ticket: render_digest(token_audit.audit(name, ticket)),
+            budget.ticket_over,
+        ),
     )
     app.include_router(
         summary_router(TicketSummarizer(summary_sources, summary_backend), troubleshoot, diagnose)
@@ -495,17 +507,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     app.include_router(architecture_router(architecture))
     app.include_router(approvals_router(approvals, runner))
     app.include_router(audit_router(audit))
-    app.include_router(
-        token_audit_router(
-            TokenAuditService(
-                ProjectRepo(settings.db_path),
-                runs,
-                BoardRequirementIndex(board, RequirementRepo(settings.db_path)),
-                audit,
-                settings.skills_dir,
-            )
-        )
-    )
+    app.include_router(token_audit_router(token_audit))
     catalog = ModelCatalog(ModelListRepo(settings.db_path), agent_cli, settings.host_timeout_s)
     app.include_router(agent_cli_router(agent_cli, catalog))
     return app

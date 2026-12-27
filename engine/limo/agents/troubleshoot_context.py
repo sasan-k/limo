@@ -2,9 +2,10 @@
 (`<views>/<project>/troubleshoot-TKT-n/`) of links: `work` (the project's shared work/ dir), `project` (the
 project workspace), `ticket` (the ticket's worktree, when it has one), `limo` (Limo's own source) and
 `transcripts` (every run's session transcript). The engine writes `work/troubleshoot/TKT-n/records.md`
-(everything recorded about the ticket) and `host.md` (the MR as the code host shows it now) just before the
-run; both are in its prompt. It may read all of the view but secrets and Limo's data dir, run read-only git,
-query Limo's database read-only, and write only `diagnosis.md` there."""
+(everything recorded about the ticket), `host.md` (the MR as the code host shows it now) and `tokens.md`
+(the ticket's rules-based token audit) just before the run; all three are in its prompt. It may read all of
+the view but secrets and Limo's data dir, run read-only git, query Limo's database read-only, and write only
+`diagnosis.md` there."""
 
 import shutil
 from pathlib import Path
@@ -17,6 +18,7 @@ from limo.vcs.worktrees import VIEW_MARKER
 
 RECORDS = "records.md"
 HOST = "host.md"
+TOKENS = "tokens.md"  # the ticket's rules-based token audit (limo.audit.digest)
 DIAGNOSIS = "diagnosis.md"
 ARGS_PREFIX = "troubleshoot="
 
@@ -78,7 +80,7 @@ def troubleshoot_scope(ticket: str) -> AccessScope:
 
 def troubleshoot_preloads(view: Path, ticket: str) -> list[Preload]:
     folder = troubleshoot_rel(ticket)
-    return read_preloads(view, [f"{folder}/{RECORDS}", f"{folder}/{HOST}"])
+    return read_preloads(view, [f"{folder}/{RECORDS}", f"{folder}/{HOST}", f"{folder}/{TOKENS}"])
 
 
 def troubleshoot_task(ticket: str, view: Path, preloads: list[Preload]) -> str:

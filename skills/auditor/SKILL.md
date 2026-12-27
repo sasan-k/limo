@@ -23,25 +23,32 @@ argument-hint: TKT-n | RQ-n
 - A tool result stays in every later turn: size × later turns is its real cost.
 
 ## Output — `report.md`
+Two parts: **For you** for a person who reads nothing else (plain words, no run ids or paths, under a minute);
+**For an agent** for an agent that will make the changes (precise, every number sourced, every fix placed).
 ```
 # Token audit of <scope>
 
-<2–3 sentences: total, the one or two things that drove it>
+## For you
+**What happened:** <2–3 sentences: total, and the one or two things that drove it>
+**What would cut it:**
+- <one line per change, plain words, biggest saving first (at most 3)>
 
-## Where the tokens went
+## For an agent
+### Where the tokens went
 | stage / run | tokens | cost | why so much |
 (the 3–8 biggest; "why" in plain words: turns × prompt size, a big read kept, retries…)
 
-## Cache refreshes
+### Cache refreshes
 - <run, turn>: <tokens> — <cause in plain words> (or "none beyond normal session starts")
 
-## Sent for nothing
+### Sent for nothing
 - <what> — ≈<tokens> — <why it was not needed>
 
-## Fixes (biggest saving first)
-1. <change> — where: <skill file / engine setting / plan / ticket size> — saves ≈<tokens or %> — confidence: high|medium|low
+### Fixes (biggest saving first)
+1. <change> — kind: extra info | missing info | organization | setting — where: <skill file / engine
+   setting / plan / ticket size> — saves ≈<tokens or %> — confidence: high|medium|low
 
-## Could not tell
+### Could not tell
 - <what the data cannot show, and what would show it>
 ```
 

@@ -43,7 +43,7 @@ test("Troubleshoot shows the latest diagnosis: the cause and how to fix it", asy
   open({ [`${BASE}/diagnosis`]: { run: RUN, text: DIAGNOSIS } });
   const box = await troubleshoot();
   expect(await box.findByText(/the fix pass never pushes its commits/)).toBeInTheDocument();
-  expect(box.getByRole("button", { name: /Diagnose again/ })).toBeEnabled();
+  expect(box.getByRole("button", { name: /Audit again/ })).toBeEnabled();
 });
 
 test("Diagnose starts the troubleshooter; the raw records fold below, fetched only when opened", async () => {
@@ -55,7 +55,7 @@ test("Diagnose starts the troubleshooter; the raw records fold below, fetched on
   });
   const box = await troubleshoot();
   expect(calls.some((c) => c.path === BASE)).toBe(false); // the records only when asked
-  fireEvent.click(await box.findByRole("button", { name: /^Diagnose$/ }));
+  fireEvent.click(await box.findByRole("button", { name: /^Run audit$/ }));
   await waitFor(() =>
     expect(calls.some((c) => c.method === "POST" && c.path === `${BASE}/diagnose`)).toBe(true),
   );

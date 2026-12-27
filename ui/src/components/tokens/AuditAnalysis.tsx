@@ -2,6 +2,7 @@ import { LoaderCircle, ScanSearch } from "lucide-react";
 
 import { useAnalyze, useAuditAnalysis } from "@/api/tokenAudit";
 import type { Run } from "@/api/types";
+import { AuditReport } from "@/components/AuditReport";
 import { RichText } from "@/components/RichText";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
@@ -52,7 +53,7 @@ export function AuditAnalysis({ project, scope }: { project: string; scope: stri
       </div>
       {analyze.isError && <p className="text-tone-danger-fg text-sm">{analyze.error.message}</p>}
       {run && <RunLine run={run} />}
-      <RichText text={report || ABOUT} className="text-sm leading-relaxed" />
+      {report ? <AuditReport text={report} /> : <RichText text={ABOUT} className="text-sm leading-relaxed" />}
     </section>
   );
 }

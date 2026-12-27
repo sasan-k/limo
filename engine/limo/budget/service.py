@@ -67,6 +67,14 @@ class BudgetService:
             return f"{ref.agent} budget reached: {_dollars(agent_spent)} of {_dollars(agent_limit)}"
         return None
 
+    def ticket_over(self, project_id: str, ticket: str) -> str | None:
+        """The ticket's whole budget spent (not an agent's): what makes its Audit step due."""
+        ticket_limit, _ = self._limits(BudgetKey(project_id, ticket))
+        spent = self._usage.ticket_spent(project_id, ticket)
+        if spent < ticket_limit:
+            return None
+        return f"budget spent: {_dollars(spent)} of {_dollars(ticket_limit)}"
+
     def remaining_usd(self, ref: CallRef) -> float | None:
         """Budget left for this agent on this ticket (the lower of ticket and agent), in USD."""
         if ref.ticket is None:

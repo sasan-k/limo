@@ -6,6 +6,7 @@ import { getText } from "@/api/client";
 import { diagnosing, useDiagnose, useDiagnosis } from "@/api/troubleshoot";
 import type { Run } from "@/api/types";
 import { Fold } from "@/components/Fold";
+import { AuditReport } from "@/components/AuditReport";
 import { ErrorNote, Loading } from "@/components/Notice";
 import { RichText } from "@/components/RichText";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -82,10 +83,10 @@ function Records({ project, ticket }: { project: string; ticket: string }) {
 }
 
 const ABOUT =
-  "Diagnose starts the troubleshooter agent. It reads everything Limo recorded about this ticket, the MR " +
-  "as the code host shows it now, the branch, Limo's database and Limo's own code, then writes the cause " +
-  "of the loop or the stall, the evidence and how to fix it (in the project or in Limo). It changes " +
-  "nothing and costs tokens.";
+  "Run audit starts the troubleshooter agent. It reads everything Limo recorded about this ticket, its token " +
+  "use, the MR as the code host shows it now, the branch, Limo's database and Limo's own code, then writes " +
+  "what caused the round trips, the spend or the stall: a plain account for you and the cause, evidence and " +
+  "exact changes (in the project or in Limo) for an agent. It changes nothing and costs tokens.";
 
 function RunLine({ run }: { run: Run }) {
   return (
@@ -102,7 +103,7 @@ function DiagnoseButton(props: { busy: boolean; again: boolean; onClick: () => v
   return (
     <Button size="sm" disabled={props.busy} onClick={props.onClick}>
       {props.busy ? <LoaderCircle aria-hidden className="animate-spin" /> : <Stethoscope aria-hidden />}
-      {props.busy ? "Diagnosing…" : props.again ? "Diagnose again" : "Diagnose"}
+      {props.busy ? "Auditing…" : props.again ? "Audit again" : "Run audit"}
     </Button>
   );
 }
@@ -127,7 +128,11 @@ export function TroubleshootPanel({ project, ticket }: { project: string; ticket
         <p className="text-muted-foreground text-sm">Reading the records, the branch and Limo's code…</p>
       )}
       <div data-testid="diagnosis">
-        <RichText text={text || (busy ? "" : ABOUT)} className="text-sm leading-relaxed" />
+        {text ? (
+          <AuditReport text={text} />
+        ) : (
+          <RichText text={busy ? "" : ABOUT} className="text-sm leading-relaxed" />
+        )}
       </div>
       <Fold label="records" title="Records" lazy>
         <Records project={project} ticket={ticket} />
