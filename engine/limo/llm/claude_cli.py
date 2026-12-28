@@ -85,7 +85,10 @@ class ClaudeCli:
                 text=True,
             )
         except OSError as e:
-            raise LlmError(f"claude CLI not found or not runnable: {self._binary}") from e
+            raise LlmError(
+                f"claude CLI not found or not runnable: {self._binary} ({e}; cwd {request.cwd};"
+                f" PATH {env['PATH']})"
+            ) from e
         errors: list[str] = []
         drain = threading.Thread(target=lambda: errors.extend(proc.stderr or []), daemon=True)
         drain.start()
