@@ -41,10 +41,11 @@ Never reuse or renumber an ID.
    plain sentences, then what one sees after it is done, each result with a concrete example. Same rules as
    summary.md: no ids, code or jargon. A human reads it on the ticket to know what to expect.
 7. **Check** → `fx map-check work` and `fx trace-check work`. Fix your files until both print OK.
+   A `WARN` about a ticket's size is not a failure: keep the ticket if its scenarios belong together.
 
 ## Imported issue (request.md names `source_issue:`)
 The issue is already the ticket a human wrote: accept it as it is, never split it or re-scope it.
-- Exactly one ticket in map.yaml, with every scenario (the 6-scenario limit does not apply). Its title is the
+- Exactly one ticket in map.yaml, with every scenario (the 6-scenario guideline does not apply). Its title is the
   issue's title, tidied to one line at most.
 - Add only what is missing: REQs, scenarios, the brief, NFRs, glossary terms. Never drop or change what the issue
   asks for.
@@ -69,12 +70,13 @@ last section has no `**Reply:**` line, this run is a revision:
 
 ## Ticket rules
 - Fewest tickets: every ticket costs a full plan, build and review, so start from one ticket for the whole
-  request and split only when one ticket would exceed 6 scenarios or a plan of ~15 steps, or when a part is
-  worth shipping on its own first. Each ticket delivers an observable outcome.
-- Keep together, never split for: a feature's API and its UI (one ticket, unless together they exceed the
-  limit; then the engine part first and the UI ticket `depends_on` it); a behavior and its rules, errors or
+  request and split only when a part is worth shipping on its own first, or when the ticket gets too big: about
+  6 scenarios or a plan of ~15 steps. That size is a guideline, not a limit: go past it when the scenarios
+  belong together or a split would be artificial. Each ticket delivers an observable outcome.
+- Keep together, never split for: a feature's API and its UI (one ticket, unless together they are far
+  past that size; then the engine part first and the UI ticket `depends_on` it); a behavior and its rules, errors or
   edge cases; how filters or options combine; "still works as before" checks of the behavior being changed.
-- Before writing map.yaml, merge any two tickets that fit together in the limit and one `depends_on` the other.
+- Before writing map.yaml, merge any two tickets that together stay around that size and one `depends_on` the other.
 - Each scenario in exactly one ticket. `depends_on` only when a ticket truly needs another's behavior;
   it may name tickets of earlier requirement documents.
 - `scope` from INDEX.md tags. New tickets start `todo` automatically.

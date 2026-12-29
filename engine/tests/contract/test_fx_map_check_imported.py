@@ -1,4 +1,4 @@
-"""fx map-check: a requirement imported from an issue is one ticket, whatever its number of scenarios."""
+"""fx map-check: an imported issue is one ticket; more than six scenarios in a ticket only warns."""
 
 import os
 import subprocess
@@ -29,7 +29,9 @@ def _rq(root: Path, tickets: list[list[int]], imported: bool = True) -> subproce
 
 
 def test_an_imported_issue_is_one_ticket_even_past_six_scenarios(tmp_path: Path) -> None:
-    assert _rq(tmp_path, [list(range(1, 9))]).returncode == 0
+    done = _rq(tmp_path, [list(range(1, 9))])
+    assert done.returncode == 0
+    assert "WARN" not in done.stdout
 
 
 def test_an_imported_issue_split_into_two_tickets_fails(tmp_path: Path) -> None:
@@ -38,7 +40,8 @@ def test_an_imported_issue_split_into_two_tickets_fails(tmp_path: Path) -> None:
     assert "RQ-1: imported from an issue, so one ticket, not 2 (TKT-1, TKT-2)" in done.stdout + done.stderr
 
 
-def test_a_written_request_keeps_the_six_scenario_limit(tmp_path: Path) -> None:
+def test_a_written_request_past_six_scenarios_only_warns(tmp_path: Path) -> None:
     done = _rq(tmp_path, [list(range(1, 9))], imported=False)
-    assert done.returncode != 0
-    assert "TKT-1: 8 scenarios > 6" in done.stdout + done.stderr
+    assert done.returncode == 0
+    assert "WARN TKT-1: 8 scenarios > 6" in done.stdout
+    assert "OK map" in done.stdout

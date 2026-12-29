@@ -36,7 +36,7 @@ KEYS = ["id", "title", "scope", "scenarios", "depends_on", "part_of", "continues
 STATE_KEYS = ["status", "build_tries", "plan_tries"]
 LIST_KEYS = {"scope", "scenarios", "depends_on"}
 INT_KEYS = {"build_tries", "plan_tries"}
-MAX_SCENARIOS = 6
+SOFT_MAX_SCENARIOS = 6  # a guideline: map-check warns past it, never fails
 
 
 def die(msg, code=2):
@@ -243,6 +243,7 @@ def topo(tickets):
 def cmd_map_check(work):
     _, tickets = load_tickets(work, every=True)
     scs, errs = load_scenarios(work)
+    warns = []
     ids = [t["id"] for t in tickets]
     owner = {}
     imported = imported_rqs(work)  # an imported issue is one ticket, whatever its size
@@ -257,8 +258,8 @@ def cmd_map_check(work):
             errs.append(f"{t['id']}: part of unknown {t['part_of']}")
         if not t["scenarios"] and not t["part_of"]:
             errs.append(f"{t['id']}: no scenarios")
-        if len(t["scenarios"]) > MAX_SCENARIOS and t["requirement"] not in imported:
-            errs.append(f"{t['id']}: {len(t['scenarios'])} scenarios > {MAX_SCENARIOS}")
+        if len(t["scenarios"]) > SOFT_MAX_SCENARIOS and t["requirement"] not in imported:
+            warns.append(f"{t['id']}: {len(t['scenarios'])} scenarios > {SOFT_MAX_SCENARIOS} (fine if they belong together)")
         for d in t["depends_on"]:
             if d not in ids:
                 errs.append(f"{t['id']}: depends on unknown {d}")
@@ -276,6 +277,8 @@ def cmd_map_check(work):
     order, cyc = topo(tickets)
     if cyc:
         errs.append(cyc)
+    for w in warns:
+        print(f"WARN {w}")
     for e in errs:
         print(f"FAIL {e}")
     if errs:
