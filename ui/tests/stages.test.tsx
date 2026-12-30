@@ -35,6 +35,7 @@ test("columns are the stages in order; an unmapped status gets its own column be
     "building",
     "verifying",
     "closing",
+    "QA & docs",
     "in review",
     "awaiting approval",
     "done",

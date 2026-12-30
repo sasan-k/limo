@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { getJson, getText } from "@/api/client";
 import type { RunActivityView } from "@/api/types";
 import { Fold } from "@/components/Fold";
+import { Proof } from "@/components/Proof";
 import { RichText } from "@/components/RichText";
 import { RunLive } from "@/components/RunActivity";
 import { RunGitState } from "@/components/RunGitState";
@@ -197,23 +198,30 @@ function PlanDone({ project, ticket, turn }: { project: string; ticket: string; 
   );
 }
 
+/** A finished run that is no plan: how it ended, what its kind has to show, and its story. */
+function RunDone({ project, ticket, turn }: { project: string; ticket: string; turn: Turn }) {
+  const { run } = turn;
+  const proof = run.agent === "qa" && run.status === "succeeded";
+  return (
+    <>
+      <Result turn={turn} />
+      {(run.agent === "build" || run.agent === "verify") && <ReportParts run={run} />}
+      {proof && <Proof project={project} ticket={ticket} round={/\d+/.exec(run.args ?? "")?.[0]} />}
+      <RunGitState run={run} />
+      <WhatHappened runId={run.id} />
+    </>
+  );
+}
+
 /** A run step opened under its headline. Under way: what it is doing right now (live, every 5 s). Done:
  * how it ended and what it did, its plan steps and story; More details opens the rest. */
 export function TurnDetail({ project, ticket, turn }: { project: string; ticket: string; turn: Turn }) {
   const { run } = turn;
   const live = run.status === "running" || run.status === "queued";
+  const Done = run.agent === "plan" ? PlanDone : RunDone;
   return (
     <>
-      {live && <RunLive runId={run.id} live />}
-      {!live && run.agent === "plan" && <PlanDone project={project} ticket={ticket} turn={turn} />}
-      {!live && run.agent !== "plan" && (
-        <>
-          <Result turn={turn} />
-          {(run.agent === "build" || run.agent === "verify") && <ReportParts run={run} />}
-          <RunGitState run={run} />
-          <WhatHappened runId={run.id} />
-        </>
-      )}
+      {live ? <RunLive runId={run.id} live /> : <Done project={project} ticket={ticket} turn={turn} />}
       <MoreDetails turn={turn} />
     </>
   );

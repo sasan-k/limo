@@ -13,9 +13,16 @@ flowchart LR
     S1 -->|open questions: pause| IN[[Inbox]]
     IN -->|answers: resume| S1
     S2[2 · Plan<br/>high model · Plan on the Board:<br/>one run for the planning column] -->|plans/TKT-n.md, local<br/>builds on its own once deps done<br/>and a run slot is free| S3
-    S3[3 · Build<br/>model per ticket: plan's complexity<br/>low Haiku 5.5 · medium Sonnet 5 · high Opus 4.8<br/>human or resolver can change it on the ticket<br/>code + doc updates] -->|LIMO_VERIFY_STAGE off:<br/>MR opens| MRV{{In review<br/>MR checked on a timer<br/>or Check MR}}
+    S3[3 · Build<br/>model per ticket: plan's complexity<br/>low Haiku 5.5 · medium Sonnet 5 · high Opus 4.8<br/>human or resolver can change it on the ticket<br/>code + doc updates] -->|LIMO_VERIFY_STAGE off| QA[QA · LIMO_QA_STAGE<br/>uses the change: real calls, a browser on video<br/>proof stays in Limo]
+    QA -->|failed: findings, args qa=k| S3
+    QA -->|failed twice in a row: blocked| R
+    QA -->|passed, or could not be tried| DOCS[Docs · Settings switch, on by default<br/>user guide only, when the change affects it]
+    DOCS -->|first MR of the ticket| APPROVE([You: proof + docs summary<br/>in the Inbox])
+    APPROVE -->|send back with a note| S3
+    APPROVE -->|approve: MR opens| MRV
+    DOCS -->|MR already open:<br/>pushed, nobody asked| MRV{{In review<br/>MR checked on a timer<br/>or Check MR}}
     S3 -->|LIMO_VERIFY_STAGE off: a context/ file the<br/>plan's Doc updates name left untouched<br/>on the branch → verified| CL[Close<br/>applies them, code wins → review]
-    CL -->|MR opens| MRV
+    CL --> QA
     MRV -->|conflicts with main: fix pass, same MR;<br/>reviewers asked at every push| S3
     MRV -->|review comments · failed pipeline<br/>LIMO_TRIAGE_FEEDBACK on:<br/>trigger feedback, ticket held| TRI{{Triage, cheapest first<br/>1 rules: infra failure → jobs again ·<br/>stalled pass → model one tier up<br/>2 judge: Sonnet, no tools, one answer<br/>bundle = feedback, Design, diff, build runs<br/>3 resolver (Opus) only when judge unsure}}
     TRI -->|code needed: retry build + note<br/>(+ model up/down) · no decision:<br/>the fix pass as it came| S3
@@ -151,6 +158,7 @@ flowchart LR
             RQS[Requirements<br/>RQ-n status · Create tickets · Revise tickets (feedback → spec again; dropped tickets' issues → abandoned)<br/>files → limo/RQ-n after each step · Create MR<br/>Import issue: issue + comments → RQ-n (source #N) · its only ticket adopts the issue (one edited comment + status label) · several → their issues are sub-issues of it, MRs say Part of #N, closed with a list once all are finished · Revise reshapes: split → own issues under it, dropped → released, one left → adopts it · linked branch/PR (linked_work) → started.md; the ticket marked continues works on that branch and takes its PR over · issue edited after import → Bring in changes (rewrite request / Revise tickets / shown only once work started)]
             ARS[Architecture<br/>3 run buttons · push context/ to limo/architecture-n<br/>Create MR · docs · git history<br/>Review feedback: MR comments + typed → Apply feedback (revise run) → push + answer on MR + ask the repo's reviewers (or, with none set, the commenters) to review & approve<br/>revise may edit ADRs + agent docs (*.md, .claude/) · ## MR changes → engine sets MR · ## Needs you → Inbox + page]
             RT[Agent runtime<br/>claude -p per run · or Messages API loop<br/>build of > 10 steps: one session per step window<br/>plan starts with its standard docs preloaded · command output ≤ 4k chars]
+            CHK[Checks<br/>QA + Docs between a build and its push · ticket_checks table<br/>scripts/qa: serve · http · run · browser (video) · check]
             APR[Approvals<br/>ApprovalGate holds a stage result as awaiting_approval · approvals table<br/>approve → result status · reject → rerun stage with note · limit → escalate]
             AUD[Context audit — on by default, kept 30 days<br/>switch: /api/context-audit · mise run audit:on/off<br/>transcript per run · report: context per turn, reads × turns re-sent, repeats]
             TA[Token audit — rules, no model<br/>ticket or RQ: runs · turns (gap, missed cache, tools)<br/>cache refreshes + cause · waste ≈ · what it cannot tell<br/>Analyze: work/audits/scope/ digest + runs + skills → auditor run]

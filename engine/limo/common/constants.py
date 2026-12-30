@@ -10,6 +10,8 @@ AGENT_NAMES: tuple[str, ...] = (
     "auditor",
     "troubleshooter",
     "triage",
+    "qa",
+    "docs",
 )
 EVENT_TYPES: tuple[str, ...] = (
     "run.started",
@@ -27,6 +29,8 @@ TICKET_STATUSES: tuple[str, ...] = (
     "planned",
     "built",
     "verified",
+    "qa",
+    "docs",
     "review",
     "done",
     "blocked",

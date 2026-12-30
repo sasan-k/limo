@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 
 type Target = { project: string; ticket: string };
 type Action = "approve" | "reject";
-type ButtonsProps = {
+type Labels = { approve?: string; reject?: string };
+type ButtonsProps = Labels & {
   busy: boolean;
   canReject: boolean;
   error: string | null;
@@ -51,14 +52,15 @@ function NoteField({ note, onChange }: { note: string; onChange: (note: string) 
 }
 
 /** Approve and Reject buttons with the last error message. */
-function DecisionButtons({ busy, canReject, error, onDecide }: ButtonsProps) {
+function DecisionButtons(props: ButtonsProps) {
+  const { busy, canReject, error, onDecide } = props;
   return (
     <div className="flex items-center gap-3">
       <Button size="sm" disabled={busy} onClick={() => onDecide("approve")}>
-        Approve
+        {props.approve ?? "Approve"}
       </Button>
       <Button size="sm" variant="outline" disabled={busy || !canReject} onClick={() => onDecide("reject")}>
-        Reject
+        {props.reject ?? "Reject"}
       </Button>
       {error && <span className="text-destructive">{error}</span>}
     </div>
@@ -66,13 +68,15 @@ function DecisionButtons({ busy, canReject, error, onDecide }: ButtonsProps) {
 }
 
 /** Approve, or reject with a required note, a ticket awaiting approval (REQ-78, REQ-79). */
-export function ApprovalActions(target: Target) {
+export function ApprovalActions(target: Target & Labels) {
   const [note, setNote] = useState("");
   const decide = useDecision(target, note);
   return (
     <div className="flex flex-col gap-2">
       <NoteField note={note} onChange={setNote} />
       <DecisionButtons
+        approve={target.approve}
+        reject={target.reject}
         busy={decide.isPending}
         canReject={note.trim() !== ""}
         error={decide.isError ? decide.error.message : null}

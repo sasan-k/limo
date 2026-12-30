@@ -36,6 +36,7 @@ from limo.agents.models import (
 from limo.agents.plan_context import BATCH, batch_preloads, batch_task, plan_preloads, view_task
 from limo.agents.ports import StageGate
 from limo.agents.preload import Preload, preload_task
+from limo.agents.proof_context import QA_DIR, docs_scope, proof_preloads, qa_rel, qa_scope
 from limo.agents.read_only import read_only_look
 from limo.agents.repo import RunRepo
 from limo.agents.review_context import review_preloads
@@ -70,6 +71,7 @@ from limo.vcs.worktrees import LINKED, architecture_workspace, stage_workspace
 AfterRun = Callable[[Run], str | None]
 
 
+FIX_ARGS = ("review=", "qa=")  # a build run that fixes what reviewers or QA found, not the plan's steps
 # A multi-repo plan reads every repo through its view but writes only plans, map splits and ADRs under work/.
 # the resolver looks at everything (no secrets) and changes nothing itself: its action does
 RESOLVER_SCOPE = AccessScope(
@@ -228,10 +230,15 @@ class RunService:
         self._events = events
         self._pool = ThreadPoolExecutor(max_workers=max(1, config.workers), thread_name_prefix="limo-run")
         self._after: dict[str, AfterRun] = {}
+        self._ended: dict[str, Callable[[Run], None]] = {}
 
     def after_success(self, agent: str, hook: AfterRun) -> None:
         """Call `hook` on the worker thread once a run of `agent` has succeeded (e.g. publish its files)."""
         self._after[agent] = hook
+
+    def after_end(self, agent: str, hook: Callable[[Run], None]) -> None:
+        """Call `hook` on the worker thread once a session of `agent` ended, however it ended (clean up)."""
+        self._ended[agent] = hook
 
     def close(self) -> None:
         self._pool.shutdown(wait=True, cancel_futures=True)
@@ -361,7 +368,7 @@ class RunService:
 
     def _plan_steps(self, run: Run, states: dict[str, StepState]) -> list[PlanStep]:
         """A build's plan steps with how far this run got (a review fix pass has none)."""
-        if run.agent != "build" or run.ticket is None or (run.args or "").startswith("review="):
+        if run.agent != "build" or run.ticket is None or (run.args or "").startswith(FIX_ARGS):
             return []
         project = self._stores.projects.get_by_name(run.project)
         plan = Path(project.workspace) / plan_rel(run.ticket) if project is not None else None
@@ -382,6 +389,13 @@ class RunService:
     def tool_calls(self, run_id: str) -> list[ToolCall]:
         self.get(run_id)
         return self._stores.runs.tool_calls(run_id)
+
+    def ran(self, project_id: str, agent: str, args: str, ticket: str) -> bool:
+        """A run of `agent` with these args was started for the ticket."""
+        return any(r.ticket == ticket for r in self._stores.runs.with_args(project_id, agent, args))
+
+    def agent_active(self, agent: str) -> bool:
+        return self._stores.runs.agent_active(agent)
 
     def active_count(self) -> int:
         return self._stores.runs.active_count()
@@ -428,6 +442,8 @@ class RunService:
             "FX_MOVE_BY": run.agent,
             "FX_MOVE_RUN": run.id,
         }
+        if run.agent == "qa" and run.ticket is not None:
+            env[QA_DIR] = str(Path(project.workspace) / qa_rel(run.ticket, run.args))
         agent_dir = self._config.skills_dir / run.agent
         ctx = ToolContext(
             run.agent,
@@ -440,10 +456,15 @@ class RunService:
             ticket=run.ticket,
         )
         start = self._git_start(run, setup.workspace)
-        if setup.wins and run.ticket is not None:
-            outcome = self._windowed(run, ctx, ref, setup.task, setup.wins)
-        else:
-            outcome = self._session(run, ctx, ref, setup.task, 1)
+        ended = self._ended.get(run.agent)
+        try:
+            if setup.wins and run.ticket is not None:
+                outcome = self._windowed(run, ctx, ref, setup.task, setup.wins)
+            else:
+                outcome = self._session(run, ctx, ref, setup.task, 1)
+        finally:
+            if ended is not None:
+                ended(run)
         self._record_git(run, setup.workspace, start)
         if outcome.ok:
             self._finish(run, True, outcome.text, None)
@@ -485,7 +506,7 @@ class RunService:
         )
         setup = _Setup(workspace, _task(run))
         if run.agent == "build" and run.ticket is not None:
-            if (run.args or "").startswith("review="):  # one session over the worktree, led by the comments
+            if (run.args or "").startswith(FIX_ARGS):  # one session over the worktree, led by the comments
                 preloads = review_preloads(setup.workspace, run.ticket)
                 self._record_preloads(run, preloads)
                 return replace(setup, task=preload_task(setup.task, preloads))
@@ -510,15 +531,27 @@ class RunService:
                 return f"audit files not found: {scope}"
             self._record_preloads(run, preloads)
             return replace(setup, scope=auditor_scope(scope), task=auditor_task(scope, preloads))
+        return self._other_setup(run, project, setup)
+
+    def _other_setup(self, run: Run, project: Project, setup: "_Setup") -> "_Setup | str":
         if run.agent == "troubleshooter":
             return self._troubleshoot_setup(run, project)
+        if run.agent in ("qa", "docs") and run.ticket is not None:
+            return self._proof_setup(run, run.ticket, setup)
         if run.agent == "architecture":
-            workspace = self._architecture_workspace(project, run, workspace)
+            workspace = self._architecture_workspace(project, run, setup.workspace)
             preloads = architecture_preloads(workspace)
             self._record_preloads(run, preloads)
             task = architecture_task(run_mode(run.args), run.note, preloads)
             return _Setup(workspace, task, scope=architecture_scope(run_mode(run.args)))
         return replace(setup, scope=FIXED_SCOPES.get(run.agent))
+
+    def _proof_setup(self, run: Run, ticket: str, setup: "_Setup") -> "_Setup":
+        """QA and Docs start from what the ticket asks and what Build changed; each writes only its own."""
+        preloads = proof_preloads(setup.workspace, ticket)
+        self._record_preloads(run, preloads)
+        scope = qa_scope(ticket, run.args) if run.agent == "qa" else docs_scope(ticket)
+        return replace(setup, scope=scope, task=preload_task(setup.task, preloads))
 
     def _troubleshoot_setup(self, run: Run, project: Project) -> "_Setup | str":
         """Its view of links (made just before the run) and the records written for it."""

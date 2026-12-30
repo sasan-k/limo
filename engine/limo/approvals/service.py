@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from limo.approvals.models import STAGE_INPUT, Approval, PendingApproval, Rejected, Rejection
+from limo.approvals.models import STAGE_INPUT, Approval, PendingApproval, Rejected, Rejection, Stage
 from limo.approvals.repo import ApprovalRepo
 from limo.common.errors import Conflict, NotFound
 from limo.projects.models import Project
@@ -29,6 +29,10 @@ class ApprovalService:
         if approval is None:
             raise NotFound("approval_not_found", f"{ticket} is not awaiting approval")
         return approval
+
+    def held_stage(self, project_name: str, ticket: str) -> Stage | None:
+        approval = self._repo.pending(self._project(project_name).id, ticket)
+        return None if approval is None else approval.stage
 
     def pending_all(self) -> list[PendingApproval]:
         """Every undecided approval of every project, oldest first (Inbox)."""
@@ -63,6 +67,15 @@ class ApprovalService:
         escalate = approval.attempt >= self._attempt_limit
         self._repo.decide(approval.run_id, "escalated" if escalate else "rejected", note)
         return Rejection(project, approval, escalate)
+
+    def send_back(self, project_name: str, ticket: str, note: str) -> Project:
+        """The QA proof was not good enough: the ticket goes back to Build (which gets the note)."""
+        project = self._project(project_name)
+        approval = self._decidable(project, ticket)
+        self._repo.decide(approval.run_id, "rerun", note)
+        ref = TicketRef(Path(project.workspace), project.name, ticket)
+        self._board.set_status(ref, "planned", f"You sent it back after QA: {note}")
+        return project
 
     def take_rerun(self, project: Project, skip: set[str]) -> Rejected | None:
         """First rejected stage whose ticket is not held; its ticket goes back to the stage's input status."""

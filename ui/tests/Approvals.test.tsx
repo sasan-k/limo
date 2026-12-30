@@ -232,3 +232,57 @@ test("FT-204.16 a ticket awaiting approval sits in the awaiting approval column"
   const column = within(await screen.findByRole("region", { name: "awaiting approval" }));
   expect(column.getByTestId("ticket-TKT-1")).toBeInTheDocument();
 });
+
+const PROOF = {
+  qa: {
+    round: 2,
+    result: "passed",
+    summary: "The total shows.",
+    checks: [
+      {
+        title: "Total",
+        result: "passed",
+        note: "Saw $6.00",
+        evidence: ["cart.webm", "cart-total.png", "get.json"],
+      },
+    ],
+  },
+  docs: { result: "updated", summary: "README covers totals.", files: ["README.md"] },
+};
+const GET_CART = {
+  kind: "http",
+  command: "curl http://127.0.0.1:1/cart",
+  status: 200,
+  headers: ["HTTP/1.1 200 OK", "Content-Type: application/json"],
+  body: '{"total":6}',
+};
+
+test("the QA proof shows its video, screenshot and response, and Send back posts the note", async () => {
+  const held: InboxItem = { ...HELD, stage: "qa", reason: "QA tried the change" };
+  const calls = serveApi({
+    current: {
+      "/api/projects": [{ name: "shop" }],
+      "/api/runner": { enabled: false },
+      "/api/inbox": [held],
+      [`${BASE}/proof`]: PROOF,
+      [`${BASE}/proof/2/get.json`]: GET_CART,
+      [`${BASE}/reject`]: { run: null, reason: "no_ready_ticket" },
+    },
+  });
+  await open("Inbox");
+  const item = within(await screen.findByTestId("inbox-TKT-1"));
+  expect(await item.findByText("It works")).toBeInTheDocument();
+  expect(item.getByLabelText("Video: Total")).toHaveAttribute("src", `${BASE}/proof/2/cart.webm`);
+  expect(item.getByRole("img", { name: /Screenshot: Total/ })).toHaveAttribute(
+    "src",
+    `${BASE}/proof/2/cart-total.png`,
+  );
+  expect(await item.findByText("$ curl http://127.0.0.1:1/cart")).toBeInTheDocument();
+  expect(item.getByLabelText("response")).toHaveTextContent('"total": 6');
+  expect(item.getByText("README covers totals.")).toBeInTheDocument();
+  fireEvent.change(item.getByLabelText("Note"), { target: { value: "Show tax" } });
+  fireEvent.click(item.getByRole("button", { name: "Send back to Build" }));
+  await vi.waitFor(() =>
+    expect(posts(calls)).toMatchObject([{ path: `${BASE}/reject`, body: { note: "Show tax" } }]),
+  );
+});

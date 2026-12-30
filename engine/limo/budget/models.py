@@ -14,6 +14,8 @@ AgentName = Literal[
     "auditor",
     "troubleshooter",
     "triage",
+    "qa",
+    "docs",
 ]
 
 

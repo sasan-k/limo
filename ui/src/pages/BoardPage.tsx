@@ -118,6 +118,8 @@ const DOING: Record<string, string> = {
   verify: "verifying",
   close: "closing",
   resolver: "resolving",
+  qa: "trying it out",
+  docs: "updating the user guide",
 };
 
 /** An agent working on a ticket, or stuck on it. */

@@ -30,6 +30,8 @@ def trigger_for(
             return ("timeout", latest.id)
         if not error.startswith("budget:"):
             return ("crash", latest.id)
+    if latest is not None and latest.agent in ("qa", "docs"):
+        return None  # the engine moved the ticket when it succeeded: back here, it was sent to run again
     if latest is not None and latest.status == "succeeded" and latest.ticket_status == state.status:
         return ("no-transition", latest.id)
     return None

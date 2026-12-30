@@ -50,6 +50,8 @@ const NEXT: Record<string, string> = {
   planned: "Build is next",
   built: "Verify is next",
   verified: "Close is next: it opens the MR",
+  qa: "QA is next: it uses the change",
+  docs: "Docs is next: it checks the user guide",
 };
 
 function idle(d: TicketDetail, now: number): Health {

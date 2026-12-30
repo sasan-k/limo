@@ -11,6 +11,10 @@ ALLOWLISTS: dict[str, tuple[str, ...]] = {
     "resolver": ("read_file", "list_files", "grep", "run_command", "db_query", "host_query"),
     "guide": ("read_file", "list_files", "grep", "write_file", "edit_file"),
     "auditor": ("read_file", "list_files", "grep", "write_file", "edit_file"),
+    # uses the change as a person would and records proof; writes only its verdict and browser scripts
+    "qa": ("read_file", "list_files", "grep", "write_file", "edit_file", "run_command"),
+    # the user guide: reads the change, writes only documentation files (its scope)
+    "docs": ("read_file", "list_files", "grep", "write_file", "edit_file", "run_command"),
     "triage": (),  # one-shot judge of new MR feedback: everything it needs is in its task, no tools
     # why a ticket keeps looping: reads everything, git and the database read-only, writes only its diagnosis
     "troubleshooter": (

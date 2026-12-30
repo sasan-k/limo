@@ -10,6 +10,8 @@ const NEXT_STAGE: Record<string, string> = {
   planned: "building",
   built: "verifying",
   verified: "closing",
+  qa: "qa",
+  docs: "qa",
   review: "review",
 };
 
@@ -19,6 +21,7 @@ export const STAGES: Stage[] = [
   { id: "building", label: "building", status: "built" },
   { id: "verifying", label: "verifying", status: "verified" },
   { id: "closing", label: "closing", status: "verified" },
+  { id: "qa", label: "QA & docs", status: "qa" },
   { id: "review", label: "in review", status: "review" },
   { id: "done", label: "done", status: "done" },
   { id: "blocked", label: "blocked", status: "blocked" },

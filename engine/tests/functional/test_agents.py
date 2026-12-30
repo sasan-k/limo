@@ -7,7 +7,7 @@ from limo.common.constants import AGENT_NAMES
 from limo.config import Settings
 
 
-def test_ft_1_9_nine_agents_from_real_skills(client: TestClient) -> None:
+def test_ft_1_9_agents_from_real_skills(client: TestClient) -> None:
     """FT-1.9 the real skills directory yields the nine agents, with plan prompt and template reference."""
     r = client.get("/api/agents")
     assert r.status_code == 200
@@ -24,6 +24,8 @@ def test_ft_1_9_nine_agents_from_real_skills(client: TestClient) -> None:
         "auditor",
         "troubleshooter",
         "triage",
+        "qa",
+        "docs",
     ]
     plan = next(a for a in agents if a["name"] == "plan")
     assert plan["prompt"] == "skills/plan/SKILL.md"
@@ -39,5 +41,5 @@ def test_ft_1_10_agents_without_templates(tmp_path: Path) -> None:
     settings = Settings(data_dir=tmp_path / "data", skills_dir=tmp_path / "skills", _env_file=None)
     with TestClient(create_app(settings)) as client:
         agents = client.get("/api/agents").json()
-    assert len(agents) == 11
+    assert len(agents) == 13
     assert all(a["references"] == [] for a in agents)

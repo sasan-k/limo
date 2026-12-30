@@ -43,6 +43,11 @@ class Settings(BaseSettings):
     # Verify + Close stages after Build (off: Build applies the doc updates, then the MR opens and review
     # comments go back to Build)
     verify_stage: bool = False
+    # QA before the first push of a change: an agent uses it (HTTP calls, a browser with video) and a person
+    # approves the proof before the ticket's first MR opens; fix passes get QA too, with no approval
+    qa_stage: bool = True
+    # The user guide follows the change, after QA (its Settings switch wins over this default)
+    docs_stage: bool = True
     review_round_limit: int = Field(default=5, ge=0)  # MR review rounds before a person decides; 0: no limit
     review_after_pipeline: bool = True  # ask reviewers once the MR's pipeline passed (repos with CI)
     # New MR feedback (review comments, a red pipeline) goes to the resolver before any fix pass: it decides
@@ -61,6 +66,8 @@ class Settings(BaseSettings):
         "close": "claude-sonnet-5-5",
         "guide": "claude-haiku-5-5",  # the production check guide of a done requirement: short, cheap
         "auditor": "claude-sonnet-5-5",  # token audit of a ticket or requirement: reasons over numbers
+        "qa": "claude-sonnet-5-5",
+        "docs": "claude-sonnet-5-5",
         "triage": "claude-sonnet-5-5",  # one-shot judge of new MR feedback; Opus (resolver) only when unsure
     }
     # Build model per ticket by the plan's `complexity:` (a human can still pick another on the ticket)

@@ -13,7 +13,7 @@ export const STAGES: Stage[] = [
     label: "In progress",
     tone: "progress",
     icon: Hammer,
-    statuses: ["planned", "built", "verified"],
+    statuses: ["planned", "built", "verified", "qa", "docs", "awaiting_approval"],
   },
   { key: "review", label: "In review", tone: "info", icon: GitPullRequest, statuses: ["review"] },
   { key: "done", label: "Done", tone: "success", icon: CircleCheck, statuses: ["done"] },

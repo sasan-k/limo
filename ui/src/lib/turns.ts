@@ -24,6 +24,8 @@ const AGENT: Record<string, string> = {
   verify: "Verify",
   close: "Close",
   resolver: "Resolver",
+  qa: "QA",
+  docs: "Docs",
 };
 
 const BECAUSE: Record<string, string> = {
@@ -31,9 +33,11 @@ const BECAUSE: Record<string, string> = {
   build: "The plan was ready",
   verify: "The build was done",
   close: "Verification passed",
+  qa: "The build was done: the change is used before its MR",
+  docs: "QA was done: the user guide may need the change",
 };
 
-const STAGE_ORDER = ["todo", "planned", "built", "verified", "review", "done"];
+const STAGE_ORDER = ["todo", "planned", "built", "verified", "qa", "docs", "review", "done"];
 
 type Action = {
   type?: string;
@@ -193,6 +197,8 @@ function afterResolver(resolver: Turn, run: Run): Why | null {
 function special(run: Run): Why | null {
   const round = reviewRound(run);
   if (round) return { why: `Fix the comments from review round ${round}`, quote: run.note ?? null };
+  const tried = /^qa=(\d+)/.exec(run.args ?? "")?.[1];
+  if (tried) return { why: `Fix what came out of QA ${tried}`, quote: run.note ?? null };
   if (run.args === "batch") return { why: "Planned in one batch with other tickets", quote: null };
   return null;
 }

@@ -5,8 +5,9 @@
 ```
 skills/<agent>/SKILL.md + templates/   # agent prompts + reference files (edited from the UI)
 scripts/fx.py                          # ticket state + checks CLI (stdlib only)
+scripts/qa.py  scripts/qa-browser.mjs  # QA evidence CLI (serve, http, run, browser, check)
 engine/                                # Python package `limo`, pyproject.toml, uv.lock
-  limo/{api,agents,llm,requirements,architecture,incidents,cost,budget,inbox,runner,hosts,vcs,projects,executor,store,common,cards,events,board,prompts,approvals,audit}/
+  limo/{api,agents,llm,requirements,architecture,incidents,cost,budget,inbox,runner,hosts,vcs,projects,executor,store,common,cards,events,board,prompts,approvals,audit,checks}/
   limo/app.py  limo/config.py
   tests/functional/  tests/fakes/  tests/unit/
 ui/                                    # React SPA (Vite)

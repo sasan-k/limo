@@ -1,6 +1,7 @@
 import {
   Archive,
   Blocks,
+  BookOpen,
   Bot,
   Coins,
   Gauge,
@@ -15,6 +16,7 @@ import {
   ClipboardCheck,
   LifeBuoy,
   Map as MapIcon,
+  MonitorPlay,
   ScrollText,
   Settings,
   ShieldCheck,
@@ -50,6 +52,8 @@ const AGENT_ICON: Record<string, LucideIcon> = {
   auditor: ScanSearch,
   troubleshooter: Stethoscope,
   triage: ListFilter,
+  qa: MonitorPlay,
+  docs: BookOpen,
 };
 
 /** One icon per agent, used on its card, in run lists and wherever its name appears. */

@@ -115,6 +115,7 @@ class AccessScope:
     write: tuple[str, ...]
     commands: tuple[str, ...] | None  # None: any command
     write_suffixes: tuple[str, ...] = ()  # files anywhere with these endings are writable too (`.md`)
+    never_write: tuple[str, ...] = ()  # where `write_suffixes` does not count (`write` still does)
     read_adrs: bool = False  # the ADR records (hidden from every agent but one fixing its own)
     hide_secrets: bool = False  # never `.env`, keys or credentials files, wherever they are
     command_rule: Callable[[list[str]], str | None] | None = (
@@ -125,7 +126,8 @@ class AccessScope:
         return self.read is None or _under(rel, self.read)
 
     def can_write(self, rel: str) -> bool:
-        return _under(rel, self.write) or (bool(self.write_suffixes) and rel.endswith(self.write_suffixes))
+        by_suffix = bool(self.write_suffixes) and rel.endswith(self.write_suffixes)
+        return _under(rel, self.write) or (by_suffix and not _under(rel, self.never_write))
 
     def can_run(self, command: str) -> bool:
         return self.commands is None or command in self.commands

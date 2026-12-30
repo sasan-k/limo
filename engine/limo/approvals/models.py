@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from limo.projects.models import Project
 
-Stage = Literal["plan", "build", "verify", "close"]
+Stage = Literal["plan", "build", "verify", "close", "qa"]  # qa: its proof, before the first MR
 Decision = Literal["approved", "rejected", "rerun", "escalated"]
 
 STAGE_RESULT: dict[str, str] = {"plan": "planned", "build": "built", "verify": "verified", "close": "review"}

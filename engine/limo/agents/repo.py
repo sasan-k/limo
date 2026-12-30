@@ -225,6 +225,17 @@ class RunRepo:
             conn.close()
         return [(str(row["id"]), str(row["project_id"]), row["ticket"]) for row in rows]
 
+    def agent_active(self, agent: str) -> bool:
+        """A run of the agent is queued or running, on any project."""
+        conn = connect(self._db_path)
+        try:
+            row = conn.execute(
+                "SELECT 1 FROM runs WHERE agent = ? AND status IN ('queued', 'running') LIMIT 1", (agent,)
+            ).fetchone()
+        finally:
+            conn.close()
+        return row is not None
+
     def interrupt(self, run_id: str) -> None:
         conn = connect(self._db_path)
         try:

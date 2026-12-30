@@ -30,7 +30,8 @@ import json, os, re, sqlite3, sys
 from pathlib import Path
 from datetime import datetime, timezone
 
-STATUSES = {"todo", "planned", "built", "verified", "review", "done", "blocked", "abandoned", "awaiting_approval"}
+STATUSES = {"todo", "planned", "built", "verified", "qa", "docs", "review", "done", "blocked", "abandoned",
+            "awaiting_approval"}
 ADR_STATUSES = {"proposed", "accepted", "rejected"}
 KEYS = ["id", "title", "scope", "scenarios", "depends_on", "part_of", "continues"]
 STATE_KEYS = ["status", "build_tries", "plan_tries"]

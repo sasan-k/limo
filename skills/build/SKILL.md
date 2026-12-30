@@ -74,7 +74,7 @@ After the last step:
    read and fix ADRs when a step needs it. These ship in the ticket's MR with the code.
 5. **Pre-review gate** (below), then Finish.
 
-## Note (task has `note:` and no `review=`)
+## Note (task has `note:` and no `review=` or `qa=`)
 The resolver, or a human through it, gives changes to make, outside the plan if needed (e.g. bump a tool pin in
 `mise.toml` / `.mise.toml` / `.tool-versions` to the version CI uses, add a missing dev dependency, correct a
 step's code, a file the plan missed). Before the plan's steps: make those changes, run what the note says to
@@ -119,6 +119,15 @@ fix to the same MR and asks them to review again. Every round costs a full revie
 8. Finish as Done (also with ❓ items: the resolver answers what an agent can, such as a full CI log, and only
    the rest reaches a person). A ❓ must say exactly what is missing (which failure, which file, which fact),
    so it can be found without you.
+
+## QA fix (task has `qa=<k>`)
+Nothing of this change is pushed yet: the `note:` says what QA found using it, or what the person who looked at it
+wants changed. Evidence files are in `work/qa/TKT-n/<k>/`. Do not run the plan's steps again.
+1. Reproduce each finding, fix its cause here and wherever the same pattern occurs, and add a test that fails
+   without the fix. A finding that is wrong (the ticket asks for what QA saw) → change nothing for it, and say why.
+2. Update what `context/` states where the fix changed it. Then the **Pre-review gate**, as for a review fix.
+3. Report `work/reports/TKT-n-build-qa-<k>.md`: `✅ <n>. <finding> → <what changed> · proof: <check and result>` per
+   item. Finish as Done; QA tries the change again.
 
 ## Pre-review gate (build and review fix, before Finish as Done)
 Review your own MR as the reviewer will: `git diff origin/<base>...HEAD` plus uncommitted changes (`<base>`:

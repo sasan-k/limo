@@ -3,7 +3,7 @@ import { Undo2 } from "lucide-react";
 import type { BoardTicket, TicketMove } from "@/api/types";
 
 /** Board order of the stages; a status outside it (blocked, abandoned, awaiting approval) sorts last. */
-const ORDER = ["todo", "planned", "built", "verified", "review", "done"];
+const ORDER = ["todo", "planned", "built", "verified", "qa", "docs", "review", "done"];
 
 function rank(status: string): number {
   const i = ORDER.indexOf(status);

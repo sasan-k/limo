@@ -2,6 +2,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+Stage = Literal["plan", "build", "verify", "close", "qa", "docs"]
+
 
 class Hold(BaseModel):
     id: str
@@ -26,8 +28,8 @@ class InboxItem(BaseModel):
     detail: str | None = None
     created_at: str
     link: str | None = None
-    stage: Literal["plan", "build", "verify", "close"] | None = None
-    choices: list[Literal["plan", "build", "verify", "close"]] = []  # stages an escalation can go to
+    stage: Stage | None = None
+    choices: list[Stage] = []  # stages an escalation can go to
     run_id: str | None = None  # an approval's held run; an escalation's run that went wrong
     repo: str | None = None  # a to-do's repo
     subject: str | None = None  # a to-do's review: 'architecture' or 'RQ-n'
@@ -36,7 +38,7 @@ class InboxItem(BaseModel):
 class RetryIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    stage: Literal["plan", "build", "verify", "close"] | None = None
+    stage: Stage | None = None
 
 
 class ContinueIn(BaseModel):

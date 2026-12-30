@@ -290,6 +290,10 @@ STALL_TRIES = 3  # resolver tries on the same stuck state before a person
 STALL_LOG = 40  # merge-log lines in the resolver's bundle
 
 
+# The ticket has work QA or Docs is not done with (CheckService.holds)
+HoldPush = Callable[[Project, str], bool]
+
+
 class ShippingService:
     def __init__(
         self,
@@ -316,6 +320,7 @@ class ShippingService:
         self._auto_merge_repos = stores.auto_merge
         self._board = board
         self._route_questions: RouteQuestions | None = None
+        self._held: HoldPush = lambda _project, _ticket: False
 
     def route_stall(self, route: RouteStall, block: StallBlock | None = None) -> None:
         self._route_stall = route
@@ -324,6 +329,26 @@ class ShippingService:
     def route_questions(self, route: RouteQuestions) -> None:
         """A fix pass's ❓ items go to the resolver first (set once the incident service exists)."""
         self._route_questions = route
+
+    def hold_push(self, held: HoldPush) -> None:
+        """Work QA has not passed yet is not pushed by the MR checks (set once the check service exists)."""
+        self._held = held
+
+    def commit_work(self, project: Project, ticket: str) -> bool:
+        """Commit the ticket's work on its branch, nothing pushed. False: a build left conflict markers, so
+        the ticket went back to Build."""
+        try:
+            workspace = self._worktrees.ensure(project, ticket)
+            left = self._git.has_markers(workspace, self._git.changed_tracked(workspace))
+            if left:  # it runs again, nothing is pushed
+                where = TicketRef(Path(project.workspace), project.name, ticket)
+                reason = f"Conflict markers left in {', '.join(left)}: Build resolves them"
+                self._board.set_status(where, "planned", reason)
+                return False
+            self._git.commit_all(workspace, self._title(project, ticket), LINKED)
+        except GitError as e:
+            raise ExternalError("git_failed", "git command failed") from e
+        return True
 
     def needs_ship(self, project_id: str, ticket: str) -> bool:
         mr = self._mrs.open_for_ticket(project_id, ticket)
@@ -617,7 +642,7 @@ class ShippingService:
         branch = self._worktrees.branch(project, ticket)
         subject = self._title(project, ticket)
         mr = self._mrs.open_for_ticket(project.id, ticket)
-        if not self._push(project, ticket, subject):
+        if not self._push(project, ticket):
             return
         if mr is not None:
             self._mrs.log(mr.id, "Pushed the new commits")
@@ -669,19 +694,14 @@ class ShippingService:
         except HostError as e:
             log.warning("MR %s of %s: takeover not announced: %s", number, ticket, e)
 
-    def _push(self, project: Project, ticket: str, subject: str) -> bool:
+    def _push(self, project: Project, ticket: str) -> bool:
         """Commit the ticket's code (the plan and stage reports stay in Limo's local work/ dir), merge
         origin's copy of its branch and the default branch, and push. False: nothing pushed, the ticket went
         back to Build (conflict markers a build left, or commits on origin's branch that conflict)."""
         try:
-            workspace = self._worktrees.ensure(project, ticket)
-            left = self._git.has_markers(workspace, self._git.changed_tracked(workspace))
-            if left:  # a build left conflict markers: it runs again, nothing is pushed
-                where = TicketRef(Path(project.workspace), project.name, ticket)
-                reason = f"Conflict markers left in {', '.join(left)}: Build resolves them"
-                self._board.set_status(where, "planned", reason)
+            if not self.commit_work(project, ticket):
                 return False
-            self._git.commit_all(workspace, subject, LINKED)
+            workspace = self._worktrees.path(project, ticket)
             files = self._worktrees.catch_up(project, ticket)
             if files and self._worktrees.behind_remote(project, ticket):
                 self._hold_for_remote(project, ticket, files)
@@ -1053,7 +1073,7 @@ class ShippingService:
         """Commits a fix pass left on the branch without getting the ticket back to review (it stopped, or
         the resolver has it) go out as they are, so the pipeline runs on them and the next pass, the resolver
         or a person sees its result. No commit is made and nobody is asked: that waits for review."""
-        if not mr.needs_push or ticket_status == "review":
+        if not mr.needs_push or ticket_status == "review" or self._held(project, mr.ticket):
             return
         workspace = self._worktrees.path(project, mr.ticket)
         try:
@@ -1311,9 +1331,9 @@ class ShippingService:
         approvals on hosts that do so on push."""
         base = self._worktrees.repo(project, mr.ticket).default_branch
         try:
-            if not self._worktrees.behind_base(project, mr.ticket):
+            if self._held(project, mr.ticket) or not self._worktrees.behind_base(project, mr.ticket):
                 return False
-            if not self._push(project, mr.ticket, self._title(project, mr.ticket)):
+            if not self._push(project, mr.ticket):
                 return False
         except (GitError, ExternalError) as e:
             log.warning("MR %s of %s: not caught up with %s: %s", mr.number, mr.ticket, base, e)

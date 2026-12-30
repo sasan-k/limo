@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 from uuid import uuid4
 
 from limo.agents.build_model import BuildModels
@@ -23,7 +23,7 @@ from limo.incidents.notes import stage_note
 from limo.incidents.repo import REVIEW_ROUNDS, Escalation, IncidentRepo
 from limo.projects.models import Project
 from limo.projects.repo import ProjectRepo
-from limo.requirements.paths import incidents_dir, plan_rel, reports_dir
+from limo.requirements.paths import WORK, incidents_dir, plan_rel, reports_dir
 from limo.requirements.questions import blocking_questions
 from limo.runner.models import StepResult
 from limo.runner.shipping import latest_review
@@ -42,7 +42,14 @@ def _latest_line(latest: Run | None) -> str:
     return f"{latest.agent} run{args}, {session} (error: {latest.error or '-'})"
 
 
-_CHOICE = {"plan": "Re-plan", "build": "Retry build", "verify": "Retry verify", "close": "Accept as is"}
+_CHOICE = {
+    "plan": "Re-plan",
+    "build": "Retry build",
+    "verify": "Retry verify",
+    "close": "Accept as is",
+    "qa": "Retry QA",
+    "docs": "Retry docs",
+}
 
 
 def _action(incident: IncidentRow) -> dict[str, Any] | None:
@@ -71,6 +78,9 @@ def _report_lines(workspace: Path, ticket: str) -> list[str]:
             f" (newest: {rounds[-1]}). A build run with args review=<k> is a fix pass for those comments"
             " on the built code: its problems are Build problems, not plan problems."
         )
+    tried = [int(p.parent.name) for p in (workspace / WORK / "qa" / ticket).glob("*/result.json")]
+    if tried:
+        lines.append(f"- latest QA verdict: {WORK}/qa/{ticket}/{max(tried)}/result.json (evidence beside it)")
     digest = latest_report(workspace, ticket)
     if digest is None:
         return lines
@@ -177,8 +187,8 @@ def _judged(action: dict[str, Any] | None) -> bool:
     return action.get("type") != "retry" or action.get("stage") == "build"
 
 
-Stage = Literal["plan", "build", "verify", "close"]
-STAGES: dict[str, Stage] = {"plan": "plan", "build": "build", "verify": "verify", "close": "close"}
+Stage = Literal["plan", "build", "verify", "close", "qa", "docs"]
+STAGES: dict[str, Stage] = {s: s for s in get_args(Stage)}
 
 
 @dataclass(frozen=True)

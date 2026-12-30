@@ -29,6 +29,7 @@ from limo.api.audit_routes import audit_router, token_audit_router
 from limo.api.board_routes import board_router
 from limo.api.budget_routes import budget_router
 from limo.api.cards_routes import cards_router
+from limo.api.checks_routes import checks_router
 from limo.api.cost_routes import cost_router
 from limo.api.engine_routes import engine_router
 from limo.api.errors import install_error_handlers
@@ -59,6 +60,8 @@ from limo.budget.repo import BudgetRepo
 from limo.budget.service import BudgetService
 from limo.cards.repo import CardRepo
 from limo.cards.service import AgentCardService
+from limo.checks.repo import CheckRepo
+from limo.checks.service import CheckDeps, CheckService
 from limo.common.constants import AGENT_NAMES
 from limo.config import REPO_ROOT, Settings
 from limo.cost.pricing import to_micros
@@ -85,6 +88,7 @@ from limo.llm.claude_cli import ClaudeCli
 from limo.llm.ports import AgentCli, LlmClient
 from limo.projects.admin import AdminPaths, AdminStores, ProjectAdmin
 from limo.projects.cloning import Cloner
+from limo.projects.models import Project
 from limo.projects.repo import ProjectRepo, RepoRepo
 from limo.projects.reviewers import AutoMergeRepo, LabelRepo, ReviewerRepo
 from limo.projects.service import ProjectService
@@ -283,6 +287,28 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
         return shipping.host_view(project, ticket, query) if project else f"no project {name}"
 
     tools.set_host_view(host_view)
+    checks = CheckService(
+        CheckDeps(
+            CheckRepo(settings.db_path),
+            project_names,
+            board,
+            runs,
+            approval_repo,
+            MergeRequestRepo(settings.db_path),
+            shipping,
+            worktrees,
+            git,
+            settings.scripts_dir,
+        ),
+        qa_on=lambda: settings.qa_stage,
+        docs_on=lambda: switches.get("docs", settings.docs_stage),
+    )
+    shipping.hold_push(checks.holds)
+
+    def reset_code(project: Project, ticket: str) -> None:
+        worktrees.reset(project, ticket)
+        checks.drop_fix(project, ticket)  # built whole again: old findings no longer apply
+
     incident_repo = IncidentRepo(settings.db_path)
     artifact_branches = ArtifactBranchRepo(settings.db_path)
     review_stores = ReviewStores(artifact_branches, review_todos, reviewers)
@@ -334,7 +360,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
         incident_repo,
         TicketHands(
             shipping.add_review,
-            worktrees.reset,
+            reset_code,
             reply=shipping.reply,
             ask_approval=shipping.ask_approval,
             stall_wait=shipping.stall_wait,
@@ -385,6 +411,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
             repos=project_repos,
             reviews=reviews,
             started=StartedRepo(settings.db_path),
+            checks=checks,
             wait_for_requirement_merge=settings.wait_for_requirement_merge,
             verify_stage=settings.verify_stage,
         ),
@@ -513,6 +540,7 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     app.include_router(requirements_router(requirements))
     app.include_router(architecture_router(architecture))
     app.include_router(approvals_router(approvals, runner))
+    app.include_router(checks_router(checks))
     app.include_router(audit_router(audit))
     app.include_router(token_audit_router(token_audit))
     catalog = ModelCatalog(ModelListRepo(settings.db_path), agent_cli, settings.host_timeout_s)

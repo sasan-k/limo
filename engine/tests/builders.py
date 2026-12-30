@@ -166,9 +166,9 @@ def write_workspace_file(settings: Settings, project: str, rel: str, text: str) 
     path.write_text(text)
 
 
-def wait_run(client: TestClient, run_id: str) -> dict[str, Any]:
-    """Poll GET /api/runs/{id} until it is succeeded or failed (5 s max)."""
-    deadline = time.monotonic() + 5
+def wait_run(client: TestClient, run_id: str, limit_s: float = 5) -> dict[str, Any]:
+    """Poll GET /api/runs/{id} until it is succeeded or failed (`limit_s` at most)."""
+    deadline = time.monotonic() + limit_s
     while time.monotonic() < deadline:
         run = client.get(f"/api/runs/{run_id}").json()
         if run["status"] in ("succeeded", "failed"):

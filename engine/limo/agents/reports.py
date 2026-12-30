@@ -15,6 +15,7 @@ REPORT_GLOBS: dict[str, str] = {
     "build": "reports/{ticket}-build-*.md",
     "verify": "reports/{ticket}-verify-*.md",
     "close": "reports/{ticket}-close*.md",
+    "docs": "reports/{ticket}-docs.md",
 }
 
 

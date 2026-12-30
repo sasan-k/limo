@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { getJson } from "@/api/client";
 import type { AgentCard } from "@/api/types";
 import { ContextAuditSwitch } from "@/components/ContextAuditSwitch";
+import { DocsSwitch } from "@/components/DocsSwitch";
 import { TriageSwitch } from "@/components/TriageSwitch";
 import { ModelPicker } from "@/components/ModelPicker";
 import { ErrorNote, Loading } from "@/components/Notice";
@@ -19,9 +20,10 @@ export function AgentSettings() {
   return (
     <SettingsSection
       title="Agents"
-      description="The model each agent runs on, from its next run. Triage sends MR feedback, questions and stalled MRs to the resolver before you. The context audit records every session."
+      description="The model each agent runs on, from its next run. Triage sends MR feedback, questions and stalled MRs to the resolver before you. Docs keeps the user guide in step with each change. The context audit records every session."
       actions={
         <div className="flex items-center gap-2">
+          <DocsSwitch />
           <TriageSwitch />
           <ContextAuditSwitch />
         </div>

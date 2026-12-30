@@ -20,7 +20,7 @@ test("FT-13.11 board, ticket details and inbox render in light and dark with AA 
     expect((await new AxeBuilder({ page }).withRules(["color-contrast"]).analyze()).violations).toEqual([]);
     await panel.getByRole("button", { name: "Close" }).click();
     await page.getByRole("navigation", { name: "pages" }).getByRole("button", { name: "Inbox" }).click();
-    await expect(page.getByText("Nothing waiting for you.")).toBeVisible();
+    await expect(page.getByTestId("inbox-TKT-1")).toBeVisible();
     expect((await new AxeBuilder({ page }).withRules(["color-contrast"]).analyze()).violations).toEqual([]);
   }
 });

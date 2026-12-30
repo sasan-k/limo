@@ -34,6 +34,8 @@
 | Requirement document | One RQ-n: `work/requirements/RQ-n/` (request, REQs, scenarios, map.yaml); a ticket's `requirement` is its RQ-n; the board filters by it (ADR-21) | `requirement` | Ticket |
 | Resolver | Agent that runs when a ticket is stuck, when the triage judge is not sure about new MR feedback, or when a human asks |
 | Triage | Deciding what new MR feedback needs before any fix pass: a rule, else the `triage` agent (Sonnet, no tools), else the resolver | `triage` | Runner | `resolver` | Runner |
+| QA | Agent that uses a built change before its push and keeps proof (calls with responses, screenshots, video) in `work/qa/TKT-n/<round>/`; not Verify, which runs tests | `qa` | Verify |
+| Docs | Agent that updates the project's user guide after QA when the change affects it; never `context/` | `docs` | Doc updates |
 | Guide | Agent that writes a done requirement's production check checklist (check.md) | `guide` | Runner |
 | Revise tickets | Feedback on a ticketed requirement's tickets (`feedback.md`) that runs spec again; allowed while every ticket is todo and none queued | `revise` | Spec |
 | Ticket brief | Spec's plain-words `tickets/TKT-n.md`: what the ticket changes and what one sees after, with examples | `brief` | Ticket |

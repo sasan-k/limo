@@ -13,6 +13,7 @@ from limo.agents.service import RunService
 from limo.approvals.models import STAGE_INPUT
 from limo.approvals.service import ApprovalService
 from limo.artifacts.service import ArtifactReviews
+from limo.checks.service import CheckService
 from limo.common.errors import Conflict, ExternalError, NotFound, Unprocessable
 from limo.hosts.issue_repo import IssueRepo
 from limo.hosts.issues import IssueService, IssueSync
@@ -34,19 +35,21 @@ from limo.vcs.git import GitError
 from limo.vcs.views import PlanViews
 from limo.vcs.worktrees import TicketWorkspaces
 
-AgentName = Literal["plan", "build", "verify", "close"]
-NEXT_AGENT: dict[str, AgentName] = {"verified": "close", "built": "verify", "planned": "build"}
+AgentName = Literal["plan", "build", "verify", "close", "qa", "docs"]
+CHECKS: dict[str, AgentName] = {"qa": "qa", "docs": "docs"}  # before the push (limo.checks)
+NEXT_AGENT: dict[str, AgentName] = {"verified": "close", "built": "verify", "planned": "build", **CHECKS}
 # Without the Verify stage a built ticket ships (its MR opens); review comments come back to Build
-NO_VERIFY: dict[str, AgentName] = {"verified": "close", "planned": "build"}
+NO_VERIFY: dict[str, AgentName] = {"verified": "close", "planned": "build", **CHECKS}
 FINISHED = frozenset({"done", "abandoned"})
+QA_ASK = "QA tried the change: look at the proof, then approve it for its MR or send it back"
 Target = tuple[AgentName, str, str]
 
 
 def _active(state: TicketState) -> bool:
-    """Under way: built, verified or in review (its MR open), or planned with a build already tried. A
-    planned ticket not yet built waits only for its dependencies and a free run slot; the active limit
-    (max_active_tickets) holds re-plans only."""
-    return state.status in ("built", "verified", "review") or (
+    """Under way: built, verified, in QA or Docs, or in review (its MR open), or planned with a build already
+    tried. A planned ticket not yet built waits only for its dependencies and a free run slot; the active
+    limit (max_active_tickets) holds re-plans only."""
+    return state.status in ("built", "verified", "qa", "docs", "review") or (
         state.status == "planned" and state.build_tries > 0
     )
 
@@ -80,6 +83,7 @@ class RunnerDeps:
     repos: ProjectRepos
     reviews: ArtifactReviews
     started: StartedRepo
+    checks: CheckService
     wait_for_requirement_merge: bool = False  # tickets wait for their RQ MR to merge
     verify_stage: bool = False  # Verify + Close after Build; off: Build → MR
 
@@ -108,6 +112,7 @@ class RunnerService:
         self._repos = deps.repos
         self._reviews = deps.reviews
         self._started = deps.started
+        self._checks = deps.checks
         self._wait_for_merge = deps.wait_for_requirement_merge
         self._verify = deps.verify_stage
         self._next = NEXT_AGENT if deps.verify_stage else NO_VERIFY
@@ -185,6 +190,8 @@ class RunnerService:
         has_plan = {t for t in ready if (Path(project.workspace) / plan_rel(t)).is_file()}
         planned = has_plan - batching
         started = self._current_started(project, states)
+        if self._runs.agent_active("qa"):  # one at a time: QA starts apps, and their ports would clash
+            states = [s for s in states if s.status != "qa"]
         target = self._target(states, [t for t in ready if t in planned], (active, started))
         if isinstance(target, str):
             guide = self._requirements.guide_due(project)
@@ -196,11 +203,27 @@ class RunnerService:
         agent, ticket, ticket_status = target
         note = self._incidents.consume_note(project, ticket, agent) if agent in ("plan", "build") else None
         data = RunIn(agent=agent, ticket=ticket, ticket_status=ticket_status, note=note)
-        fix = self._shipping.review_fix(project, ticket) if agent == "build" else None
-        if fix is not None:  # MR review comments: a fix pass on the same branch, no reset
-            text = f"{note}\n{fix[1]}" if note else fix[1]
-            data = data.model_copy(update={"args": f"review={fix[0]}", "note": text[:NOTE_LIMIT]})
-        return self._dispatch(project, data)
+        return self._dispatch(project, self._with_fix(project, ticket, data) if agent == "build" else data)
+
+    def _with_fix(self, project: Project, ticket: str, data: RunIn) -> RunIn:
+        """A build that fixes what was found (MR review comments, or QA before the push): a fix pass on the
+        same branch, no reset. New MR comments come first, with QA's findings; what QA finds in that pass is
+        fixed as `qa=<round>`, so the review answers already written stay."""
+        review, found = self._shipping.review_fix(project, ticket), self._checks.fix(project, ticket)
+        if (
+            review is not None
+            and found is not None
+            and self._runs.ran(project.id, "build", _review(review), ticket)
+        ):
+            review = None
+        if review is not None:
+            args, texts = _review(review), [data.note, review[1], found and found[1]]
+        elif found is not None:
+            args, texts = f"qa={found[0]}", [data.note, found[1]]
+        else:
+            return data
+        note = "\n".join(t for t in texts if t)
+        return data.model_copy(update={"args": args, "note": note[:NOTE_LIMIT]})
 
     def _fix_not_tried(self, project: Project) -> frozenset[str]:
         """Tickets a review sent back to Build whose fix pass for the newest review has not run yet: their
@@ -211,7 +234,10 @@ class RunnerService:
         for t in due:
             run = self._runs.latest_for_ticket(project.id, t)
             fix = self._shipping.review_fix(project, t)
-            if run is None or fix is None or run.args != f"review={fix[0]}":
+            if run is not None and fix is not None and self._runs.ran(project.id, "build", _review(fix), t):
+                if run.agent in CHECKS or (run.args or "").startswith("qa="):
+                    continue  # past the fix pass, in its checks: stuck as any run
+            if run is None or fix is None or run.args != _review(fix):
                 out.add(t)
         return frozenset(out)
 
@@ -230,6 +256,12 @@ class RunnerService:
         """Check out the ticket branch (fresh for a full rebuild) and start the stage run; a plan of a
         multi-repo project gets its view of every repo instead."""
         ticket = data.ticket or ""
+        if data.agent == "qa":
+            data = data.model_copy(update={"args": f"round={self._checks.begin_qa(project, ticket)}"})
+        elif data.agent == "docs":
+            self._checks.begin_docs(project, ticket)
+        elif data.agent == "plan":
+            self._checks.drop_fix(project, ticket)  # the new plan is built whole
         if data.agent == "plan" and self._repos.multi(project):
             self._prepare_view(project, ticket)
         else:
@@ -314,12 +346,18 @@ class RunnerService:
     def approve(self, project_name: str, ticket: str) -> StepResult:
         """Approve a held stage (ticket → its result status), then take a runner step."""
         with self._lock:
-            self._approvals.approve(project_name, ticket)
+            approval = self._approvals.approve(project_name, ticket)
+            if approval.stage == "qa" and (project := self._projects.get_by_name(project_name)):
+                self._checks.approved(project, ticket)
             return self._step(project_name)
 
     def reject(self, project_name: str, ticket: str, note: str) -> StepResult:
-        """Reject a held stage: rerun it with the note on the next step, or escalate at the attempt limit."""
+        """Reject a held stage: rerun it with the note on the next step, or escalate at the attempt limit. The
+        QA proof: back to Build with the note, as often as the person asks."""
         with self._lock:
+            if self._approvals.held_stage(project_name, ticket) == "qa":
+                self._checks.send_back(self._approvals.send_back(project_name, ticket, note), ticket, note)
+                return self._step(project_name)
             rejection = self._approvals.reject(project_name, ticket, note)
             if not rejection.escalate:
                 return self._step(project_name)
@@ -380,7 +418,9 @@ class RunnerService:
                 project=a.project,
                 ticket=a.ticket,
                 kind="approval",
-                reason=f"{a.stage} finished (attempt {a.attempt}); approve or reject",
+                reason=QA_ASK
+                if a.stage == "qa"
+                else f"{a.stage} finished (attempt {a.attempt}); approve or reject",
                 created_at=a.created_at,
                 stage=a.stage,
                 run_id=a.run_id,
@@ -508,6 +548,8 @@ class RunnerService:
             if merged is not None:
                 self._finish_merged(project, state.id, merged)
                 return True
+            if self._checks.skip_off(project, state.id, state.status):
+                return True
             if state.status == "built" and not self._verify:
                 ref = TicketRef(Path(project.workspace), project.name, state.id)
                 missing = self._docs_missing(project, state.id)
@@ -515,14 +557,19 @@ class RunnerService:
                     why = f"Build left its doc updates unapplied ({', '.join(missing)}): Close applies them"
                     self._board.set_status(ref, "verified", why)
                     return True
+                if not self._checks.admit(project, state.id):  # QA and Docs first
+                    return True
                 self._board.set_status(ref, "review", "Build finished; its MR opens for review")
                 state = replace(state, status="review")
                 # a finished build's work always goes out, also when no fix was marked due (a resolver retry)
                 if self._shipping.has_local_work(project, state.id):
                     self._shipping.mark_push(project.id, state.id)
             if state.status == "review" and self._shipping.needs_ship(project.id, state.id):
+                if not self._checks.admit(project, state.id):
+                    return True
                 waiting = bool(set(state.depends_on) - done)
                 self._shipping.ship(project, state.id, waiting=waiting)
+                self._checks.pushed(project, state.id)
                 return True
         return False
 
@@ -625,9 +672,8 @@ class RunnerService:
             if self._runs.active_count() >= self._max_concurrent:
                 return StepResult(run=None, reason="run_active")
             note = self._incidents.consume_note(project, ticket, "build")
-            return self._dispatch(
-                project, RunIn(agent="build", ticket=ticket, ticket_status="planned", note=note)
-            )
+            data = RunIn(agent="build", ticket=ticket, ticket_status="planned", note=note)
+            return self._dispatch(project, self._with_fix(project, ticket, data))
 
     def _remove_worktrees(self, project: Project, finished: set[str]) -> None:
         """A done or abandoned ticket's worktree is deleted; its branch stays. A worktree that cannot be
@@ -655,6 +701,10 @@ class RunnerService:
             self._worktrees.catch_up(project, ticket, keep_conflicts)
         except GitError as e:
             raise ExternalError("git_failed", "git command failed") from e
+
+
+def _review(fix: tuple[int, str]) -> str:
+    return f"review={fix[0]}"
 
 
 RUN_LINE = re.compile(r"^run:\s*(\S+)", re.M)

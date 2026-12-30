@@ -15,6 +15,13 @@ class TriageSwitch(BaseModel):
     enabled: bool
 
 
+class DocsSwitch(BaseModel):
+    """On: after QA, the Docs agent updates the project's user guide when the change affects it. Default
+    `LIMO_DOCS_STAGE` (on); read live, no restart."""
+
+    enabled: bool
+
+
 def engine_router(
     settings: Settings, root: Path = REPO_ROOT, switches: SwitchRepo | None = None
 ) -> APIRouter:
@@ -33,13 +40,17 @@ def engine_router(
     if switches is not None:
         repo = switches
 
-        @router.get("/api/triage", response_model=TriageSwitch)
-        def get_triage() -> TriageSwitch:
-            return TriageSwitch(enabled=repo.get("triage", settings.triage_feedback))
+        def switch(path: str, name: str, default: bool, view: type[TriageSwitch] | type[DocsSwitch]) -> None:
+            @router.get(path, response_model=view, name=f"get_{name}")
+            def get_switch() -> dict[str, bool]:
+                return {"enabled": repo.get(name, default)}
 
-        @router.put("/api/triage", response_model=TriageSwitch)
-        def set_triage(body: TriageSwitch) -> TriageSwitch:
-            repo.set("triage", body.enabled)
-            return TriageSwitch(enabled=repo.get("triage", settings.triage_feedback))
+            @router.put(path, response_model=view, name=f"set_{name}")
+            def set_switch(body: TriageSwitch) -> dict[str, bool]:
+                repo.set(name, body.enabled)
+                return get_switch()
+
+        switch("/api/triage", "triage", settings.triage_feedback, TriageSwitch)
+        switch("/api/docs-agent", "docs", settings.docs_stage, DocsSwitch)
 
     return router

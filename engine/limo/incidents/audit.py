@@ -32,7 +32,14 @@ _WHY = {
     "stalled": "its MR had nothing new for checks in a row: the resolver looks before you",
     "questions": "the fix pass asked questions: the resolver answers what an agent can before you",
 }
-_CHOICE = {"plan": "Re-plan", "build": "Retry build", "verify": "Retry verify", "close": "Accept as is"}
+_CHOICE = {
+    "plan": "Re-plan",
+    "build": "Retry build",
+    "verify": "Retry verify",
+    "close": "Accept as is",
+    "qa": "Retry QA",
+    "docs": "Retry docs",
+}
 _FRONT = re.compile(r"^(diagnosis|confidence):\s*(.+)$", re.MULTILINE)
 _STATUS = re.compile(r"^- ticket status: (\S+)", re.MULTILINE)
 _REASONING = re.compile(r"^## Reasoning\n(.*?)(?=^## |\Z)", re.MULTILINE | re.DOTALL)

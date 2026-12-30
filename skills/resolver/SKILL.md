@@ -144,6 +144,7 @@ confidence → act; otherwise escalate saying exactly what you found and what is
    | human-directed | a human reply or request explicitly asks for an allowed action (retry a stage, replan with a fix, an answer, a fix on the MR) | that action, as asked |
    | build-env | build stopped on its environment, not the plan: a local tool older or newer than CI's (the repo's CI config or lockfile names CI's version), a missing dev dependency or tool pin; one small change fixes it | `retry` `build` with a `note` naming that change |
    | build-fix | the MR is open and the stop or failure is in the code Build wrote (a conflict, a failing test, a reviewer ask it can meet) | `fix` with a note, or `retry` `build` |
+   | qa-failed | QA used the change and it failed twice in a row (blocked; the verdict in `work/qa/TKT-n/<k>/result.json`) | the code is wrong → `retry` `build` with a `note`; QA tested it wrongly or its setup broke → `retry` `qa`; the plan is wrong → `replan` |
    | send-back | Verify sent the ticket back (trigger `send-back`): its report says build, plan or spec failure | build failure → `retry` `build` (with a `note` from the verify findings); plan failure → `replan`; the finding is wrong or minor → `retry` `close` (accept as is) |
    | rebuild | the worktree is in a bad state (half-applied steps, a broken merge, earlier tries' leftovers) and the plan is right; `git status`/`git diff` show the uncommitted edits are that mess, not a fix to keep | `retry` `build` with `fresh: true` (and a `note` if needed) |
    | unfinished | `git status` shows a fix pass's edits uncommitted, or commits not pushed, while the ticket waits elsewhere | `retry` `build` with a `note`: the files, the ask they answer, finish and run the gate |
@@ -161,7 +162,7 @@ confidence → act; otherwise escalate saying exactly what you found and what is
    section.
 
 ## Actions (exactly one; every action also takes `why`: one line a human reads in the ticket's history)
-- `retry` — `stage`: the stage to rerun (`close` after a verify send-back = accept as is). Never twice for the same
+- `retry` — `stage`: the stage to rerun: `plan`, `build`, `verify`, `close`, `qa` (use the change again), `docs` (`close` after a verify send-back = accept as is). Never twice for the same
   error text. With `stage` `build`: an optional `note` (≤ 20 lines) gives Build changes to make before it continues
   the plan, outside the plan if needed (a tool pin, a dependency, a file the plan missed, a correction to a step's
   code): e.g. "bump zed in mise.toml to 1.2.1 (CI's version), then continue; check with `zed version`"; and an

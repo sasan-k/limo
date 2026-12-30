@@ -287,6 +287,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/docs-agent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Docs */
+        get: operations["get_docs_api_docs_agent_get"];
+        /** Set Docs */
+        put: operations["set_docs_api_docs_agent_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/agents": {
         parameters: {
             query?: never;
@@ -1456,6 +1474,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{name}/tickets/{ticket}/proof": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Proof
+         * @description What QA saw using the change (its newest round, or `round`), and what Docs changed.
+         */
+        get: operations["get_proof_api_projects__name__tickets__ticket__proof_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{name}/tickets/{ticket}/proof/{round}/{file}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Evidence
+         * @description One evidence file: a kept call or command (JSON), a screenshot, a video.
+         */
+        get: operations["get_evidence_api_projects__name__tickets__ticket__proof__round___file__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/context-audit": {
         parameters: {
             query?: never;
@@ -1695,7 +1753,7 @@ export interface components {
              * Stage
              * @enum {string}
              */
-            stage: "plan" | "build" | "verify" | "close";
+            stage: "plan" | "build" | "verify" | "close" | "qa";
             /** Result Status */
             result_status: string;
             /** Created At */
@@ -1975,7 +2033,7 @@ export interface components {
             /** Amount */
             amount: number;
             /** Agent */
-            agent?: ("architecture" | "spec" | "plan" | "build" | "verify" | "close" | "resolver" | "guide" | "auditor" | "troubleshooter" | "triage") | null;
+            agent?: ("architecture" | "spec" | "plan" | "build" | "verify" | "close" | "resolver" | "guide" | "auditor" | "troubleshooter" | "triage" | "qa" | "docs") | null;
         };
         /** BuildModel */
         BuildModel: {
@@ -2178,6 +2236,33 @@ export interface components {
             due: string[];
         };
         /**
+         * DocsResult
+         * @description What the Docs agent did to the user guide.
+         */
+        DocsResult: {
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "updated" | "none";
+            /** Summary */
+            summary: string;
+            /**
+             * Files
+             * @default []
+             */
+            files: string[];
+        };
+        /**
+         * DocsSwitch
+         * @description On: after QA, the Docs agent updates the project's user guide when the change affects it. Default
+         *     `LIMO_DOCS_STAGE` (on); read live, no restart.
+         */
+        DocsSwitch: {
+            /** Enabled */
+            enabled: boolean;
+        };
+        /**
          * EngineSettings
          * @description Engine settings from `.env` / `LIMO_*` (read-only; a change needs an engine restart).
          */
@@ -2292,12 +2377,12 @@ export interface components {
             /** Link */
             link?: string | null;
             /** Stage */
-            stage?: ("plan" | "build" | "verify" | "close") | null;
+            stage?: ("plan" | "build" | "verify" | "close" | "qa" | "docs") | null;
             /**
              * Choices
              * @default []
              */
-            choices: ("plan" | "build" | "verify" | "close")[];
+            choices: ("plan" | "build" | "verify" | "close" | "qa" | "docs")[];
             /** Run Id */
             run_id?: string | null;
             /** Repo */
@@ -2604,6 +2689,45 @@ export interface components {
             message: string;
         };
         /**
+         * QaCheck
+         * @description One thing QA tried on the running change, and the files that show it.
+         */
+        QaCheck: {
+            /** Title */
+            title: string;
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "passed" | "failed" | "skipped";
+            /** Note */
+            note: string;
+            /** Scenario */
+            scenario?: string | null;
+            /**
+             * Evidence
+             * @default []
+             */
+            evidence: string[];
+        };
+        /** QaProof */
+        QaProof: {
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "passed" | "failed" | "blocked";
+            /** Summary */
+            summary: string;
+            /**
+             * Checks
+             * @default []
+             */
+            checks: components["schemas"]["QaCheck"][];
+            /** Round */
+            round: number;
+        };
+        /**
          * RecentRun
          * @description One agent run for the Agents page list: who, on what, what came of it, what it cost.
          */
@@ -2898,7 +3022,7 @@ export interface components {
         /** RetryIn */
         RetryIn: {
             /** Stage */
-            stage?: ("plan" | "build" | "verify" | "close") | null;
+            stage?: ("plan" | "build" | "verify" | "close" | "qa" | "docs") | null;
         };
         /** ReviewIn */
         ReviewIn: {
@@ -3088,7 +3212,7 @@ export interface components {
              * Agent
              * @enum {string}
              */
-            agent: "architecture" | "spec" | "plan" | "build" | "verify" | "close" | "resolver" | "guide" | "auditor" | "troubleshooter" | "triage";
+            agent: "architecture" | "spec" | "plan" | "build" | "verify" | "close" | "resolver" | "guide" | "auditor" | "troubleshooter" | "triage" | "qa" | "docs";
             /** Requirement */
             requirement?: string | null;
             /** Ticket */
@@ -3359,6 +3483,14 @@ export interface components {
              * @default
              */
             auto_merge_error: string;
+        };
+        /**
+         * TicketProof
+         * @description The ticket's latest QA round and user guide change (null until there is one).
+         */
+        TicketProof: {
+            qa?: components["schemas"]["QaProof"] | null;
+            docs?: components["schemas"]["DocsResult"] | null;
         };
         /**
          * TicketSpend
@@ -4291,6 +4423,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TriageSwitch"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_docs_api_docs_agent_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocsSwitch"];
+                };
+            };
+        };
+    };
+    set_docs_api_docs_agent_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TriageSwitch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocsSwitch"];
                 };
             };
             /** @description Validation Error */
@@ -6734,6 +6919,72 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["StepResult"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_proof_api_projects__name__tickets__ticket__proof_get: {
+        parameters: {
+            query?: {
+                round?: number | null;
+            };
+            header?: never;
+            path: {
+                name: string;
+                ticket: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketProof"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_evidence_api_projects__name__tickets__ticket__proof__round___file__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                ticket: string;
+                round: number;
+                file: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

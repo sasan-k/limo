@@ -34,6 +34,8 @@ def settings(tmp_path: Path, request: pytest.FixtureRequest) -> Settings:
     """Test settings; parametrize `settings` indirectly with a dict to override fields."""
     overrides: dict[str, Any] = {
         "verify_stage": True,
+        "qa_stage": False,  # tests/test_checks.py turns these on
+        "docs_stage": False,
         "triage_feedback": False,
         **getattr(request, "param", {}),
     }
