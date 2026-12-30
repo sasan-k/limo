@@ -160,6 +160,7 @@ def test_analyze_runs_the_auditor_on_the_digest_and_shows_its_report(
     assert run["status"] == "succeeded"
     task = llm.requests[-4].messages[0]["content"]
     assert task.startswith("audit=TKT-1") and '<file path="work/audits/TKT-1/digest.md">' in task
+    assert "## High cost runs" in task
     calls = client.get(f"/api/runs/{run['id']}/tool-calls").json()
     assert [c["status"] for c in calls if c["name"] != "preload"] == ["ok", "rejected", "ok"]
     workspace = settings.workspaces_dir / "shop"
@@ -168,3 +169,75 @@ def test_analyze_runs_the_auditor_on_the_digest_and_shows_its_report(
     assert shown["run"]["id"] == run["id"] and shown["report"] == text
     again = client.get(f"{AUDIT}/TKT-1").json()
     assert [r["agent"] for r in again["runs"]] == ["build"]  # the audit's own run is not audited
+
+
+def _spent(run_id: str, cost: str, output: int = 1000, **more: Any) -> Run:
+    tokens = TokenCounts(input=0, output=output, cache_read=100_000, cache_write=10_000)
+    return _run(run_id).model_copy(update={"cost": cost, "tokens": tokens, **more})
+
+
+def _history(cost: str = "0.100000") -> dict[str, list[Run]]:
+    return {"build": [_spent(f"old{n}", cost) for n in range(3)]}
+
+
+def test_high_cost_runs_are_picked_by_dollars_with_their_share_and_usual_cost() -> None:
+    cheap_but_big = _spent("big", "0.050000").model_copy(
+        update={"tokens": TokenCounts(input=0, output=0, cache_read=9_000_000, cache_write=0)}
+    )
+    items = [(cheap_but_big, [], None), (_spent("dear", "0.800000"), [], None)]
+    (dear,) = build_audit("TKT-1", items, history=_history()).costly
+    assert (dear.run_id, dear.usual_cost, dear.times_usual) == ("dear", "0.100000", 8.0)
+    assert dear.share == 0.9412
+    assert build_audit("TKT-1", items).costly[0].usual_cost is None  # too few other runs to say
+
+
+def test_a_run_far_above_its_usual_cost_is_high_cost_even_when_others_cost_more() -> None:
+    plan = _spent("plan", "0.900000", agent="plan")
+    items = [(plan, [], None), (_spent("dear", "0.300000"), [], None), (_spent("ok", "0.110000"), [], None)]
+    assert [c.run_id for c in build_audit("TKT-1", items, history=_history()).costly] == ["plan", "dear"]
+
+
+def test_a_run_with_no_recorded_cost_is_not_high_cost() -> None:
+    assert build_audit("TKT-1", [(_spent("free", "0.000000"), [], None)]).costly == []
+
+
+def test_a_high_cost_run_says_what_it_paid_for_and_why() -> None:
+    first = _spent("r1", "0.010000", output=10, created_at="2026-12-09T09:00:00+00:00", error="lint failed")
+    again = _spent("r2", "2.000000", output=21_000, attempt=2, note="split the function")
+    audit = build_audit("TKT-1", [(first, [], None), (again, [], None)], history=_history())
+    (run,) = audit.costly
+    assert run.parts[0].kind == "output"
+    assert abs(sum(float(p.cost) for p in run.parts) - 2) < 0.00001  # the parts add up to the billed cost
+    reasons = {r.kind: r for r in run.reasons}
+    assert set(reasons) == {"repeat_run", "above_usual"}
+    assert "21k tokens; its usual run has 1k" in reasons["above_usual"].detail
+    assert run.started_after == "build attempt 1 (succeeded): lint failed"
+    assert run.note == "split the function"
+
+
+def test_a_plan_on_opus_is_split_at_its_real_prices() -> None:
+    tokens = TokenCounts(input=44, output=51_182, cache_read=1_411_153, cache_write=127_623)
+    run = _run("r1").model_copy(update={"model": "claude-opus-5-5", "cost": "2.327031", "tokens": tokens})
+    parts = {p.kind: float(p.cost) for p in build_audit("TKT-1", [(run, [], None)]).costly[0].parts}
+    assert abs(parts["output"] - 51_182 * 20 / 1e6) < 0.001
+    assert abs(parts["cache_write"] - 127_623 * 8 / 1e6) < 0.001
+    assert abs(parts["cache_read"] - 1_411_153 * 0.2 / 1e6) < 0.001
+
+
+def test_transcript_causes_are_priced_and_long_prompts_named() -> None:
+    lines = [
+        json.dumps({"type": "limo.session", "agent": "build", "model": "claude-haiku-5-5", "session": 1}),
+        json.dumps(_turn("m1", "2026-12-09T10:00:00Z", 0, 60_000, [_use("a", "big.log")])),
+        json.dumps(_result("a", "x" * 200_000)),
+        json.dumps(_turn("m2", "2026-12-09T10:00:10Z", 60_000, 50_000)),
+        json.dumps(_turn("m3", "2026-12-09T10:20:10Z", 0, 110_000)),
+    ]
+    tokens = TokenCounts(input=15, output=150, cache_read=60_000, cache_write=220_000)
+    run = _run("r1").model_copy(update={"model": "claude-haiku-5-5", "cost": "0.110000", "tokens": tokens})
+    (found,) = build_audit("TKT-1", [(run, [], analyse("r1", lines, top=1000))]).costly
+    reasons = {r.kind: r for r in found.reasons}
+    assert {"long_prompt", "cache_missed", "big_results"} <= set(reasons)
+    assert "2 of 3 turns sent a prompt over 100k tokens" in reasons["long_prompt"].detail
+    assert "20 min since the previous turn" in reasons["cache_missed"].detail
+    assert found.big_results[0].target == "big.log"
+    assert all(float(r.cost) <= float(found.cost) for r in found.reasons if r.cost)

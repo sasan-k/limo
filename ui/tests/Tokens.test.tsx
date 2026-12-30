@@ -1,4 +1,4 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import type { AuditTurn, CostTotals, RunAudit, TokenAudit } from "@/api/types";
@@ -57,6 +57,31 @@ const RUN: RunAudit = {
 
 const AUDIT: TokenAudit = {
   scope: "TKT-1",
+  costly: [
+    {
+      run_id: "run-1",
+      agent: "build",
+      ticket: "TKT-1",
+      attempt: 2,
+      status: "succeeded",
+      model: "claude-haiku-5-5",
+      cost: "1.500000",
+      share: 0.5,
+      usual_cost: "0.300000",
+      times_usual: 5,
+      parts: [
+        { kind: "cache_read", tokens: 300000, cost: "0.900000" },
+        { kind: "output", tokens: 200, cost: "0.600000" },
+      ],
+      reasons: [
+        { kind: "repeat_run", cost: "1.500000", detail: "attempt 2 of this agent on the same work" },
+        { kind: "other_model", cost: null, detail: "most of this agent's runs use another model" },
+      ],
+      started_after: "verify attempt 1 (succeeded): lint failed",
+      note: null,
+      big_results: [],
+    },
+  ],
   runs: [RUN, { ...RUN, run_id: "run-2", agent: "plan", transcript: false, turn_rows: [], turns: 0 }],
   totals: { input: 20, output: 400, cache_read: 600000, cache_write: 120000 },
   cost: "3.000000",
@@ -108,6 +133,12 @@ test("the Tokens page audits a ticket and starts the auditor on Analyze", async 
   await screen.findByRole("option", { name: /TKT-1/ });
   fireEvent.change(pick, { target: { value: "TKT-1" } });
   expect(await screen.findByText("Where the tokens went")).toBeInTheDocument();
+  const costly = within(screen.getByRole("region", { name: "High cost runs" }));
+  expect(costly.getByText(/50% of the total · 5× its usual \$0\.30/)).toBeInTheDocument();
+  expect(costly.getByText("Done again")).toBeInTheDocument();
+  expect(costly.getByText("Another model")).toBeInTheDocument();
+  expect(costly.getByText(/Re-sending the session ≈\$0\.90 \(60%\)/)).toBeInTheDocument();
+  expect(costly.getByText(/verify attempt 1 \(succeeded\): lint failed/)).toBeInTheDocument();
   expect(screen.getByText("83%")).toBeInTheDocument(); // cache read share of the prompt
   expect(screen.getByText("Cache expired")).toBeInTheDocument();
   expect(screen.getByText(/waited on: run_command pytest/)).toBeInTheDocument();

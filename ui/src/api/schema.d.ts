@@ -2198,6 +2198,30 @@ export interface components {
             /** Month */
             month: string;
         };
+        /** CostPart */
+        CostPart: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "output" | "cache_write" | "cache_read" | "input";
+            /** Tokens */
+            tokens: number;
+            /** Cost */
+            cost: string;
+        };
+        /** CostReason */
+        CostReason: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "did_not_finish" | "repeat_run" | "above_usual" | "other_model" | "long_prompt" | "cache_missed" | "extra_sessions" | "big_results";
+            /** Cost */
+            cost: string | null;
+            /** Detail */
+            detail: string;
+        };
         /** CostTotals */
         CostTotals: {
             /** Per Agent */
@@ -2217,6 +2241,39 @@ export interface components {
             per_requirement: components["schemas"]["RequirementCost"][];
             /** Overall */
             overall: string;
+        };
+        /** CostlyRun */
+        CostlyRun: {
+            /** Run Id */
+            run_id: string;
+            /** Agent */
+            agent: string;
+            /** Ticket */
+            ticket: string | null;
+            /** Attempt */
+            attempt: number;
+            /** Status */
+            status: string;
+            /** Model */
+            model: string;
+            /** Cost */
+            cost: string;
+            /** Share */
+            share: number;
+            /** Usual Cost */
+            usual_cost: string | null;
+            /** Times Usual */
+            times_usual: number | null;
+            /** Parts */
+            parts: components["schemas"]["CostPart"][];
+            /** Reasons */
+            reasons: components["schemas"]["CostReason"][];
+            /** Started After */
+            started_after: string | null;
+            /** Note */
+            note: string | null;
+            /** Big Results */
+            big_results: components["schemas"]["ToolRead"][];
         };
         /** DefaultBranchBody */
         DefaultBranchBody: {
@@ -3543,6 +3600,8 @@ export interface components {
         TokenAudit: {
             /** Scope */
             scope: string;
+            /** Costly */
+            costly: components["schemas"]["CostlyRun"][];
             /** Runs */
             runs: components["schemas"]["RunAudit"][];
             totals: components["schemas"]["TokenCounts"];

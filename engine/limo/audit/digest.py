@@ -5,6 +5,7 @@ preloaded), `runs/<agent>-<run>.md` (every turn of one run: prompt size, cache, 
 import shutil
 from pathlib import Path
 
+from limo.audit.costly import KIND_WORDS, CostlyRun, usd
 from limo.audit.tokens import RunAudit, TokenAudit
 from limo.requirements.paths import WORK
 
@@ -35,6 +36,45 @@ def _run_line(r: RunAudit) -> str:
     )
 
 
+def _pct(part: str | None, whole: str) -> str:
+    return f"{100 * usd(part) / usd(whole):.0f}%" if usd(whole) else "?"
+
+
+def _costly_lines(c: CostlyRun, detail: str) -> list[str]:
+    usual = f"{c.times_usual}× its usual ${usd(c.usual_cost):.2f}" if c.usual_cost else "no usual cost known"
+    lines = [
+        f"### {c.agent} {c.run_id[:8]} {c.ticket or ''} attempt {c.attempt}: ${usd(c.cost):.2f}",
+        f"{c.share:.0%} of the total; {usual}; {c.model}; {c.status}; turns: {detail}",
+        "- paid for: "
+        + " · ".join(
+            f"{KIND_WORDS[p.kind]} ≈${usd(p.cost):.2f} ({_pct(p.cost, c.cost)}, {_k(p.tokens)})"
+            for p in c.parts
+        ),
+        *(
+            f"- [{r.kind}] "
+            + (f"≈${usd(r.cost):.2f} ({_pct(r.cost, c.cost)}) — " if r.cost else "")
+            + r.detail
+            for r in c.reasons
+        ),
+    ]
+    if c.started_after:
+        lines.append(f"- started after: {c.started_after}")
+    if c.note:
+        lines.append(f"- told: {c.note}")
+    lines += [
+        f"- big result: turn {b.turn} {b.tool} {b.target[:120]}: {_k(b.tokens)} tokens ×"
+        f" {b.resent_turns} later turns"
+        for b in c.big_results
+    ]
+    return [*lines, ""]
+
+
+def _costly_section(audit: TokenAudit) -> list[str]:
+    files = {r.run_id: run_file(r) if r.transcript else "no transcript" for r in audit.runs}
+    lines = [line for c in audit.costly for line in _costly_lines(c, files[c.run_id])]
+    return ["## High cost runs (dearest first; causes overlap)", *(lines or ["none: no cost recorded", ""])]
+
+
 def render_digest(audit: TokenAudit) -> str:
     t = audit.totals
     lines = [
@@ -43,6 +83,7 @@ def render_digest(audit: TokenAudit) -> str:
         f"Total: input {_k(t.input)} · cache read {_k(t.cache_read)} · cache write {_k(t.cache_write)} ·"
         f" output {_k(t.output)} · ${audit.cost} over {len(audit.runs)} runs.",
         "",
+        *_costly_section(audit),
         "## Runs (oldest first)",
         "| agent | for | attempt | status | model | input | cache read | cache write | output | cost | turns"
         " | tool calls | detail |",

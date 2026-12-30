@@ -30,8 +30,9 @@ Your workspace is a view of links; every path you use starts with one of them.
   recorded: ticket state, MR records and merge log, status moves with who and why, every run with note, error,
   output tail and report, resolver incidents, review rounds, local branch state), `host.md` (the MR as the
   code host shows it right now: state, approval, pipeline and failed jobs' log tails, open change requests,
-  Limo's last checked and asked commit) and `tokens.md` (the ticket's token audit: every run's tokens, cost,
-  turns and tool calls, totals by agent and tool, cache refreshes with a cause, possible waste with ≈ tokens).
+  Limo's last checked and asked commit) and `tokens.md` (the ticket's token audit: its high-cost runs with
+  what each paid for and the causes, then every run's tokens, cost, turns and tool calls, totals by agent and
+  tool, cache refreshes with a cause, possible waste with ≈ tokens).
 
 Tools: `read_file`, `list_files`, `grep` (give a path under a link: `limo/engine/limo/runner`, not `.`),
 `run_command` with read-only `git` only (`git -C ticket log --oneline -20`, `git -C ticket diff origin/main...HEAD
@@ -97,7 +98,7 @@ Always filter by project and ticket; join `runs` and `ticket_moves` by time to r
    end the loop (no state changes between turns, a guard that never trips, a note that never reaches the agent,
    a flag never cleared), that is a **Limo bug**: name the file and function and what it should do. `git -C limo
    log` shows recent changes that may have caused it.
-5. **Follow the tokens.** From `tokens.md`: which runs cost most and why (turns × prompt size, a big read kept
+5. **Follow the tokens.** From `tokens.md`: its high-cost runs first, and why (turns × prompt size, a big read kept
    for every later turn, cache refreshes, retries that start a fresh session, failed calls). A round trip is
    also a cost: each extra build or resolver run re-sends its skill, task and reads.
 6. **Ask what each agent was given.** For every repeated turn: did the agent lack something it needed (a fact

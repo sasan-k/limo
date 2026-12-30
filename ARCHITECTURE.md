@@ -162,7 +162,7 @@ flowchart LR
             CHK[Checks<br/>QA + Docs between a build and its push · ticket_checks table<br/>scripts/qa: serve · http · run · browser (video) · check]
             APR[Approvals<br/>ApprovalGate holds a stage result as awaiting_approval · approvals table<br/>approve → result status · reject → rerun stage with note · limit → escalate]
             AUD[Context audit — on by default, kept 30 days<br/>switch: /api/context-audit · mise run audit:on/off<br/>transcript per run · report: context per turn, reads × turns re-sent, repeats]
-            TA[Token audit — rules, no model<br/>ticket or RQ: runs · turns (gap, missed cache, tools)<br/>cache refreshes + cause · waste ≈ · what it cannot tell<br/>Analyze: work/audits/scope/ digest + runs + skills → auditor run]
+            TA[Token audit — rules, no model<br/>ticket or RQ: high-cost runs + why (≈$) · runs · turns (gap, missed cache, tools)<br/>cache refreshes + cause · waste ≈ · what it cannot tell<br/>Analyze: work/audits/scope/ digest + runs + skills → auditor run]
             MCP[Per-run MCP endpoint<br/>run token · allowlist]
             ACT[Run activity — in memory<br/>story in plain words: Build's ▶ ✅ ⚠ ↪ ⛔ lines, its words, failed commands<br/>(kept for the whole run, latest 100 runs) · plan steps with their state<br/>live: session events · tool calls in flight · processes from /proc<br/>GET /api/runs/id/activity]
             TOOLS[Tools per agent<br/>allowlist enforced<br/>read · list · grep · write_file · edit_file · run_command<br/>Build: any path, ADRs too<br/>e2e commands (fixed ports) one at a time across runs]

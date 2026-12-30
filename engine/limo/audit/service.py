@@ -20,6 +20,7 @@ from limo.projects.repo import ProjectRepo
 SCOPE = re.compile(r"^(TKT|RQ)-\d+$")
 AUDITOR = "auditor"
 ACTIVE = ("queued", "running")
+HISTORY = 30  # latest runs of an agent that say what its run usually costs
 
 
 class AuditAnalysis(BaseModel):
@@ -98,7 +99,8 @@ class TokenAuditService:
             path = self._transcripts.path(run.id)
             report = analyse_file(path, top=1000) if path.is_file() else None
             items.append((run, self._runs.tool_calls(run.id), report))
-        return build_audit(scope, items, notes)
+        history = {a: self._runs.runs_for_agent(project.id, a, HISTORY) for a in {r.agent for r in runs}}
+        return build_audit(scope, items, notes, history)
 
     def start(self, project_name: str, scope: str) -> Run:
         """Analyze: write the audit's files and start the auditor on them (one at a time per scope)."""

@@ -9,8 +9,8 @@ import { Button } from "@/components/ui/button";
 import { formatUsd } from "@/lib/format";
 
 const ABOUT =
-  "Analyze starts the auditor agent: it reads the findings below, each run's turns and the agents' prompts, " +
-  "and writes what drove the tokens and what to change. It is an agent run and costs tokens.";
+  "Analyze starts the auditor agent: for each high-cost run it reads the run's turns, the plan, the reports and " +
+  "the agent's prompt, and writes the root cause and what to change. It is an agent run and costs tokens.";
 
 function RunLine({ run }: { run: Run }) {
   return (

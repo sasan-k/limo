@@ -1,6 +1,6 @@
-"""Token audit of a ticket or requirement: where its runs' tokens went, which turns re-wrote the cache and
-why, what was sent for nothing, and what cannot be told. Rules only (no model); the auditor agent reads
-this as its starting point (limo.audit.digest)."""
+"""Token audit of a ticket or requirement: its high-cost runs and why, where its runs' tokens went, which
+turns re-wrote the cache and why, what was sent for nothing, and what cannot be told. Rules only (no
+model); the auditor agent reads this as its starting point (limo.audit.digest)."""
 
 from datetime import datetime
 from typing import Literal
@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 from limo.agents.models import Run, ToolCall
 from limo.audit.analysis import CHARS_PER_TOKEN, ContextReport, SessionContext, ToolShare, TurnPoint
+from limo.audit.costly import CostlyRun, RunFacts, costly_runs
 from limo.cost.models import TokenCounts
 
 MIN_CACHED = 1024  # the smallest prompt part the API caches: a smaller miss is noise
@@ -81,6 +82,7 @@ class AgentShare(BaseModel):
 
 class TokenAudit(BaseModel):
     scope: str  # TKT-n or RQ-n
+    costly: list[CostlyRun]  # the high-cost runs, dearest first, each with its reasons
     runs: list[RunAudit]
     totals: TokenCounts
     cost: str
@@ -345,6 +347,11 @@ def _unknowns(runs: list[RunAudit], shared: list[str]) -> list[str]:
             "Some turns have no time (older API-backend transcripts): for them an expired cache cannot be"
             " told apart from a changed prompt."
         )
+    if any(r.cost and float(r.cost) > 0 for r in runs):
+        notes.append(
+            "Only a run's whole cost is billed; what each kind of token or cause cost (≈) is that cost split"
+            " by the model's price ratios. Causes overlap, so they do not add up."
+        )
     if any(r.transcript for r in runs):
         notes.append(
             "Tool-result tokens are estimated from their size (≈4 characters a token); turn totals are the"
@@ -364,13 +371,18 @@ def build_audit(
     scope: str,
     items: list[tuple[Run, list[ToolCall], ContextReport | None]],
     shared: list[str] | None = None,
+    history: dict[str, list[Run]] | None = None,
 ) -> TokenAudit:
+    """`history`: the project's runs per agent, to tell what a run of it usually costs."""
+    facts: list[RunFacts] = []
     runs: list[RunAudit] = []
     refreshes: list[CacheRefresh] = []
     waste: list[WasteItem] = []
     for run, calls, report in items:
         audit, found, lost = audit_run(run, calls, report)
         runs.append(audit)
+        missed = [(c.tokens, c.detail) for c in found if c.cause != "session_start"]
+        facts.append(RunFacts(run, report, missed))
         refreshes += found
         waste += lost
     totals = TokenCounts(input=0, output=0, cache_read=0, cache_write=0)
@@ -378,6 +390,7 @@ def build_audit(
         totals = _add(totals, r.tokens)
     return TokenAudit(
         scope=scope,
+        costly=costly_runs(facts, history or {}),
         runs=runs,
         totals=totals,
         cost=_usd(sum(_micros(r.cost) for r in runs)),
