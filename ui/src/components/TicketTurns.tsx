@@ -26,15 +26,17 @@ import { decides, turns } from "@/lib/turns";
 import { cn } from "@/lib/utils";
 
 const INK = "rgb(0 0 0 / 0.8)"; // on the fixed light fills
-const RUN = { bg: "oklch(0.88 0.1 145)", fg: INK }; // every run the same fill: its outcome is the dot after its name
+const RUN = { bg: "oklch(0.88 0.1 145)", fg: INK }; // Build and the other runs the same fill: its outcome is the dot after its name
 const RESOLVER = { bg: "var(--hue-6-border)", fg: "var(--plum-12)" }; // the resolver and the triage judge in the resolver's pink (its agent hue), apart from the stage runs
 const PLAN = { bg: "var(--hue-3-border)", fg: "var(--amber-12)" }; // a plan run in the Plan agent's amber (its agent hue)
+const QA = { bg: "var(--hue-8-border)", fg: "var(--cyan-12)" }; // a QA run in the QA agent's cyan (its agent hue)
 const EVENT = { bg: "oklch(0.9 0 0)", fg: INK }; // a step that is no run (ticketed, a review, the MR): it spends nothing
 
 function fillOf(step: Step): { bg: string; fg: string } {
   if (step.kind !== "run") return EVENT;
   if (decides(step.turn.run)) return RESOLVER;
-  return step.turn.run.agent === "plan" ? PLAN : RUN;
+  if (step.turn.run.agent === "plan") return PLAN;
+  return step.turn.run.agent === "qa" ? QA : RUN;
 }
 
 function IconOf({ step }: { step: Step }) {
@@ -74,7 +76,7 @@ function StepMeta({ step, now }: { step: Step; now: number }) {
   );
 }
 
-/** A step as a badge in its fill (runs green, Plan amber, the resolver pink, events grey): its icon, name and,
+/** A step as a badge in its fill (runs green, Plan amber, QA cyan, the resolver pink, events grey): its icon, name and,
  * for a run, its outcome as a dot. */
 function Badge(props: { step: Step; selected: boolean; now: number; onClick: () => void }) {
   const { step, selected } = props;
