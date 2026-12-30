@@ -11,7 +11,7 @@ RUN_OUTPUT = 1500  # characters of each run's final message
 NOTE = 800
 PLAN = 1200
 REVIEW = 1000
-MAX_BYTES = 100_000  # the CLI gets the bundle as one argument (Linux caps one at 128 KiB)
+MAX_BYTES = 100_000  # enough for a summary, and cheap
 
 
 def _cut(text: str | None, limit: int) -> str:

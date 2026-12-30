@@ -1,6 +1,7 @@
 import json
 import os
 import subprocess
+import tempfile
 import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -12,11 +13,11 @@ MAX_ERROR = 500
 
 
 def build_argv(binary: str, request: CliRequest) -> list[str]:
-    """`claude -p` with no user setup, no built-in tools, and only the run's Limo MCP server (ADR-14)."""
+    """`claude -p` with no user setup, no built-in tools, and only the run's Limo MCP server (ADR-14).
+    The task is not here: it goes in on stdin, as Linux caps one argument at 128 KiB."""
     argv = [
         binary,
         "-p",
-        request.task,
         "--system-prompt-file",
         str(request.system_prompt_file),
         "--model",
@@ -74,21 +75,13 @@ class ClaudeCli:
             env["MCP_TOOL_TIMEOUT"] = str(int(request.tool_timeout_s * 1000))
         request.cwd.mkdir(parents=True, exist_ok=True)
         try:
-            proc = subprocess.Popen(
-                build_argv(self._binary, request),
-                cwd=request.cwd,
-                env=env,
-                stdin=subprocess.DEVNULL,
-                start_new_session=True,  # no terminal: its commands cannot stop the engine (SIGTTOU)
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-            )
-        except OSError as e:
+            proc = self._start(request, env)
+        except FileNotFoundError as e:
             raise LlmError(
-                f"claude CLI not found or not runnable: {self._binary} ({e}; cwd {request.cwd};"
-                f" PATH {env['PATH']})"
+                f"claude CLI not found: {self._binary} ({e}; cwd {request.cwd}; PATH {env['PATH']})"
             ) from e
+        except OSError as e:
+            raise LlmError(f"claude CLI could not start: {self._binary} ({e})") from e
         errors: list[str] = []
         drain = threading.Thread(target=lambda: errors.extend(proc.stderr or []), daemon=True)
         drain.start()
@@ -107,6 +100,21 @@ class ClaudeCli:
         return CliResult(
             ok=False, text="", error=f"cli: {reason[-MAX_ERROR:]}", usage=LlmUsage(), cost_micros=0
         )
+
+    def _start(self, request: CliRequest, env: dict[str, str]) -> "subprocess.Popen[str]":
+        with tempfile.TemporaryFile() as task:  # a file, not a pipe: a long task cannot block the start
+            task.write(request.task.encode())
+            task.seek(0)
+            return subprocess.Popen(
+                build_argv(self._binary, request),
+                cwd=request.cwd,
+                env=env,
+                stdin=task,
+                start_new_session=True,  # no terminal: its commands cannot stop the engine (SIGTTOU)
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
 
     @staticmethod
     def _read(proc: "subprocess.Popen[str]", on_event: Callable[[dict[str, Any]], None]) -> CliResult | None:

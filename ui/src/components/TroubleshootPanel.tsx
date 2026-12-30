@@ -94,7 +94,7 @@ function RunLine({ run }: { run: Run }) {
       <StatusBadge kind="run" status={run.status} /> troubleshooter · {run.model} ·{" "}
       {formatShortTime(run.created_at)}
       {run.cost && ` · ${formatUsd(run.cost)}`}
-      {run.status === "failed" && <span className="text-tone-danger-fg">{run.error}</span>}
+      {run.status === "failed" && <span className="text-tone-danger-fg wrap-anywhere">{run.error}</span>}
     </p>
   );
 }

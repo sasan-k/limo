@@ -36,7 +36,7 @@ def test_runs_claude_with_no_user_setup_and_only_limo_tools(
     events: list[dict[str, Any]] = []
     result = ClaudeCli(str(FAKE)).run(_request(tmp_path, "ok"), events.append)
     argv = _seen(tmp_path)["argv"]
-    assert argv[:2] == ["-p", "ok"]
+    assert argv[0] == "-p" and _seen(tmp_path)["task"] == "ok" and "ok" not in argv
     pairs = {
         "--system-prompt-file": str(tmp_path / "SKILL.md"),
         "--model": "claude-haiku-5-5",
@@ -60,6 +60,13 @@ def test_runs_claude_with_no_user_setup_and_only_limo_tools(
     assert result.cost_micros == 42_100
     assert [e["type"] for e in events] == ["system", "assistant", "result"]
     assert all(isinstance(e["timestamp"], str) for e in events)  # stamped on arrival: audits see turn gaps
+
+
+def test_a_task_longer_than_one_argument_may_be_arrives_whole(tmp_path: Path) -> None:
+    """Linux caps one argument at 128 KiB: the audit of a ticket with many runs is longer."""
+    task = "ok " + "é" * 300_000
+    assert ClaudeCli(str(FAKE)).run(_request(tmp_path, task), lambda e: None).ok
+    assert _seen(tmp_path)["task"] == task
 
 
 def test_no_budget_flag_without_a_ticket_budget(tmp_path: Path) -> None:

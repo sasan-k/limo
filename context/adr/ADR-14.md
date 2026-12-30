@@ -16,12 +16,13 @@ Use the developer's local Claude subscription (no API key) while keeping ADR-6's
 context and tool limits enforced by the engine (Build reads only its context pack; resolver read-only).
 
 ## Rules
-- MUST start `claude` with: `-p <task> --system-prompt-file skills/<agent>/SKILL.md --model <model>
+- MUST start `claude` with: `-p --system-prompt-file skills/<agent>/SKILL.md --model <model>
   --tools "" --setting-sources "" --strict-mcp-config --mcp-config <per-run file>
   --allowedTools mcp__limo --permission-mode dontAsk --disable-slash-commands
   --no-session-persistence --output-format stream-json --verbose` (+ `--max-budget-usd` when a ticket budget applies)
+- MUST give the task on stdin (a file, so no terminal), never as an argument: Linux caps one at 128 KiB
 - MUST NOT use `--safe-mode` (it also disables `--mcp-config` servers) nor `--bare` (it ignores the login)
-- MUST run the process in an empty working directory outside any repo (`settings.agent_cwd`), stdin closed,
+- MUST run the process in an empty working directory outside any repo (`settings.agent_cwd`),
   env only `PATH` + `HOME` plus what the Agent CLI setting picks (ADR-23); no host tokens
 - MUST serve only the agent's allowlist on the MCP endpoint and run every call through `ToolBox.call`
   (same path limits, context pack, recording in `tool_calls` as ADR-6)

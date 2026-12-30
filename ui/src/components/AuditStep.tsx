@@ -29,7 +29,7 @@ function AuditRun({ run }: { run: Run }) {
     <p className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
       <StatusBadge kind="run" status={run.status} /> audit · {run.model} · {formatShortTime(run.created_at)}
       {run.cost && ` · ${formatUsd(run.cost)}`}
-      {run.status === "failed" && <span className="text-tone-danger-fg">{run.error}</span>}
+      {run.status === "failed" && <span className="text-tone-danger-fg wrap-anywhere">{run.error}</span>}
     </p>
   );
 }
