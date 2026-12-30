@@ -24,6 +24,7 @@ test("the Inbox shows the QA proof (video, screenshot, real response) and the do
     await expect(item.getByText("README.md", { exact: true })).toBeVisible();
     await expect(item.getByRole("button", { name: "Approve, open the MR" })).toBeEnabled();
     await expect(item.getByRole("button", { name: "Send back to Build" })).toBeDisabled();
+    await expect(item.getByRole("button", { name: "Run QA again" })).toBeEnabled();
     expect((await new AxeBuilder({ page }).withRules(["color-contrast"]).analyze()).violations).toEqual([]);
     if (process.env.PROOF_SHOT)
       await page.screenshot({ path: `${process.env.PROOF_SHOT}-${mode}.png`, fullPage: true });

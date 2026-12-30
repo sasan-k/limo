@@ -135,6 +135,7 @@ def test_a_done_tickets_escalation_leaves_the_inbox(
     assert not any(item.get("ticket") == "TKT-1" for item in client.get(INBOX).json())
 
 
+@pytest.mark.parametrize("settings", [{"runner_tick_s": 0.3}], indirect=True)
 @pytest.mark.parametrize("status", ["done", "abandoned"])
 def test_a_finished_tickets_waiting_items_are_closed_not_only_hidden(
     client: TestClient, tmp_path: Path, settings: Settings, llm: FakeLlm, status: str
@@ -149,10 +150,13 @@ def test_a_finished_tickets_waiting_items_are_closed_not_only_hidden(
     set_status(settings, "shop", "TKT-1", status)
     assert [i["ticket"] for i in client.get(INBOX).json()] == ["TKT-3"]
     deadline = time.monotonic() + 10  # the runner loop's next tick; its switch is off in tests
-    while holds.open_tickets(project) != {"TKT-3"} and time.monotonic() < deadline:
+
+    def left() -> tuple[set[str], list[str]]:
+        return holds.open_tickets(project), [i["status"] for i in client.get(INCIDENTS).json()]
+
+    while left() != ({"TKT-3"}, ["resolved"]) and time.monotonic() < deadline:
         time.sleep(0.05)
-    assert holds.open_tickets(project) == {"TKT-3"}
-    assert [i["status"] for i in client.get(INCIDENTS).json()] == ["resolved"]
+    assert left() == ({"TKT-3"}, ["resolved"])
 
 
 def test_a_merge_tells_open_pages_so_the_inbox_refreshes(

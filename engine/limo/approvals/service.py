@@ -68,13 +68,13 @@ class ApprovalService:
         self._repo.decide(approval.run_id, "escalated" if escalate else "rejected", note)
         return Rejection(project, approval, escalate)
 
-    def send_back(self, project_name: str, ticket: str, note: str) -> Project:
-        """The QA proof was not good enough: the ticket goes back to Build (which gets the note)."""
+    def release(self, project_name: str, ticket: str, status: str, note: str) -> Project:
+        """The QA proof was not good enough: it leaves the approval for `status` (Build, or QA again)."""
         project = self._project(project_name)
         approval = self._decidable(project, ticket)
         self._repo.decide(approval.run_id, "rerun", note)
         ref = TicketRef(Path(project.workspace), project.name, ticket)
-        self._board.set_status(ref, "planned", f"You sent it back after QA: {note}")
+        self._board.set_status(ref, status, note)
         return project
 
     def take_rerun(self, project: Project, skip: set[str]) -> Rejected | None:

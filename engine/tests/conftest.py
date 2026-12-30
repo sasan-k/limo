@@ -37,6 +37,7 @@ def settings(tmp_path: Path, request: pytest.FixtureRequest) -> Settings:
         "qa_stage": False,  # tests/test_checks.py turns these on
         "docs_stage": False,
         "triage_feedback": False,
+        "runner_tick_s": 600,  # tests step by hand: a tick between two steps would take the second one's work
         **getattr(request, "param", {}),
     }
     # most tests drive the Verify + Close flow (test_review_loop turns it off) and send MR feedback straight

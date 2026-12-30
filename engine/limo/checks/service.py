@@ -24,7 +24,7 @@ from limo.checks.evidence import (
 )
 from limo.checks.models import DocsResult, QaProof, TicketProof
 from limo.checks.repo import CheckRepo
-from limo.common.errors import NotFound
+from limo.common.errors import Conflict, NotFound
 from limo.hosts.repo import MergeRequestRepo
 from limo.projects.models import Project
 from limo.projects.repo import ProjectRepo
@@ -135,6 +135,13 @@ class CheckService:
         fix = f"A person looked at the QA proof and sent the change back: {note}"
         self._d.repo.save(project.id, ticket, replace(row, fix=fix, fails=0))
 
+    def again(self, project_name: str, ticket: str) -> str:
+        """The same change is to be tried once more: its status for that. What Docs wrote is committed first
+        (QA drops what is not) and stands, so Docs does not run again."""
+        if not self._qa_on():
+            raise Conflict("qa_off", "QA is turned off")
+        return "qa" if self._d.shipping.commit_work(self._project(project_name), ticket) else "planned"
+
     def proof(self, project_name: str, ticket: str, only: int | None = None) -> TicketProof:
         """The newest QA round with a verdict (one may be under way), or round `only`; the last Docs."""
         project = self._project(project_name)
@@ -207,7 +214,7 @@ class CheckService:
         return None
 
     def _after_qa(self, project: Project, ticket: str, run: Run | None, why: str) -> None:
-        if self._docs_on():
+        if self._docs_on() and self._d.repo.get(project.id, ticket).docs is None:
             self._move(project, ticket, "docs", f"{why}. {_NEXT['docs']}", run)
         else:
             self._finish(project, ticket, run, why)

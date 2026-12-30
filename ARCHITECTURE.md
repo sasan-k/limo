@@ -18,6 +18,7 @@ flowchart LR
     QA -->|failed twice in a row: blocked| R
     QA -->|passed, or could not be tried| DOCS[Docs · Settings switch, on by default<br/>user guide only, when the change affects it]
     DOCS -->|first MR of the ticket| APPROVE([You: proof + docs summary<br/>in the Inbox])
+    APPROVE -->|Run QA again| QA
     APPROVE -->|send back with a note| S3
     APPROVE -->|approve: MR opens| MRV
     DOCS -->|MR already open:<br/>pushed, nobody asked| MRV{{In review<br/>MR checked on a timer<br/>or Check MR}}

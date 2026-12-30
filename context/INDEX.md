@@ -48,7 +48,7 @@ Python 3.12 · FastAPI · SQLite · Anthropic SDK · React + TypeScript + Vite +
 | uses domain terms | glossary.md |
 
 ## Commands
-- setup: `mise install && mise run setup`
+- setup: `mise install && mise run setup` (ends by starting Chromium; if it cannot, installs its system libraries with sudo)
 - run: `mise run up`
 - build: `mise run build`
 - test (all): `mise run test`

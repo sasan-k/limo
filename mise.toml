@@ -4,8 +4,9 @@ python = "3.12.16"
 uv = "0.13.10"
 
 [tasks.setup]
-description = "Install engine and UI dependencies (and the e2e browser)"
-run = ["cd engine && uv sync", "cd ui && npm ci", "cd ui && npx playwright install chromium"]
+description = "Install engine and UI dependencies and the browser of QA and the e2e tests"
+run = ["cd engine && uv sync", "cd ui && npm ci", "cd ui && npx playwright install chromium", "node scripts/setup-browser.mjs"]
+raw = true # sudo may ask for a password
 
 [tasks."up:engine"]
 description = "Start the engine on 127.0.0.1:8700"

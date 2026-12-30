@@ -15,6 +15,7 @@ export function ApprovalPanel({ project, ticket, stage, runId }: Props) {
           ticket={ticket}
           approve="Approve, open the MR"
           reject="Send back to Build"
+          rerunQa
         />
       </div>
     );

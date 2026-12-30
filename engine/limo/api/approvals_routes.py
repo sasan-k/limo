@@ -27,4 +27,8 @@ def approvals_router(service: ApprovalService, runner: RunnerService) -> APIRout
     def reject(name: str, ticket: TicketPath, body: RejectIn) -> StepResult:
         return runner.reject(name, ticket, body.note)
 
+    @router.post(f"{BASE}/rerun-qa", response_model=StepResult)
+    def rerun_qa(name: str, ticket: TicketPath) -> StepResult:
+        return runner.rerun_qa(name, ticket)
+
     return router

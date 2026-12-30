@@ -6,8 +6,9 @@ import type { StepResult } from "@/api/types";
 import { Button } from "@/components/ui/button";
 
 type Target = { project: string; ticket: string };
-type Action = "approve" | "reject";
-type Labels = { approve?: string; reject?: string };
+type Action = "approve" | "reject" | "rerun-qa";
+/** `rerunQa`: offer to try the same change again, without a new build. */
+type Labels = { approve?: string; reject?: string; rerunQa?: boolean };
 type ButtonsProps = Labels & {
   busy: boolean;
   canReject: boolean;
@@ -55,13 +56,18 @@ function NoteField({ note, onChange }: { note: string; onChange: (note: string) 
 function DecisionButtons(props: ButtonsProps) {
   const { busy, canReject, error, onDecide } = props;
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex flex-wrap items-center gap-3">
       <Button size="sm" disabled={busy} onClick={() => onDecide("approve")}>
         {props.approve ?? "Approve"}
       </Button>
       <Button size="sm" variant="outline" disabled={busy || !canReject} onClick={() => onDecide("reject")}>
         {props.reject ?? "Reject"}
       </Button>
+      {props.rerunQa && (
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => onDecide("rerun-qa")}>
+          Run QA again
+        </Button>
+      )}
       {error && <span className="text-destructive">{error}</span>}
     </div>
   );
@@ -77,6 +83,7 @@ export function ApprovalActions(target: Target & Labels) {
       <DecisionButtons
         approve={target.approve}
         reject={target.reject}
+        rerunQa={target.rerunQa}
         busy={decide.isPending}
         canReject={note.trim() !== ""}
         error={decide.isError ? decide.error.message : null}

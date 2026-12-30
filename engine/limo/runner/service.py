@@ -356,7 +356,10 @@ class RunnerService:
         QA proof: back to Build with the note, as often as the person asks."""
         with self._lock:
             if self._approvals.held_stage(project_name, ticket) == "qa":
-                self._checks.send_back(self._approvals.send_back(project_name, ticket, note), ticket, note)
+                why = f"You sent it back after QA: {note}"
+                self._checks.send_back(
+                    self._approvals.release(project_name, ticket, "planned", why), ticket, note
+                )
                 return self._step(project_name)
             rejection = self._approvals.reject(project_name, ticket, note)
             if not rejection.escalate:
@@ -366,6 +369,15 @@ class RunnerService:
                 f"{ticket} was rejected after {a.stage} attempt {a.attempt} (attempt limit reached): {note}"
             )
             return self._incidents.escalate_ticket(rejection.project, ticket, a.run_id, summary)
+
+    def rerun_qa(self, project_name: str, ticket: str) -> StepResult:
+        """QA tries the same change once more, with no new build: it could not, or it proved too little."""
+        with self._lock:
+            if self._approvals.held_stage(project_name, ticket) != "qa":
+                raise Conflict("not_awaiting_approval", f"{ticket} is not awaiting approval of its QA proof")
+            status = self._checks.again(project_name, ticket)
+            self._approvals.release(project_name, ticket, status, "You asked for QA again")
+            return self._step(project_name)
 
     def continue_hold(self, hold_id: str) -> StepResult:
         hold = self._inbox.take(hold_id)

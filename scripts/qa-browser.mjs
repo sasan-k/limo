@@ -22,7 +22,12 @@ const SIZE = { width: 1280, height: 720 };
 const CAPTION = "limo-qa-caption";
 const raw = join(dir, `.video-${name}`);
 const kept = [];
-const browser = await chromium.launch({ slowMo: 150 }); // slow enough for a person to follow the video
+const browser = await chromium.launch({ slowMo: 150 }).catch((e) => {
+  console.error(e.message);
+  console.error("qa: Chromium cannot start on this machine. Not fixable from here: a person runs `mise run setup`");
+  console.error("qa: in Limo's folder, then presses Run QA again. Put that in the summary.");
+  process.exit(1);
+}); // slowMo: slow enough for a person to follow the video
 const context = await browser.newContext({
   baseURL: base || undefined,
   viewport: SIZE,

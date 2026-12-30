@@ -39,7 +39,8 @@ def _build(total: int) -> list[Any]:
 
 
 def _qa(k: int, result: str = "passed", evidence: str = "total.json") -> list[Any]:
-    check = {"title": "Total shows", "result": result, "note": f"seen {result}", "evidence": [evidence]}
+    seen = "skipped" if result == "blocked" else result
+    check = {"title": "Total shows", "result": seen, "note": f"seen {result}", "evidence": [evidence]}
     verdict = {"result": result, "summary": f"The total {result}.", "checks": [check]}
     return [
         _run("qa", "run", "total", "--", "python3", "-c", "print('total 6')"),
@@ -129,6 +130,31 @@ def test_sent_back_goes_to_build_with_the_note_and_is_tried_again(
     assert get_status(settings, "shop", "TKT-1") == "awaiting_approval" and host.mrs == {}
     proof = client.get(PROOF).json()
     assert proof["qa"]["round"] == 2 and proof["docs"]["result"] == "none"
+
+
+@_flow()
+def test_qa_again_tries_the_same_change_without_a_build_and_keeps_the_docs(
+    client: TestClient, llm: FakeLlm, settings: Settings, host: FakeHost, tmp_path: Path
+) -> None:
+    again = f"{SHOP}/tickets/TKT-1/rerun-qa"
+    _start(client, settings, tmp_path)
+    assert client.post(again).status_code == 409  # nothing to try yet
+    _next(client, llm, _build(6))
+    _next(client, llm, _qa(1, "blocked"))
+    _next(client, llm, _docs(_write("README.md", "# Shop\nWith tax.\n"), result="updated"))
+    assert get_status(settings, "shop", "TKT-1") == "awaiting_approval"
+
+    llm.script = _qa(2)
+    run = client.post(again).json()["run"]
+    assert (run["agent"], run["args"]) == ("qa", "round=2")
+    wait_run(client, run["id"])
+    assert get_status(settings, "shop", "TKT-1") == "awaiting_approval" and host.mrs == {}
+    proof = client.get(PROOF).json()
+    assert proof["qa"]["result"] == "passed" and proof["docs"]["files"] == ["README.md"]
+
+    client.post(f"{SHOP}/tickets/TKT-1/approve")
+    client.post(STEP)
+    assert "With tax" in _origin(tmp_path, "README.md")
 
 
 @_flow()
