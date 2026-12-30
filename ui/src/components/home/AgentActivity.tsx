@@ -1,5 +1,6 @@
 import type { AgentCard } from "@/api/types";
 import { StatusBadge } from "@/components/StatusBadge";
+import { agentName } from "@/lib/agentName";
 import { formatUsd } from "@/lib/format";
 import { agentHue, HUE_SOFT } from "@/lib/hues";
 import { AgentIcon } from "@/lib/icons";
@@ -32,7 +33,9 @@ function Row({ card, project }: { card: AgentCard; project: string }) {
       >
         <AgentIcon agent={card.agent} className="size-4" />
       </span>
-      <span className={cn("font-medium capitalize", idle && "text-muted-foreground")}>{card.agent}</span>
+      <span className={cn("font-medium capitalize", idle && "text-muted-foreground")}>
+        {agentName(card.agent)}
+      </span>
       <span className="text-muted-foreground min-w-0 flex-1 truncate font-mono text-xs">
         {workOf(card, project)}
       </span>

@@ -1,3 +1,4 @@
+import { agentName } from "@/lib/agentName";
 import { formatUsd } from "@/lib/format";
 import { agentHue, HUE_SOLID } from "@/lib/hues";
 import { AgentIcon } from "@/lib/icons";
@@ -21,7 +22,7 @@ export function AgentCostBars({ perAgent }: { perAgent: Record<string, string> }
         >
           <span className="flex items-center gap-2 capitalize">
             <AgentIcon agent={r.agent} className="text-muted-foreground size-3.5" />
-            {r.agent}
+            {agentName(r.agent)}
           </span>
           <div className="h-2.5" title={`${r.agent}: ${formatUsd(String(r.cost))}`}>
             <div

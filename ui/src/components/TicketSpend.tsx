@@ -1,4 +1,5 @@
 import type { Run, TicketSpend } from "@/api/types";
+import { agentName } from "@/lib/agentName";
 import { formatTokens, formatTokensShort, formatUsd, totalTokens } from "@/lib/format";
 import { agentHue, HUE_SOFT } from "@/lib/hues";
 import { AgentIcon } from "@/lib/icons";
@@ -61,7 +62,7 @@ function AgentPill({ row }: { row: AgentSpend }) {
         )}
       >
         <AgentIcon agent={row.agent} className="size-3" />
-        {row.agent}
+        {agentName(row.agent)}
       </span>
       <span className="font-mono font-semibold tabular-nums">{usd(row.micros)}</span>
       <span className="text-muted-foreground">{count(row)}</span>

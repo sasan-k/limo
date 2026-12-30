@@ -3,6 +3,7 @@ import { CalendarClock, Coins, RotateCcw, Ticket, Timer, Zap, type LucideIcon } 
 import type { AgentCard as AgentCardData } from "@/api/types";
 import { ModelPicker } from "@/components/ModelPicker";
 import { StatusBadge } from "@/components/StatusBadge";
+import { agentName } from "@/lib/agentName";
 import {
   formatDuration,
   formatShortTime,
@@ -47,7 +48,7 @@ function Header({ card, working }: { card: AgentCardData; working: boolean }) {
       </span>
       <div className="flex min-w-0 flex-1 flex-col">
         <h3 className={cn("leading-6 font-semibold capitalize", working ? "text-xl" : "text-lg")}>
-          {card.agent}
+          {agentName(card.agent)}
         </h3>
         <ModelPicker agent={card.agent} model={card.model} />
       </div>

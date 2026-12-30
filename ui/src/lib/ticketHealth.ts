@@ -1,4 +1,5 @@
 import type { InboxItem, TicketDetail } from "@/api/types";
+import { agentName } from "@/lib/agentName";
 import type { Tone } from "@/lib/status";
 
 /** No run, no move and no MR check for this long on a ticket that waits on no one: it may be stuck. */
@@ -103,7 +104,8 @@ function pending(d: TicketDetail, queued: boolean): Health | null {
   const { status } = d.ticket;
   const active = d.runs.find((r) => r.status === "running" || r.status === "queued");
   if (active) {
-    const agent = `${active.agent[0]!.toUpperCase()}${active.agent.slice(1)}`;
+    const name = agentName(active.agent);
+    const agent = `${name[0]!.toUpperCase()}${name.slice(1)}`;
     return { tone: "progress", label: "Working", text: `${agent} is ${active.status}` };
   }
   if (d.waiting_on.length)

@@ -5,6 +5,7 @@ import { getJson } from "@/api/client";
 import type { RecentRun } from "@/api/types";
 import { EmptyState, ErrorNote, Loading } from "@/components/Notice";
 import { StatusBadge } from "@/components/StatusBadge";
+import { agentName } from "@/lib/agentName";
 import { formatShortTime, formatTime, formatUsd } from "@/lib/format";
 import { agentHue, HUE_SOFT } from "@/lib/hues";
 import { AgentIcon } from "@/lib/icons";
@@ -21,7 +22,7 @@ function AgentChip({ agent }: { agent: string }) {
       )}
     >
       <AgentIcon agent={agent} className="size-3.5" />
-      {agent}
+      {agentName(agent)}
     </span>
   );
 }

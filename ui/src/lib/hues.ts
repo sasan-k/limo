@@ -62,7 +62,7 @@ const AGENT_HUE: Record<string, Hue> = {
   auditor: 8,
   troubleshooter: 6,
   triage: 6,
-  qa: 5,
+  qa: 7,
   docs: 2,
 };
 

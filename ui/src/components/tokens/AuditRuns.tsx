@@ -2,6 +2,7 @@ import type { RunAudit, TokenAudit } from "@/api/types";
 import { StatusBadge } from "@/components/StatusBadge";
 import { RunTurns } from "@/components/tokens/RunTurns";
 import { CELL, NUM, total } from "@/components/tokens/shared";
+import { agentName } from "@/lib/agentName";
 import { formatTokens, formatTokensShort, formatUsd } from "@/lib/format";
 import { AgentIcon } from "@/lib/icons";
 
@@ -15,7 +16,7 @@ function RunCells({ run, max }: { run: RunAudit; max: number }) {
       <td className={CELL}>
         <span className="flex items-center gap-1.5">
           <AgentIcon agent={run.agent} className="size-4" />
-          {run.agent}
+          {agentName(run.agent)}
           <span className="text-muted-foreground font-mono text-xs">
             {run.ticket ?? run.requirement ?? ""} #{run.attempt}
           </span>

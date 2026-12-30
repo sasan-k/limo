@@ -33,5 +33,8 @@ test("each agent has its own hue and requirements cycle through all eight", () =
   const agents = ["architecture", "spec", "plan", "build", "verify", "close", "resolver"];
   expect(new Set(agents.map(agentHue)).size).toBe(agents.length);
   expect(agentHue("nope")).toBe(7);
+  // the agents side by side on one ticket
+  const onTicket = ["plan", "build", "verify", "qa", "docs", "close", "resolver"];
+  expect(new Set(onTicket.map(agentHue)).size).toBe(onTicket.length);
   expect([1, 2, 8, 9].map((n) => requirementHue(`RQ-${n}`))).toEqual([1, 2, 8, 1]);
 });

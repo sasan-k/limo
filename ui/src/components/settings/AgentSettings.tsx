@@ -9,6 +9,7 @@ import { ModelPicker } from "@/components/ModelPicker";
 import { ErrorNote, Loading } from "@/components/Notice";
 import { ModelListBar } from "@/components/settings/ModelListBar";
 import { SettingsSection } from "@/components/settings/SettingsSection";
+import { agentName } from "@/lib/agentName";
 import { AgentIcon } from "@/lib/icons";
 
 /** Every agent's model (saved at once, used from its next run), the triage and context-audit switches. */
@@ -38,7 +39,7 @@ export function AgentSettings() {
             <li key={c.agent} className="flex items-center justify-between gap-3 py-1">
               <span className="flex items-center gap-2 text-sm font-medium capitalize">
                 <AgentIcon agent={c.agent} className="text-muted-foreground size-4" />
-                {c.agent}
+                {agentName(c.agent)}
               </span>
               <ModelPicker agent={c.agent} model={c.model} />
             </li>
