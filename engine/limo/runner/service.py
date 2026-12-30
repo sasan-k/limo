@@ -28,6 +28,7 @@ from limo.projects.ticket_repos import ProjectRepos
 from limo.requirements.paths import plan_rel, reports_dir
 from limo.requirements.service import RequirementService
 from limo.runner.models import PollResult, StepResult
+from limo.runner.replan import PlanWait, active, limiting, wait_text
 from limo.runner.repo import QueueRepo, StartedRepo
 from limo.runner.shipping import PollFailed, ShippingService, latest_review
 from limo.runner.tickets import TicketBoard, TicketRef, TicketState
@@ -43,15 +44,6 @@ NO_VERIFY: dict[str, AgentName] = {"verified": "close", "planned": "build", **CH
 FINISHED = frozenset({"done", "abandoned"})
 QA_ASK = "QA tried the change: look at the proof, then approve it for its MR or send it back"
 Target = tuple[AgentName, str, str]
-
-
-def _active(state: TicketState) -> bool:
-    """Under way: built, verified, in QA or Docs, or in review (its MR open), or planned with a build already
-    tried. A planned ticket not yet built waits only for its dependencies and a free run slot; the active
-    limit (max_active_tickets) holds re-plans only."""
-    return state.status in ("built", "verified", "qa", "docs", "review") or (
-        state.status == "planned" and state.build_tries > 0
-    )
 
 
 def _deps_done(state: TicketState, done: set[str]) -> bool:
@@ -168,7 +160,9 @@ class RunnerService:
             return outcome
         queued = self._current_queue(project, states)
         busy = self._runs.active_tickets(project.id)
-        active = {s.group for s in states if _active(s) or s.id in busy}
+        started = self._current_started(project, states)
+        groups = {s.group for s in states if active(s) or s.id in busy}
+        counted = limiting(states, busy, started)
         held = set(self._inbox.held_tickets(project.id))
         held |= self._incidents.open_tickets(project.id)
         held |= self._shipping.retrying(project.id)  # its failed jobs run again: no other build meanwhile
@@ -189,10 +183,9 @@ class RunnerService:
         batching = self._batching(project)  # a plan the batch wrote, ticket not set planned yet: no re-plan
         has_plan = {t for t in ready if (Path(project.workspace) / plan_rel(t)).is_file()}
         planned = has_plan - batching
-        started = self._current_started(project, states)
         if self._runs.agent_active("qa"):  # one at a time: QA starts apps, and their ports would clash
             states = [s for s in states if s.status != "qa"]
-        target = self._target(states, [t for t in ready if t in planned], (active, started))
+        target = self._target(states, [t for t in ready if t in planned], (groups, started, counted))
         if isinstance(target, str):
             guide = self._requirements.guide_due(project)
             if guide is not None:  # a done requirement's production check guide, when nothing else runs
@@ -609,16 +602,17 @@ class RunnerService:
         self._board.set_status(ref, "done", f"MR !{merged.number} was merged{extra}")
 
     def _target(
-        self, states: list[TicketState], revisions: list[str], groups: tuple[set[str], set[str]]
+        self, states: list[TicketState], revisions: list[str], groups: tuple[set[str], set[str], set[str]]
     ) -> "Target | Literal['no_ready_ticket', 'ticket_limit']":
         """Continue a ticket already under way (built, verified, or planned with a build tried); else build a
         planned ticket whose dependencies are done, with no active limit (only free run slots hold it); else
         re-plan a queued ticket that already has a plan (`revisions`) while under the active limit. First
-        plans never start here: Plan on the Board plans the planning column in one run. `groups` = (active
-        groups, tickets a human started): a started ticket re-plans outside the limit."""
-        active, started = groups
+        plans never start here: Plan on the Board plans the planning column in one run. `groups` = (groups
+        under way, tickets a human started, groups that count toward the limit): a started ticket re-plans
+        outside the limit."""
+        under_way, started, counted = groups
         target: Target | None = next(
-            ((self._next[s.status], s.id, s.status) for s in states if _active(s) and s.status in self._next),
+            ((self._next[s.status], s.id, s.status) for s in states if active(s) and s.status in self._next),
             None,
         )
         if target is not None:
@@ -626,15 +620,14 @@ class RunnerService:
         done = {s.id for s in states if s.status == "done"}
         builds = [s for s in states if s.status == "planned" and _deps_done(s, done)]
         if builds:  # a ready ticket builds at once; only free run slots hold it
-            joining = next((s for s in builds if s.group in active), None)  # a part of a ticket under way
+            joining = next((s for s in builds if s.group in under_way), None)  # a part of a ticket under way
             return ("build", (joining or builds[0]).id, "planned")
         if not revisions:
             return "no_ready_ticket"
         own = next((t for t in revisions if t in started), None)
         if own is not None:
             return ("plan", own, "todo")
-        by_human = {s.group for s in states if s.id in started}
-        if len(active - by_human) >= self._max_active:
+        if len(counted) >= self._max_active:
             return "ticket_limit"
         return ("plan", revisions[0], "todo")
 
@@ -657,35 +650,69 @@ class RunnerService:
             self._started.remove(project.id, finished & started)
         return started - finished
 
+    def _startable(self, project_name: str, ticket: str, status: str) -> tuple[Project, list[TicketState]]:
+        """A ticket a human wants to start now: it is `status` with a plan and nothing holds it. Raises with
+        what does."""
+        project = self._projects.get_by_name(project_name)
+        if project is None:
+            raise NotFound("project_not_found", f"project {project_name} not found")
+        states, _ = self._board.read(Path(project.workspace), project.name)
+        state = next((s for s in states if s.id == ticket), None)
+        if state is None:
+            raise NotFound("ticket_not_found", f"{ticket} not found")
+        if state.status != status or not (Path(project.workspace) / plan_rel(ticket)).is_file():
+            if status == "todo":
+                raise Conflict("nothing_to_replan", f"{ticket} is {state.status} or has no plan to redo")
+            raise Conflict("ticket_not_planned", f"{ticket} is {state.status}; only a planned ticket builds")
+        waiting = waiting_on(state, states)
+        if waiting:
+            raise Conflict("dependencies_not_done", f"{ticket} waits for {', '.join(waiting)} to be done")
+        if ticket in self._runs.active_tickets(project.id) | self._batching(project):
+            raise Conflict("run_active", f"{ticket} has a run under way")
+        if ticket in set(self._inbox.held_tickets(project.id)) | self._incidents.open_tickets(project.id):
+            raise Conflict("ticket_held", f"{ticket} waits in the Inbox; answer it there first")
+        return project, states
+
     def start_build(self, project_name: str, ticket: str) -> StepResult:
         """Start build, by a human: a planned ticket whose dependencies are done builds now, beside the
         runner's own ticket and outside the active limit (it stays outside until done). Without a free run
         slot it starts once one frees."""
         with self._lock:
-            project = self._projects.get_by_name(project_name)
-            if project is None:
-                raise NotFound("project_not_found", f"project {project_name} not found")
-            states, _ = self._board.read(Path(project.workspace), project.name)
-            state = next((s for s in states if s.id == ticket), None)
-            if state is None:
-                raise NotFound("ticket_not_found", f"{ticket} not found")
-            if state.status != "planned" or not (Path(project.workspace) / plan_rel(ticket)).is_file():
-                raise Conflict(
-                    "ticket_not_planned", f"{ticket} is {state.status}; only a planned ticket builds"
-                )
-            waiting = waiting_on(state, states)
-            if waiting:
-                raise Conflict("dependencies_not_done", f"{ticket} waits for {', '.join(waiting)} to be done")
-            if ticket in self._runs.active_tickets(project.id):
-                raise Conflict("run_active", f"{ticket} has a run under way")
-            if ticket in set(self._inbox.held_tickets(project.id)) | self._incidents.open_tickets(project.id):
-                raise Conflict("ticket_held", f"{ticket} waits in the Inbox; answer it there first")
+            project, _ = self._startable(project_name, ticket, "planned")
             self._started.add(project.id, ticket)
             if self._runs.active_count() >= self._max_concurrent:
                 return StepResult(run=None, reason="run_active")
             note = self._incidents.consume_note(project, ticket, "build")
             data = RunIn(agent="build", ticket=ticket, ticket_status="planned", note=note)
             return self._dispatch(project, self._with_fix(project, ticket, data))
+
+    def replan(self, project_name: str, ticket: str) -> StepResult:
+        """Re-plan now, by a human: a todo ticket that has a plan is planned again, with the correction the
+        resolver left for it, outside the active limit (it stays outside until done). Without a free run slot
+        it starts once one frees."""
+        with self._lock:
+            project, _ = self._startable(project_name, ticket, "todo")
+            self._queue.add(project.id, ticket)
+            self._started.add(project.id, ticket)
+            if self._runs.active_count() >= self._max_concurrent:
+                return StepResult(run=None, reason="run_active")
+            note = self._incidents.consume_note(project, ticket, "plan")
+            return self._dispatch(
+                project, RunIn(agent="plan", ticket=ticket, ticket_status="todo", note=note)
+            )
+
+    def plan_wait(self, project_name: str, ticket: str) -> PlanWait:
+        """Why a queued ticket sent back to Plan is not planned yet (read only)."""
+        try:
+            project, states = self._startable(project_name, ticket, "todo")
+        except Conflict as e:
+            return PlanWait(text="" if e.code == "nothing_to_replan" else e.message)
+        started = self._started.list(project.id)
+        others = limiting(states, self._runs.active_tickets(project.id), started)
+        limits = (self._max_concurrent, self._max_active)
+        return PlanWait(
+            text=wait_text(self._runs.active_count(), limits, set() if ticket in started else others)
+        )
 
     def _remove_worktrees(self, project: Project, finished: set[str]) -> None:
         """A done or abandoned ticket's worktree is deleted; its branch stays. A worktree that cannot be

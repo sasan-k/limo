@@ -838,6 +838,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{name}/tickets/{ticket}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Plan Wait
+         * @description What a ticket sent back to Plan waits for.
+         */
+        get: operations["plan_wait_api_projects__name__tickets__ticket__plan_get"];
+        put?: never;
+        /**
+         * Replan
+         * @description Re-plan now: a todo ticket that has a plan is planned again, outside the active limit.
+         */
+        post: operations["replan_api_projects__name__tickets__ticket__plan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runner": {
         parameters: {
             query?: never;
@@ -2012,6 +2036,11 @@ export interface components {
              * @default []
              */
             queued: string[];
+            /**
+             * Revisions
+             * @default []
+             */
+            revisions: string[];
             batch?: components["schemas"]["BatchPlan"] | null;
         };
         /** BoardTicket */
@@ -2624,6 +2653,14 @@ export interface components {
              * @enum {string}
              */
             state: "pending" | "running" | "passed" | "problem" | "stopped" | "earlier";
+        };
+        /**
+         * PlanWait
+         * @description What a todo ticket's next plan waits for, in plain words ('': it is not waiting for one).
+         */
+        PlanWait: {
+            /** Text */
+            text: string;
         };
         /** PollResult */
         PollResult: {
@@ -3461,6 +3498,11 @@ export interface components {
              * @default false
              */
             started: boolean;
+            /**
+             * Replan
+             * @default false
+             */
+            replan: boolean;
             /**
              * Waiting On
              * @default []
@@ -5606,6 +5648,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IssueSync"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    plan_wait_api_projects__name__tickets__ticket__plan_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                ticket: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanWait"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    replan_api_projects__name__tickets__ticket__plan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                ticket: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StepResult"];
                 };
             };
             /** @description Validation Error */

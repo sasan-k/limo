@@ -26,6 +26,7 @@ const BOARD: Board = {
   requirements: ["RQ-1"],
   tickets: [ticket("TKT-1"), ticket("TKT-2"), ticket("TKT-3")],
   queued: ["TKT-1", "TKT-2"],
+  revisions: [],
 };
 
 beforeEach(() => {

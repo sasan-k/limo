@@ -208,8 +208,7 @@ function Columns(props: {
   const { statuses, tickets } = props.board;
   const queued = new Set(props.board.queued);
   const shown = new Map(tickets.map((t) => [t.id, shownIn(t, queued, activity)]));
-  const toPlan = tickets.filter((t) => queued.has(t.id) && t.status === "todo").length;
-  const plan = <PlanButton project={props.project} count={toPlan} batch={props.board.batch} />;
+  const plan = <PlanButton project={props.project} board={props.board} />;
   return (
     <>
       {queue.isError && <ErrorNote message={queue.error.message} />}

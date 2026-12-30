@@ -87,6 +87,9 @@ class Board(BaseModel):
     requirements: list[str]  # every requirement document (RQ-n) of the project, unfiltered
     tickets: list[BoardTicket]
     queued: list[str] = []  # todo tickets queued for the runner to plan, in board order
+    revisions: list[
+        str
+    ] = []  # of those queued, the ones that have a plan: the runner plans them again itself
     batch: BatchPlan | None = None
 
 
@@ -116,6 +119,7 @@ class TicketDetail(BaseModel):
     resolver_watch: str = ""  # the open MR's latest check: why the resolver was or was not handed it
     resolver_watch_at: str | None = None  # when that check ran
     started: bool = False  # a human started its build (Start build): it runs outside the active limit
+    replan: bool = False  # todo with a plan already: sent back to Plan, to be planned again
     waiting_on: list[str] = []  # tickets it depends on that are not done yet
     build_model: BuildModel | None = None  # the model its build runs with, and who picked it
     review_rounds: int = 0  # MR review rounds so far (reviewer comment files TKT-n-review-<k>.md)

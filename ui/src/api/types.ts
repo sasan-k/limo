@@ -70,6 +70,7 @@ export type RunAudit = components["schemas"]["RunAudit"];
 export type AuditTurn = components["schemas"]["AuditTurn"];
 export type CacheRefresh = components["schemas"]["CacheRefresh"];
 export type CostlyRun = components["schemas"]["CostlyRun"];
+export type PlanWait = components["schemas"]["PlanWait"];
 export type WasteItem = components["schemas"]["WasteItem"];
 export type AuditAnalysis = components["schemas"]["AuditAnalysis"];
 export type Diagnosis = components["schemas"]["Diagnosis"];

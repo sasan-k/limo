@@ -3,7 +3,20 @@ from fastapi import APIRouter
 from limo.agents.models import Run
 from limo.hosts.issues import IssueSync
 from limo.runner.models import PollResult, ReviewIn, StepResult
+from limo.runner.replan import PlanWait
 from limo.runner.service import RunnerService
+
+
+def _replan_routes(router: APIRouter, service: RunnerService) -> None:
+    @router.post("/api/projects/{name}/tickets/{ticket}/plan", response_model=StepResult)
+    def replan(name: str, ticket: str) -> StepResult:
+        """Re-plan now: a todo ticket that has a plan is planned again, outside the active limit."""
+        return service.replan(name, ticket)
+
+    @router.get("/api/projects/{name}/tickets/{ticket}/plan", response_model=PlanWait)
+    def plan_wait(name: str, ticket: str) -> PlanWait:
+        """What a ticket sent back to Plan waits for."""
+        return service.plan_wait(name, ticket)
 
 
 def runner_router(service: RunnerService) -> APIRouter:
@@ -48,4 +61,5 @@ def runner_router(service: RunnerService) -> APIRouter:
         """Sync issues: create or rewrite every ticket's issue now; starts no run."""
         return service.sync_issues(name)
 
+    _replan_routes(router, service)
     return router

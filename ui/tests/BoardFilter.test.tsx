@@ -23,7 +23,7 @@ function ticket(id: string, title: string, requirement: string): BoardTicket {
 }
 
 function board(project: string, requirements: string[], tickets: BoardTicket[]): Board {
-  return { project, statuses: ["todo"], requirements, tickets, queued: [] };
+  return { project, statuses: ["todo"], requirements, tickets, queued: [], revisions: [] };
 }
 
 const RQ1 = [ticket("TKT-1", "Runner works", "RQ-1")];

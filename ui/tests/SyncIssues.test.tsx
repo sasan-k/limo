@@ -24,6 +24,7 @@ const BOARD: Board = {
     },
   ],
   queued: [],
+  revisions: [],
 };
 
 beforeEach(() => {

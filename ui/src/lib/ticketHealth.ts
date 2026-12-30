@@ -100,7 +100,7 @@ function settled(d: TicketDetail, inbox: InboxItem | undefined): Health | null {
 }
 
 /** An agent at work, dependencies not done, blocked, or not started yet; null otherwise. */
-function pending(d: TicketDetail, queued: boolean): Health | null {
+function pending(d: TicketDetail, queued: boolean, planWait: string): Health | null {
   const { status } = d.ticket;
   const active = d.runs.find((r) => r.status === "running" || r.status === "queued");
   if (active) {
@@ -112,18 +112,24 @@ function pending(d: TicketDetail, queued: boolean): Health | null {
     return { tone: "neutral", label: "Waiting", text: `On ${d.waiting_on.join(", ")}` };
   if (status === "blocked") return { tone: "danger", label: "Blocked", text: "See its latest turn for why" };
   if (status !== "todo") return null;
+  if (queued && d.replan)
+    return { tone: "info", label: "To re-plan", text: planWait || "The runner plans it again" };
+  const batch = d.shared_runs.find((r) => r.status === "running" || r.status === "queued");
+  if (batch)
+    return { tone: "progress", label: "Working", text: `Plan is ${batch.status}, with other tickets` };
   return queued
-    ? { tone: "info", label: "Queued", text: "Plan starts when a slot frees up" }
+    ? { tone: "info", label: "Queued", text: "Press Plan on the Board's planning column" }
     : { tone: "neutral", label: "Not started", text: "Queue it to plan" };
 }
 
 /** One line on where the ticket stands: done, waiting on you, an agent at work, waiting on reviewers or
- * dependencies, or quiet for too long (stuck?). */
+ * dependencies, or quiet for too long (stuck?). `planWait`: what its re-plan waits for. */
 export function ticketHealth(
   d: TicketDetail,
   inbox: InboxItem | undefined,
   queued: boolean,
   now: number,
+  planWait = "",
 ): Health {
-  return settled(d, inbox) ?? pending(d, queued) ?? onMr(d) ?? idle(d, now);
+  return settled(d, inbox) ?? pending(d, queued, planWait) ?? onMr(d) ?? idle(d, now);
 }

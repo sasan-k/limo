@@ -54,6 +54,6 @@ class QueueRepo(_TicketSet):
 
 
 class StartedRepo(_TicketSet):
-    """Tickets a human started building (Start build): outside the active ticket limit until finished."""
+    """Tickets a human started (Start build, Re-plan now): outside the active ticket limit until finished."""
 
     table = "started_tickets"

@@ -61,13 +61,15 @@ class BoardService:
         if needle:
             blocks: dict[str, dict[str, str]] = {}
             tickets = [t for t in tickets if needle in _haystack(workspace, t, blocks)]
-        queued = self._queue.list(project.id)
+        in_queue = self._queue.list(project.id)
+        queued = [t.id for t in tickets if t.id in in_queue and t.status == "todo"]
         return Board(
             project=project.name,
             statuses=list(TICKET_STATUSES),
             requirements=_requirements(workspace),
             tickets=tickets,
-            queued=[t.id for t in tickets if t.id in queued and t.status == "todo"],
+            queued=queued,
+            revisions=[t for t in queued if (workspace / plan_rel(t)).is_file()],
             batch=self._batch(project),
         )
 
@@ -125,6 +127,7 @@ class BoardService:
             ticketed_at=self._runs.ticketed_at(project.id, ticket.requirement, first),
             merge_log=[MrLogEntry(**vars(line)) for line in self._mrs.log_for_ticket(project.id, ticket.id)],
             started=ticket.id in self._started.list(project.id),
+            replan=ticket.status == "todo" and (workspace / plan_rel(ticket.id)).is_file(),
             waiting_on=[d for d in ticket.depends_on if d not in done and d != ticket.part_of],
             build_model=self._build_models.resolve(project, ticket.id) if self._build_models else None,
             review_rounds=len(review_rounds(workspace, ticket.id)),

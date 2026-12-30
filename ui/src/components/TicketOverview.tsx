@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
 
 import { getJson } from "@/api/client";
+import { usePlanWait } from "@/api/replan";
 import type { InboxItem, TicketDetail } from "@/api/types";
 import { BuildModelPicker } from "@/components/BuildModelPicker";
 import { AgentCosts, ticketTotals } from "@/components/TicketSpend";
@@ -193,21 +194,29 @@ function ModelLine({ project, detail: d }: { project: string; detail: TicketDeta
   );
 }
 
-/** The top of the ticket details, plain: ids, status and links, the title, one line on how it is doing, then
- * cost and tokens (large) and the rest of the numbers in one quiet line. */
-export function TicketOverview(props: {
+type OverviewProps = {
   project: string;
   detail: TicketDetail;
   queued: boolean;
   now: number;
   menu?: React.ReactNode;
-}) {
-  const { detail: d, project } = props;
+};
+
+/** How the ticket is doing, with its Inbox item and what its re-plan waits for. */
+function useHealth({ project, detail: d, queued, now }: OverviewProps) {
   const inbox = useQuery({ queryKey: ["inbox"], queryFn: () => getJson<InboxItem[]>("/api/inbox") });
   const item = (Array.isArray(inbox.data) ? inbox.data : []).find(
     (i) => i.project === project && i.ticket === d.ticket.id,
   );
-  const health = ticketHealth(d, item, props.queued, props.now);
+  const wait = usePlanWait(project, d.ticket.id, queued && d.replan);
+  return ticketHealth(d, item, queued, now, wait.data?.text);
+}
+
+/** The top of the ticket details, plain: ids, status and links, the title, one line on how it is doing, then
+ * cost and tokens (large) and the rest of the numbers in one quiet line. */
+export function TicketOverview(props: OverviewProps) {
+  const { detail: d, project } = props;
+  const health = useHealth(props);
   return (
     <section aria-label="overview" className="flex flex-col gap-3 pr-10">
       <div className="flex items-start gap-2">

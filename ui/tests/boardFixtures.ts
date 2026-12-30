@@ -8,6 +8,7 @@ export function board(tkt1Status: string): Board {
     statuses: STATUSES,
     requirements: ["RQ-1"],
     queued: [],
+    revisions: [],
     tickets: [
       {
         id: "TKT-1",
@@ -49,6 +50,7 @@ export function detail(): TicketDetail {
     merge_log: [],
     resolver_watch: "",
     started: false,
+    replan: false,
     waiting_on: [],
     review_rounds: 0,
     review_round_limit: 5,
