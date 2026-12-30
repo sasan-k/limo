@@ -180,7 +180,7 @@ def test_an_adopted_issue_gets_its_comment_edited_not_its_body(
     set_status(settings, "shop", "TKT-4", "abandoned")
     write_workspace_file(settings, "shop", "work/requirements/RQ-2/scenarios/a.feature", POSTS_FEATURE + "\n")
     write_workspace_file(
-        settings, "shop", "work/plans/TKT-4.md", "---\nticket: TKT-4\n---\n# Plan\n\nA new plan.\n"
+        settings, "shop", "work/requirements/RQ-2/tickets/TKT-4.md", "## What changes\nA new brief.\n"
     )
 
     _step(client)
@@ -190,7 +190,7 @@ def test_an_adopted_issue_gets_its_comment_edited_not_its_body(
     assert issue.labels == ["agent:abandoned"]
     assert len(issue.comments) == 1
     assert ("edit_issue_comment", number) in host.calls
-    assert "A new plan." in issue.comments[0].body
+    assert "A new brief." in issue.comments[0].body
     assert not any(call[0] == "set_issue_body" for call in host.calls)
 
 

@@ -1,5 +1,5 @@
 """A ticket's full description, built from the spec files on disk: the requirement document it comes from,
-the REQs its scenarios cover, the scenarios, the NFRs and answered questions that touch it, and its plan.
+the REQs its scenarios cover, the scenarios, the NFRs and answered questions that touch it. Never its plan.
 This is the issue body on the repo host (the ticket map itself holds only ids)."""
 
 import re
@@ -7,7 +7,7 @@ import textwrap
 from dataclasses import dataclass
 from pathlib import Path
 
-from limo.requirements.paths import plan_rel, rq_dir
+from limo.requirements.paths import rq_dir
 
 SC_TAG = re.compile(r"@(SC-\d+)\b")
 REQ_TAG = re.compile(r"@(REQ-\d+)\b")
@@ -162,7 +162,7 @@ def ticket_brief(workspace: Path, ticket: TicketMeta) -> str | None:
 
 
 def ticket_body(workspace: Path, ticket: TicketMeta, issues: dict[str, int]) -> str:
-    """The issue description: the brief, the spec, then the scenarios' Gherkin and the plan (folded)."""
+    """The issue description: the brief, the spec, then the scenarios' Gherkin. The plan stays in Limo."""
     brief = ticket_brief(workspace, ticket)
     parts = [brief] if brief else []
     parts.append(ticket_spec(workspace, ticket, issues))
@@ -170,7 +170,4 @@ def ticket_body(workspace: Path, ticket: TicketMeta, issues: dict[str, int]) -> 
     scenarios = [blocks[sc] for sc in ticket.scenarios if sc in blocks]
     if scenarios:
         parts.append("## Scenarios\n" + "\n\n".join(f"```gherkin\n{s}\n```" for s in scenarios))
-    plan = _read(workspace / plan_rel(ticket.id)).strip()
-    if plan:
-        parts.append(f"## Plan\n<details><summary>Implementation plan</summary>\n\n{plan}\n\n</details>")
     return "\n\n".join(parts) + "\n"

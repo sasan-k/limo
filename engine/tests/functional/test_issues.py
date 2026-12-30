@@ -26,6 +26,8 @@ POSTS_FEATURE = """Feature: Posts
 """
 CART_TITLES = ["TKT-1: Cart shows a total", "TKT-2: Cart total includes tax", "TKT-3: Cart can be emptied"]
 
+BRIEF_2 = "work/requirements/RQ-1/tickets/TKT-2.md"
+
 
 def _post_step(client: TestClient, project: str = "shop") -> Response:
     return client.post(f"/api/projects/{project}/step")
@@ -182,7 +184,7 @@ def test_the_board_shows_each_tickets_issue(
 def test_issue_body_carries_the_tickets_spec(
     client: TestClient, host: FakeHost, settings: Settings, tmp_path: Any
 ) -> None:
-    """The issue description holds the requirement, scope, dependency link, REQs, scenarios and plan."""
+    """The issue description holds the requirement, scope, dependency link, REQs and scenarios, no plan."""
     add_cart_project(client, tmp_path)
     _planning_started(settings)
     _run_step(client)
@@ -192,7 +194,7 @@ def test_issue_body_carries_the_tickets_spec(
     assert "**Scope:** api" in first.body
     assert "- **REQ-1** [F] total" in first.body
     assert "Scenario: Cart shows a total" in first.body
-    assert "## Plan" in first.body and "`src/cart.py` — cart logic" in first.body
+    assert "## Plan" not in first.body and "cart logic" not in first.body  # its plan stays in Limo
     assert f"**Depends on:** TKT-1 (#{one})" in second.body
     assert "**REQ-1**" not in second.body
     assert "## Plan" not in second.body
@@ -201,18 +203,18 @@ def test_issue_body_carries_the_tickets_spec(
 def test_issue_body_is_rewritten_only_when_the_spec_changes(
     client: TestClient, host: FakeHost, settings: Settings, tmp_path: Any
 ) -> None:
-    """A new plan rewrites the issue description once; an unchanged spec makes no host call."""
+    """A new brief rewrites the issue description once; an unchanged spec makes no host call."""
     add_cart_project(client, tmp_path)
     _planning_started(settings)
     _run_step(client)
     number, _ = _issue_by_title(host, "TKT-2: Cart total includes tax")
     _run_step(client)
     assert ("set_issue_body", number) not in host.calls
-    write_workspace_file(settings, "shop", "work/plans/TKT-2.md", "# TKT-2\n\n## Steps\n- add tax\n")
+    write_workspace_file(settings, "shop", BRIEF_2, "## What changes\nadd tax\n")
     _run_step(client)
     _run_step(client)
     assert host.calls.count(("set_issue_body", number)) == 1
-    assert "- add tax" in host.issues[number].body
+    assert "add tax" in host.issues[number].body
 
 
 def test_ticket_details_show_the_spec(client: TestClient, settings: Settings, tmp_path: Any) -> None:
@@ -250,9 +252,9 @@ def test_sync_issues_rewrites_issues_without_starting_a_run(
     assert r.json() == {"created": 3, "updated": 0}
     assert llm.requests == []
     number, _ = _issue_by_title(host, "TKT-2: Cart total includes tax")
-    write_workspace_file(settings, "shop", "work/plans/TKT-2.md", "# TKT-2\n\n## Steps\n- add tax\n")
+    write_workspace_file(settings, "shop", BRIEF_2, "## What changes\nadd tax\n")
     assert client.post("/api/projects/shop/issues/sync").json() == {"created": 0, "updated": 1}
-    assert "- add tax" in host.issues[number].body
+    assert "add tax" in host.issues[number].body
     assert client.post("/api/projects/shop/issues/sync").json() == {"created": 0, "updated": 0}
     assert llm.requests == []
 
