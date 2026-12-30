@@ -138,6 +138,10 @@ class ArtifactReviews:
             for t in self._todos.open_all()
         ]
 
+    def close_for(self, project_id: str, tickets: set[str]) -> None:
+        """Close the open to-dos of these (finished) tickets."""
+        self._todos.close_subjects(project_id, tickets)
+
     def is_todo(self, todo_id: str) -> bool:
         return self._todos.is_open(todo_id)
 

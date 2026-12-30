@@ -77,6 +77,21 @@ class HoldRepo:
         finally:
             conn.close()
 
+    def clear_tickets(self, project_id: str, tickets: set[str]) -> None:
+        waiting = self.open_tickets(project_id) & tickets
+        if not waiting:
+            return
+        now = datetime.now(UTC).isoformat()
+        conn = connect(self._db_path)
+        try:
+            conn.executemany(
+                "UPDATE holds SET cleared_at = ? WHERE project_id = ? AND ticket = ? AND cleared_at IS NULL",
+                [(now, project_id, t) for t in waiting],
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
     def open_tickets(self, project_id: str) -> set[str]:
         conn = connect(self._db_path)
         try:

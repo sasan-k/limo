@@ -1,4 +1,5 @@
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -46,7 +47,15 @@ def _first_line(text: str) -> str:
 
 
 class TicketBoard:
-    def __init__(self, executor: Executor, fx_db: Path, timeout_s: float) -> None:
+    def __init__(
+        self,
+        executor: Executor,
+        fx_db: Path,
+        timeout_s: float,
+        on_change: Callable[[TicketRef, str], None] | None = None,
+    ) -> None:
+        """`on_change`: called with the ticket and its new status after the engine moved it."""
+        self._on_change = on_change
         self._executor = executor
         self._fx_db = fx_db
         self._timeout_s = timeout_s
@@ -99,11 +108,12 @@ class TicketBoard:
         stdout = self._output(workspace, project, ["tickets", WORK], {"FX_ARCHIVED": "only"})
         return {line.split("\t", 1)[0] for line in stdout.splitlines() if line.strip()}
 
-    def done(self, project: str) -> set[str]:
-        """The project's done tickets (merged): off the inbox. Read from the board's table, no fx call."""
+    def finished(self, project: str) -> set[str]:
+        """The project's done and abandoned tickets: nothing waits on them any more. Read from the board's
+        table, no fx call."""
         conn = connect(self._fx_db)
         try:
-            sql = "SELECT id FROM tickets WHERE scope = ? AND status = 'done'"
+            sql = "SELECT id FROM tickets WHERE scope = ? AND status IN ('done', 'abandoned')"
             rows = conn.execute(sql, (project,)).fetchall()
         finally:
             conn.close()
@@ -128,6 +138,8 @@ class TicketBoard:
         the run that decided it (a resolver run, also when a human picks its suggestion)."""
         extra = {"FX_MOVE_BY": "limo", "FX_MOVE_REASON": reason, "FX_MOVE_RUN": run_id or ""}
         self._output(ref.workspace, ref.project, ["set", WORK, ref.ticket, f"status={status}"], extra)
+        if self._on_change is not None:
+            self._on_change(ref, status)
 
     def retitle(self, ref: TicketRef, title: str) -> None:
         self._fx(ref, ["retitle", WORK, ref.ticket, title])

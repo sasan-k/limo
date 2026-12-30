@@ -1,11 +1,21 @@
 import json
+import time
 from pathlib import Path
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 from limo.config import Settings
-from tests.builders import add_cart_project, get_status, set_status, wait_run
+from limo.inbox.repo import HoldRepo, NewHold
+from tests.builders import (
+    add_cart_project,
+    drive_to_review,
+    get_status,
+    next_event,
+    set_status,
+    wait_run,
+)
 from tests.fakes.host import FakeHost
 from tests.fakes.llm import FakeLlm, final, resolver_responder, tool_use
 
@@ -123,6 +133,44 @@ def test_a_done_tickets_escalation_leaves_the_inbox(
     assert _escalation_item(client)["ticket"] == "TKT-1"
     set_status(settings, "shop", "TKT-1", "done")
     assert not any(item.get("ticket") == "TKT-1" for item in client.get(INBOX).json())
+
+
+@pytest.mark.parametrize("status", ["done", "abandoned"])
+def test_a_finished_tickets_waiting_items_are_closed_not_only_hidden(
+    client: TestClient, tmp_path: Path, settings: Settings, llm: FakeLlm, status: str
+) -> None:
+    """A finished ticket's escalation and budget hold are closed for good (with the runner off too), so
+    nothing acts on them later; another ticket's hold stays."""
+    _escalated(client, tmp_path, settings, llm)
+    holds = HoldRepo(settings.db_path)
+    project = str(client.get("/api/projects").json()[0]["id"])
+    holds.add(NewHold(project, "TKT-1", "budget", "spent"))
+    holds.add(NewHold(project, "TKT-3", "budget", "spent"))
+    set_status(settings, "shop", "TKT-1", status)
+    assert [i["ticket"] for i in client.get(INBOX).json()] == ["TKT-3"]
+    deadline = time.monotonic() + 10  # the runner loop's next tick; its switch is off in tests
+    while holds.open_tickets(project) != {"TKT-3"} and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert holds.open_tickets(project) == {"TKT-3"}
+    assert [i["status"] for i in client.get(INCIDENTS).json()] == ["resolved"]
+
+
+def test_a_merge_tells_open_pages_so_the_inbox_refreshes(
+    client: TestClient, tmp_path: Path, settings: Settings, llm: FakeLlm, host: FakeHost
+) -> None:
+    """The merge check moves the ticket to done and sends `ticket.changed`: without it an open Inbox kept
+    showing the ticket's items until a reload."""
+    add_cart_project(client, tmp_path)
+    drive_to_review(client, llm, settings)
+    client.post(STEP)  # its MR opens
+    host.merge(1)
+    with client.stream("GET", "/api/events") as r:
+        lines = r.iter_lines()
+        assert next(lines) == ": connected"
+        assert client.post(POLL).json()["merged"] == ["TKT-1"]
+        event = next_event(lines, "ticket.changed")
+    assert event["payload"] == {"ticket": "TKT-1", "status": "done"}
+    assert event["project_id"]
 
 
 def test_ft_10_6_one_prior_resolve_is_under_limit(

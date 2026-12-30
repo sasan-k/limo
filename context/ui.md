@@ -40,7 +40,7 @@
 - identity hues (`lib/hues.ts`, `--hue-<1..8>-{bg,fg,border,solid}`): one per agent and per RQ-n (cycles by number); Radix violet, teal, amber, indigo, grass, plum, pink, cyan (steps 3 · 11→12 · 6 · 9), never blue or tomato, which carry status; identity only, never status
 
 ## Shell
-- left sidebar `w-56` (icons only `w-14` below `lg`): app bg, no border; tomato round logo, nav (icon in its page hue `PAGE_HUE` + label; active = navy pill), Inbox count (navy pill); total cost of all projects pinned at the bottom as one big light number, no label
+- left sidebar `w-56` (icons only `w-14` below `lg`): app bg, no border; tomato round logo, nav (icon in its page hue `PAGE_HUE` + label; active = navy pill), Inbox count (navy pill); this month's cost of all projects pinned at the bottom as one big light number under a small "This month"; the total of all projects is a tile on the Cost page
 - top bar `h-14`, no border: project picker left (only on Home, Plan, Architecture, Board, Cost, Settings); runner switch + theme toggle right
 - content `min-w-0 overflow-auto`, centered `max-w-[75rem]` (Board stays full width); Home stat tiles 3 per row; every page = page header + body
 

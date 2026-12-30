@@ -61,6 +61,7 @@ class CostTotals(BaseModel):
 
 
 class CostOverall(BaseModel):
-    """What every agent run has cost so far, across all projects."""
+    """What every agent run has cost, across all projects: so far, and since the 1st of this month."""
 
     overall: str
+    month: str

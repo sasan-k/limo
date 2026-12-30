@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from limo.common.errors import NotFound
 from limo.cost.models import (
@@ -17,6 +18,13 @@ from limo.cost.repo import PriceRepo, TicketCall, UsageRepo, UsageRow
 from limo.llm.ports import LlmUsage
 from limo.projects.models import Project
 from limo.projects.repo import ProjectRepo
+
+
+def month_start(now: datetime | None = None) -> datetime:
+    """The 1st of this month, 00:00 in the machine's time zone, as UTC (how calls are stamped)."""
+    local = (now or datetime.now(UTC)).astimezone()
+    first = datetime(local.year, local.month, 1)  # naive: that day's own offset, not today's (DST)
+    return first.astimezone(UTC)
 
 
 @dataclass(frozen=True)
@@ -96,7 +104,8 @@ class CostService:
         return tokens, format_usd(micros)
 
     def overall(self) -> CostOverall:
-        return CostOverall(overall=format_usd(self._usage.all_spent()))
+        month = self._usage.all_spent(month_start().isoformat())
+        return CostOverall(overall=format_usd(self._usage.all_spent()), month=format_usd(month))
 
     def totals(self, project_name: str) -> CostTotals:
         """Project cost by agent, ticket, agent on ticket and requirement document; each agent-on-ticket

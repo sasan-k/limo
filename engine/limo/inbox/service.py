@@ -26,5 +26,9 @@ class InboxService:
         self._repo.clear(hold_id)
         return hold
 
+    def close_for(self, project_id: str, tickets: set[str]) -> None:
+        """Clear the open holds of these (finished) tickets."""
+        self._repo.clear_tickets(project_id, tickets)
+
     def held_tickets(self, project_id: str) -> set[str]:
         return self._repo.open_tickets(project_id)

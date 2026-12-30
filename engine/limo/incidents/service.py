@@ -263,6 +263,13 @@ class IncidentService:
             if row.ticket == ticket and row.status in ("open", "needs_human"):
                 self._repo.close(row.id, "resolved", json.dumps({"type": "human", "why": why}))
 
+    def close_finished(self, project_id: str, tickets: set[str]) -> None:
+        """Close every incident still open or waiting on these (finished) tickets."""
+        why = json.dumps({"type": "dismiss", "why": "the ticket finished (merged or abandoned)"})
+        for row in self._repo.list(project_id):
+            if row.ticket in tickets and row.status in ("open", "needs_human"):
+                self._repo.close(row.id, "resolved", why)
+
     def escalations(self) -> list[Escalation]:
         return self._repo.escalations()
 

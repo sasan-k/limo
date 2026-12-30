@@ -125,7 +125,21 @@ class RunnerService:
         so a resolver started by inbox Continue still escalates or resolves. Starts no run."""
         with self._lock:
             project = self._projects.get_by_name(project_name)
-            return None if project is None else self._incidents.apply_finished(project)
+            if project is None:
+                return None
+            self._close_finished(project)
+            return self._incidents.apply_finished(project)
+
+    def _close_finished(self, project: Project) -> None:
+        """A merge (or a cancel) ends the ticket: what still waited on it (a hold, an escalation, an
+        approval, a fix pass's to-do) is closed, so nothing acts on it later. Before resolver actions are
+        applied: one that ends after the merge must not move the ticket."""
+        finished = self._board.finished(project.name)
+        if finished:
+            self._inbox.close_for(project.id, finished)
+            self._approvals.close_for(project.id, finished)
+            self._reviews.close_for(project.id, finished)
+            self._incidents.close_finished(project.id, finished)
 
     def _deliver_queued(self, project: Project) -> None:
         """Feedback typed while a ticket's run was under way goes to Build once that run has ended."""
@@ -137,6 +151,7 @@ class RunnerService:
         if project is None:
             raise NotFound("project_not_found", f"project {project_name} not found")
         self._incidents.sweep_timeouts(project)
+        self._close_finished(project)
         self._deliver_queued(project)
         if self._runs.active_count() >= self._max_concurrent:
             return StepResult(run=None, reason="run_active")
@@ -346,14 +361,15 @@ class RunnerService:
         return sorted(self._live(items), key=lambda item: item.created_at)
 
     def _live(self, items: list[InboxItem]) -> list[InboxItem]:
-        """Items but those of an archived requirement's tickets (they come back on restore) and of done
-        tickets: a merge ends the ticket, so what still waited on it (a hold, an escalation, an approval, a
-        fix pass's to-do) has nothing left to act on."""
+        """Items but those of an archived requirement's tickets (they come back on restore) and of finished
+        tickets, at once: the runner closes those for good on its next tick (`_close_finished`)."""
         hidden: dict[str, set[str]] = {}
         for name in {i.project for i in items if i.ticket}:
             project = self._projects.get_by_name(name)
             if project is not None:
-                hidden[name] = self._board.archived(Path(project.workspace), name) | self._board.done(name)
+                hidden[name] = self._board.archived(Path(project.workspace), name) | self._board.finished(
+                    name
+                )
         return [i for i in items if not (i.ticket and i.ticket in hidden.get(i.project, set()))]
 
     def _approval_items(self) -> list[InboxItem]:

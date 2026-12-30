@@ -131,3 +131,16 @@ test("clicking a requirement row filters to it; clicking again clears", async ()
   fireEvent.click(within(requirementRow("RQ-1")).getByRole("button"));
   expect(screen.getByTestId("cost-overall")).toHaveTextContent("$3.75");
 });
+
+test("the cost page shows the total of all projects and this month's part", async () => {
+  serveApi({
+    current: {
+      "/api/projects": [{ name: "shop" }],
+      "/api/projects/shop/costs": SHOP,
+      "/api/costs/total": { overall: "120.500000", month: "12.250000" },
+    },
+  });
+  await openCost();
+  await vi.waitFor(() => expect(screen.getByTestId("cost-all-projects")).toHaveTextContent("$120.50"));
+  expect(screen.getByTestId("cost-month")).toHaveTextContent("$12.25 this month");
+});

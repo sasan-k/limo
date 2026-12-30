@@ -1,8 +1,11 @@
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from limo.config import Settings
+from limo.cost.service import month_start
 from limo.llm.ports import LlmUsage
 from tests.builders import add_cart_project, start_and_wait, wait_run
 from tests.fakes.llm import FakeLlm, final_with, tool_use
@@ -82,12 +85,30 @@ def test_ft_4_5_project_cost_totals(client: TestClient, llm: FakeLlm, tmp_path: 
 
 def test_total_cost_sums_every_project(client: TestClient, llm: FakeLlm, tmp_path: Path) -> None:
     """The sidebar total: every recorded call, across all projects; $0 before any."""
-    assert client.get("/api/costs/total").json() == {"overall": "0.000000"}
+    assert client.get("/api/costs/total").json() == {"overall": "0.000000", "month": "0.000000"}
     add_cart_project(client, tmp_path)
     client.put(OPUS_PATH, json=OPUS_PRICE)
     llm.script = [final_with(LlmUsage(250_000, 0))]
     start_and_wait(client, "plan", "TKT-1")
-    assert client.get("/api/costs/total").json() == {"overall": "1.000000"}
+    assert client.get("/api/costs/total").json() == {"overall": "1.000000", "month": "1.000000"}
+
+
+def test_month_cost_starts_on_the_first_of_the_month(
+    client: TestClient, llm: FakeLlm, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """This month's cost counts calls since the 1st, 00:00 local time; the total keeps the older ones."""
+    add_cart_project(client, tmp_path)
+    client.put(OPUS_PATH, json=OPUS_PRICE)
+    llm.script = [final_with(LlmUsage(250_000, 0))]
+    start_and_wait(client, "plan", "TKT-1")
+    monkeypatch.setattr("limo.cost.service.month_start", lambda: datetime.now(UTC) + timedelta(seconds=1))
+    assert client.get("/api/costs/total").json() == {"overall": "1.000000", "month": "0.000000"}
+
+
+def test_month_start_is_local_midnight_of_the_first() -> None:
+    now = datetime(2026, 12, 29, 15, 30, tzinfo=timezone(timedelta(hours=-5)))
+    local = month_start(now).astimezone()
+    assert (local.year, local.month, local.day, local.hour, local.minute) == (2026, 12, 1, 0, 0)
 
 
 def test_ft_4_6_invalid_price_is_rejected(client: TestClient) -> None:

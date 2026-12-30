@@ -96,12 +96,13 @@ test("picking a model on a card saves it for that agent", async () => {
   );
 });
 
-test("the sidebar always shows the total cost of all projects", async () => {
-  serveApi({ current: { "/api/agent-cards": [card()], "/api/costs/total": { overall: "12.345000" } } });
+test("the sidebar always shows this month's cost of all projects, not the total", async () => {
+  const total = { overall: "99.000000", month: "12.345000" };
+  serveApi({ current: { "/api/agent-cards": [card()], "/api/costs/total": total } });
   renderApp("Agents");
-  expect(await screen.findByRole("status", { name: "total cost $12.35" })).toBeInTheDocument();
+  expect(await screen.findByRole("status", { name: "cost this month $12.35" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Board" }));
-  expect(screen.getByRole("status", { name: "total cost $12.35" })).toBeInTheDocument();
+  expect(screen.getByRole("status", { name: "cost this month $12.35" })).toBeInTheDocument();
 });
 
 test("runs list shows each run newest first: agent, ticket, result and cost", async () => {

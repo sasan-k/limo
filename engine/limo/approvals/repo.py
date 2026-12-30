@@ -43,6 +43,18 @@ class ApprovalRepo:
             conn.close()
         return None if row is None else Approval(**dict(row))
 
+    def undecided(self, project_id: str) -> list[Approval]:
+        conn = connect(self._db_path)
+        try:
+            rows = conn.execute(
+                "SELECT run_id, ticket, stage, result_status, created_at, attempt FROM approvals"
+                " WHERE project_id = ? AND decided_at IS NULL",
+                (project_id,),
+            ).fetchall()
+        finally:
+            conn.close()
+        return [Approval(**dict(r)) for r in rows]
+
     def pending_all(self) -> list[PendingApproval]:
         conn = connect(self._db_path)
         try:
@@ -56,7 +68,7 @@ class ApprovalRepo:
             conn.close()
         return [PendingApproval(**dict(r)) for r in rows]
 
-    def decide(self, run_id: str, decision: Decision, note: str | None) -> None:
+    def decide(self, run_id: str, decision: Decision | None, note: str | None) -> None:
         conn = connect(self._db_path)
         try:
             conn.execute(

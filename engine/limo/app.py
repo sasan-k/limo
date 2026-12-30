@@ -102,7 +102,7 @@ from limo.runner.recovery import RecoveryService
 from limo.runner.repo import QueueRepo, StartedRepo
 from limo.runner.service import RunnerDeps, RunnerService
 from limo.runner.shipping import ShippingService, ShipStores
-from limo.runner.tickets import TicketBoard
+from limo.runner.tickets import TicketBoard, TicketRef
 from limo.store.db import migrate
 from limo.store.switches import SwitchRepo
 from limo.summary.diagnose import AuditSources, DiagnosePaths, TroubleshootAgent
@@ -168,7 +168,15 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
     agent_settings = AgentSettingsRepo(settings.db_path)
     switches = SwitchRepo(settings.db_path)  # engine switches set in Settings (triage)
     usage = UsageRepo(settings.db_path)
-    board = TicketBoard(deps.executor, settings.db_path, settings.command_timeout_s)
+    project_names = ProjectRepo(settings.db_path)
+
+    def ticket_changed(ref: TicketRef, status: str) -> None:
+        """Open pages refetch the board and the Inbox (a merge ends what waited on the ticket)."""
+        project = project_names.get_by_name(ref.project)
+        payload: dict[str, object] = {"ticket": ref.ticket, "status": status}
+        events.publish("ticket.changed", project.id if project else None, payload)
+
+    board = TicketBoard(deps.executor, settings.db_path, settings.command_timeout_s, ticket_changed)
     cost = CostService(
         PriceRepo(settings.db_path),
         usage,
@@ -269,7 +277,6 @@ def create_app(settings: Settings, deps: Deps | None = None) -> FastAPI:
         board,
         worktrees,
     )
-    project_names = ProjectRepo(settings.db_path)
 
     def host_view(name: str, ticket: str, query: str) -> str:
         project = project_names.get_by_name(name)

@@ -12,23 +12,24 @@ function useInboxCount(): number {
   return Array.isArray(items.data) ? items.data.length : 0;
 }
 
-/** What every agent run has cost so far, all projects; live via `cost.updated`. Always at the bottom,
- * as one big number (smaller when the sidebar is icons only). */
-function TotalCost() {
+/** What every agent run has cost since the 1st of this month, all projects; live via `cost.updated`. Always
+ * at the bottom, as one big number (smaller when the sidebar is icons only). The total is on the Cost page. */
+function MonthCost() {
   const total = useQuery({
     queryKey: ["costs-total"],
     queryFn: () => getJson<CostOverall>("/api/costs/total"),
   });
-  const overall = total.data?.overall;
-  const value = typeof overall === "string" ? formatUsd(overall) : "—";
+  const month = total.data?.month;
+  const value = typeof month === "string" ? formatUsd(month) : "—";
   return (
     <div
       role="status"
-      aria-label={`total cost ${value}`}
+      aria-label={`cost this month ${value}`}
       className="mt-auto px-1 pb-1 text-center lg:px-1.5 lg:text-left"
     >
+      <span className="text-muted-foreground hidden text-xs lg:block">This month</span>
       <span
-        data-field="total-cost"
+        data-field="month-cost"
         className="text-foreground text-xs font-light tracking-tight tabular-nums lg:text-3xl"
       >
         {value}
@@ -104,7 +105,7 @@ function NavItem(props: {
   );
 }
 
-/** Left navigation: logo, one item per page (Inbox shows how many things wait for a human), total cost and the engine's commit at the bottom. */
+/** Left navigation: logo, one item per page (Inbox shows how many things wait for a human), this month's cost and the engine's commit at the bottom. */
 export function Sidebar<P extends string>(props: {
   pages: Record<P, LucideIcon>;
   page: P;
@@ -131,7 +132,7 @@ export function Sidebar<P extends string>(props: {
           />
         ))}
       </nav>
-      <TotalCost />
+      <MonthCost />
       <EngineVersionLine />
     </aside>
   );

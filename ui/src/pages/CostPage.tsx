@@ -3,7 +3,7 @@ import { Bot, FileText, X } from "lucide-react";
 import { useState } from "react";
 
 import { getJson } from "@/api/client";
-import type { CostTotals, RequirementCost } from "@/api/types";
+import type { CostOverall, CostTotals, RequirementCost } from "@/api/types";
 import { CostTable } from "@/components/CostTable";
 import { ErrorNote, Loading } from "@/components/Notice";
 import { PageHeader } from "@/components/PageHeader";
@@ -74,6 +74,28 @@ function Overall(props: { amount: string; requirement: RequirementCost | undefin
   );
 }
 
+/** What all projects cost together: ever, and since the 1st of this month (the sidebar's number). */
+function AllProjects() {
+  const total = useQuery({
+    queryKey: ["costs-total"],
+    queryFn: () => getJson<CostOverall>("/api/costs/total"),
+  });
+  const show = (usd: string | undefined) => (typeof usd === "string" ? formatUsd(usd) : "—");
+  return (
+    <div className="bg-card flex w-fit min-w-56 flex-col gap-1 rounded-lg px-5 py-4 shadow-sm">
+      <span className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+        All projects · total
+      </span>
+      <span data-testid="cost-all-projects" className="font-mono text-2xl font-semibold tabular-nums">
+        {show(total.data?.overall)}
+      </span>
+      <span data-testid="cost-month" className="text-muted-foreground text-xs">
+        {show(total.data?.month)} this month
+      </span>
+    </div>
+  );
+}
+
 function Totals({ costs }: { costs: CostTotals }) {
   const [filter, setFilter] = useState<CostFilter>({ requirement: ALL, agent: ALL });
   const view = filterCosts(costs, filter);
@@ -82,7 +104,10 @@ function Totals({ costs }: { costs: CostTotals }) {
   return (
     <div className="flex flex-col gap-6">
       <Filters costs={costs} filter={filter} onChange={setFilter} />
-      <Overall amount={view.overall} requirement={requirement} agent={filter.agent} />
+      <div className="flex flex-wrap gap-4">
+        <Overall amount={view.overall} requirement={requirement} agent={filter.agent} />
+        <AllProjects />
+      </div>
       <RequirementCostTable rows={costs.per_requirement} selected={filter.requirement} onSelect={pick} />
       <div className="grid items-start gap-6 md:grid-cols-3">
         <CostTable title="Per agent" rows={view.perAgent} />

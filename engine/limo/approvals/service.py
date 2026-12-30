@@ -34,6 +34,12 @@ class ApprovalService:
         """Every undecided approval of every project, oldest first (Inbox)."""
         return self._repo.pending_all()
 
+    def close_for(self, project_id: str, tickets: set[str]) -> None:
+        """A finished ticket's approval needs no decision any more."""
+        for approval in self._repo.undecided(project_id):
+            if approval.ticket in tickets:
+                self._repo.decide(approval.run_id, None, "the ticket finished before a decision")
+
     def _decidable(self, project: Project, ticket: str) -> Approval:
         approval = self._repo.pending(project.id, ticket)
         if approval is None:

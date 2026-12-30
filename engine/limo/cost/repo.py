@@ -157,13 +157,15 @@ class UsageRepo:
             conn.close()
         return [(row[0], row[1], row[2], row[3], row[4]) for row in rows]
 
-    def all_spent(self) -> int:
-        """Cost of every recorded call, across all projects: runs' and the calls that are not runs."""
+    def all_spent(self, since: str = "") -> int:
+        """Cost of every recorded call from `since` (UTC ISO time; default: all) on, across all projects:
+        runs' and the calls that are not runs."""
         conn = connect(self._db_path)
         try:
             row = conn.execute(
-                "SELECT (SELECT COALESCE(SUM(cost_micros), 0) FROM usage)"
-                " + (SELECT COALESCE(SUM(cost_micros), 0) FROM ticket_costs)"
+                "SELECT (SELECT COALESCE(SUM(cost_micros), 0) FROM usage WHERE created_at >= ?)"
+                " + (SELECT COALESCE(SUM(cost_micros), 0) FROM ticket_costs WHERE created_at >= ?)",
+                (since, since),
             ).fetchone()
         finally:
             conn.close()

@@ -66,6 +66,11 @@ class ReviewTodoRepo:
     def open_all(self) -> list[ReviewTodo]:
         return self._rows("", ())
 
+    def close_subjects(self, project_id: str, subjects: set[str]) -> None:
+        for todo in self._rows(" AND t.project_id = ?", (project_id,)):
+            if todo.subject in subjects:
+                self.done(todo.id)
+
     def is_open(self, todo_id: str) -> bool:
         return bool(self._rows(" AND t.id = ?", (todo_id,)))
 
